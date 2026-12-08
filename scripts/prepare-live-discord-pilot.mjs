@@ -1,0 +1,43 @@
+import { currentWindowsIdentity } from './lib/installed-paths.mjs';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import {backup} from 'node:sqlite';
+import {openDatabase} from '../src/persistence/database.js';
+import {createEventService} from '../src/application/events.js';
+import {createWindowsCredentialStore} from '../src/runtime/windows-credential-store.js';
+import {createDiscordRestClient} from '../src/discord/discord-rest-client.js';
+import {createParticipantSnapshotSigningService} from '../src/application/participant-snapshot-signing.js';
+const code='LIVE_PILOT_20261116';
+const guildId='1559037347939749960';
+const channelId='1571772433659203665';
+const store=createWindowsCredentialStore();
+const token=await store.get('discord-bot-token');
+const rest=createDiscordRestClient({botToken:token});
+let opened;
+try {
+ const bot=await rest.getCurrentUser();
+ if(bot.id!=='1562281004998201455')throw Error('Unexpected bot identity.');
+ const response=await fetch('https://discord.com/api/v10/guilds/'+guildId,{headers:{authorization:'Bot '+token},redirect:'error',signal:AbortSignal.timeout(15000)});
+ if(!response.ok)throw Error('Live guild identity lookup failed.');
+ const guild=await response.json();
+ if(!/^\d{17,24}$/.test(guild.owner_id||''))throw Error('Guild owner not established.');
+ const channel=(await rest.listGuildChannels({guildId})).find(c=>c.id===channelId);
+ if(channel.guild_id!==guildId || channel.name!=='admin-operations')throw Error('Unexpected channel.');
+ opened=openDatabase();
+ const privateRoot=path.resolve('../../../scratch/live-pilot-20261116');await fs.mkdir(privateRoot,{recursive:true});
+ const backupPath=path.join(privateRoot,'owner-before-pilot.sqlite3');
+ if(!(await fs.stat(backupPath).catch(()=>null)))await backup(opened.db,backupPath);
+ const actor={identity:currentWindowsIdentity(),role:'administrator'};
+ const service=createEventService({opened,authorizeAdmin:async(a)=>a?.identity===actor.identity&&a?.role==='administrator',authorizeDiscordIdentity:async()=>false,authorizeRead:async(a)=>a?.identity===actor.identity});
+ let event=opened.repositories.events.listEvents({limit:100}).events.find(e=>e.eventCode===code);
+ if(!event){const at=Date.now();event=await service.createEvent({eventCode:code,name:'LIVE VERIFICATION ONLY - Discord Pilot - No prizes',format:'pilot',timezone:'America/New_York',startsAt:new Date(at+900000).toISOString(),endsAt:new Date(at+4500000).toISOString(),rulesVersion:'pilot-live-verification-draft-2026-11-16',actor});}
+ const roster=opened.repositories.events.getEventDetails({eventId:event.eventId}).participants;
+ const existing=opened.repositories.events.findParticipantByDiscordUserId({discordUserId:guild.owner_id});
+ if(!existing || !roster.some(p=>p.participantId===existing.participantId))await service.createAndEnrollDiscordParticipant({eventId:event.eventId,discordUserId:guild.owner_id,displayName:'Organizer - pilot verification participant',eventRole:'participant',reason:'Explicit user authorization to create and link a live pilot verification event; no real match outcome claimed.',actor});
+ const signing=createParticipantSnapshotSigningService({store});
+ const signingStatus=await signing.getStatus();
+ const publication=await rest.publishMessage({channelId,content:'DWBOT live verification pilot created: '+code+'. Status: DRAFT, not ready for gameplay. The organizer is linked in the local database. This is a software verification event with no prizes and no actual battle results. Activation remains gated by normal questionnaire, rules and readiness requirements. Discord and signed reader updates are the only active delivery route.',idempotencyKey:'live-pilot-preparation-20261116-v1'});
+ const evidence={checkedAt:new Date().toISOString(),eventCode:code,eventId:event.eventId,eventStatus:event.status,guildId,channelId,messageId:publication.messageId,ownerLinked:true,signingStatus,liveDiscord:true,simulatedClock:false,mockedServices:false,notes:['Created through application service with real timestamps and audit.','No prerequisite substitution or readiness bypass.','Owner account is administrator on Discord; independent participant permission coverage remains unverified.']};
+ await fs.writeFile(path.join(privateRoot,'preparation.json'),JSON.stringify(evidence,null,2));
+ console.log(JSON.stringify(evidence));
+}finally{rest.clear();opened?.close();}

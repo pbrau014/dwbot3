@@ -1,0 +1,13 @@
+import { defaultUserDataDirectory } from './lib/installed-paths.mjs';
+import fs from 'node:fs/promises';
+import {createWindowsCredentialStore} from '../src/runtime/windows-credential-store.js';
+import {createParticipantSnapshotSigningService} from '../src/application/participant-snapshot-signing.js';
+import {createParticipantViewerPackageBuilder} from '../src/runtime/participant-viewer-package-builder.js';
+const signer=createParticipantSnapshotSigningService({store:createWindowsCredentialStore()});
+const key=await signer.getPublicKey();
+const build=createParticipantViewerPackageBuilder({projectRoot:process.cwd(),dataDir:defaultUserDataDirectory()});
+const result=await build({eventCode:'LIVE_PILOT_20261116',displayName:'Live verification pilot - no prizes',snapshotPublicKeyPem:key.publicKeyPem,snapshotKeyId:key.keyId});
+const packagePath='../../../scratch/live-pilot-20261116/'+result.fileName;
+await fs.writeFile(packagePath,result.bytes);
+const info={builtAt:new Date().toISOString(),eventCode:'LIVE_PILOT_20261116',keyId:key.keyId,fileName:result.fileName,sha256:result.sha256,fileCount:result.fileCount,byteLength:result.bytes.length,packagePath};
+await fs.writeFile('../../../scratch/live-pilot-20261116/participant-package.json',JSON.stringify(info,null,2));console.log(JSON.stringify(info));

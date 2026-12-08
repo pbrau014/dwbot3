@@ -1,0 +1,55 @@
+{
+  "schemaVersion": 1,
+  "packageKind": "participant-reading-materials",
+  "createdAt": "2026-11-30",
+  "resources": [
+    {
+      "id": "yolo-novella",
+      "file": "The_YOLO_Novella.pdf",
+      "mediaType": "application/pdf",
+      "bytes": 318121,
+      "sha256": "18180e5a51817d6836bd354ced05b1b33d18349f661305da3994d520aa8b3813",
+      "sourceModifiedAt": "2026-11-12T23:21:41-05:00",
+      "relationship": "Byte-for-byte copy of the organizer-supplied revised PDF; presented as The YOLO Novella."
+    },
+    {
+      "id": "yolo-rules-slideshow",
+      "file": "There_Is_No_Team_It_Is_A_YOLO_Slideshow_7s_Rules_and_Tactics_Controls_Fixed.html",
+      "mediaType": "text/html; charset=utf-8",
+      "bytes": 44639,
+      "sha256": "a235c3ad65be43838b08caffb6da1536e883b7624979b6c192f6dcd913f65c5d",
+      "sourceModifiedAt": "2026-11-12T23:20:12-05:00",
+      "relationship": "Editorially and accessibility-reviewed distribution copy of the organizer-supplied slideshow; original external image references are preserved."
+    },
+    {
+      "id": "yolo-decision-architecture",
+      "file": "YOLO_Decision_Architecture.html",
+      "mediaType": "text/html; charset=utf-8",
+      "bytes": 3998070,
+      "sha256": "0b4fd522739f4dc05a8b677a82a6aa1aa972cce73d1bbdd6ac2b04c725b20869",
+      "sourceModifiedAt": "2026-11-12T23:24:45.9697537-05:00",
+      "relationship": "Editorially corrected distribution copy of the organizer-supplied decision architecture. It is informational and does not execute or modify DWBOT rules."
+    },
+    {
+      "id": "yolo-scoring-scenario-workbook",
+      "file": "YOLO_Scoring_Scenario.xlsm",
+      "mediaType": "application/vnd.ms-excel.sheet.macroEnabled.12",
+      "bytes": 1054797,
+      "sha256": "d3322510600d0fceeda28172eb54a56702e9ae437706a2da2930a4f5b518ec70",
+      "sourceModifiedAt": "2026-11-09T11:32:36-05:00",
+      "relationship": "Byte-for-byte copy of the race-corrected scenario workbook; not the production scoring authority. VBA is not runtime-verified and known defects are disclosed in README.txt."
+    }
+  ],
+  "participantMaterialsArchive": {
+    "file": "YOLO_Participant_Reading_Materials.zip",
+    "contents": [
+      "README.txt",
+      "manifest.json",
+      "The_YOLO_Novella.pdf",
+      "There_Is_No_Team_It_Is_A_YOLO_Slideshow_7s_Rules_and_Tactics_Controls_Fixed.html",
+      "YOLO_Scoring_Scenario.xlsm"
+    ],
+    "bytes": 1253214,
+    "sha256": "06705efc65a3c1aabf710ae3302b2396dd98dd4048bf40489fa8f5f08d8d7c36"
+  }
+}

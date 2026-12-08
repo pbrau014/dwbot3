@@ -1,0 +1,41 @@
+{
+  "pythonExecutable": "SET_TO_LOCAL_PYTHON_EXECUTABLE",
+  "localReaders": {
+    "tesseract-js": {
+      "version": "SET_TO_INSTALLED_TESSERACT_JS_VERSION",
+      "settings": {
+        "languages": [
+          "eng"
+        ],
+        "langPath": "SET_TO_LOCAL_TESSDATA_DIRECTORY"
+      },
+      "workerOptions": {
+        "corePath": "SET_TO_LOCAL_TESSERACT_CORE_DIRECTORY",
+        "workerPath": "SET_TO_LOCAL_TESSERACT_WORKER_FILE"
+      }
+    },
+    "tesseract-native": {
+      "version": "SET_TO_INSTALLED_TESSERACT_VERSION",
+      "executable": "SET_TO_LOCAL_TESSERACT_EXECUTABLE",
+      "settings": {
+        "language": "eng"
+      }
+    },
+    "paddleocr": {
+      "version": "SET_TO_INSTALLED_PADDLEOCR_VERSION",
+      "settings": {
+        "textDetectionModelDir": "SET_TO_LOCAL_DETECTION_MODEL_DIRECTORY",
+        "textRecognitionModelDir": "SET_TO_LOCAL_RECOGNITION_MODEL_DIRECTORY"
+      }
+    },
+    "openocr": {
+      "version": "SET_TO_INSTALLED_OPENOCR_VERSION",
+      "settings": {
+        "backend": "onnx",
+        "mode": "mobile",
+        "onnxDetModelPath": "SET_TO_LOCAL_DETECTION_MODEL_FILE",
+        "onnxRecModelPath": "SET_TO_LOCAL_RECOGNITION_MODEL_FILE"
+      }
+    }
+  }
+}

@@ -1,0 +1,3 @@
+# SYNTHETIC TEST DATA ONLY — not a real World of Warships log.
+[SysMessagesFactory] Got message: {'type': 'BattleResults', 'data': {'arenaUniqueID': 987654322, 'battleCreateTime': '2026-11-23 23:55:00', 'damage': 31000, 'shipsKilled': 2, 'winnerTeamId': 1, 'economicCurrency': [{'subtype': 'credits', 'amount': 99809}, {'subtype': 'exp', 'amount': 9016}, {'subtype': 'freeXP', 'amount': 143}]}}
+

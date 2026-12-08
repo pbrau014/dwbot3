@@ -1,0 +1,89 @@
+{
+  "dataDirectorySetting": "DWBOT_DATA_DIR",
+  "defaultDataDirectory": "%LOCALAPPDATA%\\DWBOT\\data",
+  "onlineProvidersEnabled": true,
+  "ocrProcessingHold": "indefinite_until_explicit_user_resumption",
+  "scoreFieldExtractionSource": "python.log_only",
+  "replayScoreExtractionEnabled": false,
+  "screenshotOcrEnabled": false,
+  "primaryOnlineProvider": null,
+  "independentOnlineProvider": "azure-document-intelligence",
+  "providerSettings": {
+    "ocr-space": {
+      "engine": "HELD_NOT_CONFIGURED",
+      "inputMode": "UNSELECTED_BY_EVENT_OWNER",
+      "engineOptions": ["1", "2", "3"],
+      "engine3Capability": "UNCONFIRMED_BY_ACCOUNT",
+      "availableInputModes": ["multipart", "base64", "url"],
+      "searchablePdf": "UNSELECTED_BY_EVENT_OWNER",
+      "artifactDownloadHosts": []
+    },
+    "azure-document-intelligence": {
+      "model": "prebuilt-read",
+      "inputMode": "UNSELECTED_BY_EVENT_OWNER",
+      "apiVersion": "2024-11-30",
+      "availableInputModes": ["base64", "url"]
+    }
+  },
+  "backup": {
+    "enabled": true,
+    "destinationDirectory": "%LOCALAPPDATA%\\DWBOT\\backups",
+    "intervalHours": 6,
+    "retainMostRecent": 3
+  },
+  "providerCredentials": {
+    "ocrSpaceApiKey": "stored-in-windows-credential-store",
+    "azureDocumentIntelligenceEndpoint": "set-during-first-run",
+    "azureDocumentIntelligenceKey": "stored-in-windows-credential-store"
+  },
+  "providerAccounts": {
+    "ocr-space": {
+      "owner": "UNSELECTED_BY_OWNER",
+      "plan": "UNSELECTED_BY_OWNER",
+      "quotaPeriod": "month",
+      "monthlyRequestLimit": null,
+      "monthlyEngine3RequestLimit": null,
+      "eventBudgetRequests": null,
+      "spendCap": { "currency": null, "amountMinorUnits": null, "period": null },
+      "alertAtUsagePercent": null
+    },
+    "azure-document-intelligence": {
+      "owner": "UNSELECTED_BY_OWNER",
+      "tier": "UNSELECTED_BY_OWNER",
+      "region": "UNSELECTED_BY_OWNER",
+      "quotaPeriod": "month",
+      "monthlyPageLimit": null,
+      "eventBudgetPages": null,
+      "spendCap": { "currency": null, "amountMinorUnits": null, "period": null },
+      "alertAtUsagePercent": null
+    }
+  },
+  "dispatch": {
+    "order": "UNSELECTED_BY_EVENT_OWNER",
+    "concurrency": "UNSELECTED_BY_EVENT_OWNER",
+    "readerImageMapping": "UNSELECTED_AFTER_ADAPTERS_ARE_AVAILABLE"
+  },
+  "limits": {
+    "maxUploadBytes": 1000000,
+    "requestTimeoutMs": 30000
+  },
+  "imageProcessing": {
+    "library": "sharp",
+    "libraryVersion": "0.35.5",
+    "availableOperations": ["auto-orient", "rotate", "crop", "resize", "greyscale", "contrast", "normalize", "threshold", "denoise"],
+    "operationOrder": "UNSELECTED_BY_EVENT_OWNER",
+    "readerImageMapping": "UNSELECTED_BY_EVENT_OWNER",
+    "opencvRegionProposals": "AVAILABLE_BUT_NOT_SELECTED",
+    "pdfRasterization": {
+      "enabled": "UNSELECTED_BY_EVENT_OWNER",
+      "adapter": "poppler-pdftoppm",
+      "executablePath": "SET_DURING_INSTALLATION",
+      "version": "PIN_AT_PACKAGING",
+      "readerImageMapping": "UNSELECTED_BY_EVENT_OWNER"
+    }
+  },
+  "privacy": {
+    "consentRequiredBeforeOnlineSubmission": true
+  }
+}
+

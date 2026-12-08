@@ -1,0 +1,60 @@
+{
+  "schemaVersion": 1,
+  "readerVersion": "6.0.1",
+  "modelVersion": "tessdata_fast-eng-sha256-7d4322bd2a7749724879683fc3912cb542f19906c83bcc1a52132556427170b2",
+  "languages": [
+    "eng"
+  ],
+  "langPath": "../models/tesseract",
+  "workerOptions": {
+    "corePath": "../node_modules/tesseract.js-core",
+    "workerPath": "../node_modules/tesseract.js/src/worker-script/node/index.js",
+    "gzip": false
+  },
+  "mapLabels": [
+    "Aegis",
+    "Arctic Convoy",
+    "Beehive",
+    "Big Race",
+    "Crash Zone Alpha",
+    "Estuary",
+    "Greece",
+    "Hermes",
+    "Hotspot",
+    "Islands of Ice",
+    "Land of Fire",
+    "Loop",
+    "Neighbors",
+    "New Dawn",
+    "North",
+    "Northern Lights",
+    "Northern Waters",
+    "Ocean",
+    "Okinawa",
+    "Pacific Offensive",
+    "Polar",
+    "Ring",
+    "Sea of Fortune",
+    "Shards",
+    "Shatter",
+    "Sleeping Giant",
+    "Sunset Isles",
+    "The Faroe Islands",
+    "Tokyo Express",
+    "Tears of the Desert",
+    "Trial by Fire",
+    "Two Brothers"
+  ],
+  "modeLabels": [
+    "Asymmetric Battle",
+    "Asymmetric Battle — Domination",
+    "Brawl",
+    "Co-op Battle",
+    "Operations",
+    "Random Battle",
+    "Ranked Battle",
+    "STANDARD",
+    "STANDARD — EXPEDITION",
+    "Training Battle"
+  ]
+}

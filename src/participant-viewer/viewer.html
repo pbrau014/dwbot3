@@ -1,0 +1,313 @@
+<!doctype html>
+<html lang="en">
+<head>
+
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>DWBOT Participant Reader</title>
+  <meta name="description" content="DWBOT Participant Viewer for signed tournament updates, schedules, and results.">
+  <link rel="stylesheet" href="/viewer.css?v=2">
+</head>
+<body>
+  <a class="skip-link" href="#main-content">Skip to main content</a>
+  <main id="main-content" class="shell" tabindex="-1">
+    <header class="topbar">
+      <div class="reader-identity"><h1>DWBOT Participant Reader</h1>
+        <div class="id-badges" aria-label="Tournament identifiers">
+          <div class="id-badge"><span>Tournament ID</span><code id="reader-tournament-id">No tournament open</code><button type="button" class="quiet" id="copy-tournament-id" aria-label="Copy Tournament ID" disabled>Copy</button></div>
+          <div class="id-badge"><span>Game ID</span><code id="reader-game-id">Game ID not published</code><span id="reader-game-label"></span><button type="button" class="quiet" id="copy-game-id" aria-label="Copy Game ID" disabled>Copy</button></div>
+        </div>
+        <label id="reader-game-picker" hidden>Round and game<select id="reader-game-choice"></select></label>
+        <p class="reader-verification"><span>Last verified snapshot:</span> <time id="reader-verified-at">Not loaded</time> <span id="reader-snapshot-freshness" class="reader-freshness"></span></p>
+        <p id="reader-copy-status" class="hint reader-copy-feedback" role="status" aria-live="polite"></p>
+        <p class="hint">Tournament results are read-only. Open your tournament below. If it is missing, choose “Add a tournament profile” and select the file from your organizer. Then load the latest signed update from Discord.</p></div>
+    </header>
+    <div class="actions reader-toolbar" role="group" aria-label="Tournament actions"><button id="refresh" type="button" disabled>Refresh tournament view</button><button id="connect-feed" class="quiet" type="button" hidden>Connect to organizer</button><button id="signout" class="quiet" type="button" hidden>Sign out</button></div>
+    <p id="temporary-address-notice" class="status" hidden>The Reader’s usual local address is busy. Saved drafts and uploads belong to the address where you created them. Reopen the Reader at that address to continue working with those files.</p>
+    <nav class="actions reader-shortcuts" aria-label="Participant Reader sections">
+      <a class="resource-button quiet" href="#event-library-title" aria-keyshortcuts="Alt+1">Your tournaments</a>
+      <a class="resource-button quiet" href="#dashboard" data-reader-results hidden aria-keyshortcuts="Alt+2">Results and schedule</a>
+      <a class="resource-button quiet" href="#discord-next-steps-title" aria-keyshortcuts="Alt+3">Discord help</a>
+    </nav>
+    <p id="status" class="status" role="status" aria-live="polite" aria-atomic="true">Choose your tournament, then connect with a private code or import a signed update from Discord.</p>
+    <details class="next-steps discord-next-steps">
+      <summary id="discord-next-steps-title">Discord help and instructions</summary>
+      <p id="reader-connection-check" role="status" aria-live="polite">Checking the local Reader and Discord connection…</p>
+      <button id="retry-connection-check" type="button" class="quiet">Check connection again</button>
+      <details><summary>Help with a blocked connection on Windows</summary>
+        <p>If the local Reader is unavailable, reopen it from its launcher on this PC. If Discord is unavailable, try opening Discord in your browser. A saved signed update still works offline.</p>
+        <p>Keep Windows Firewall and antivirus enabled. Check Windows Security protection history for a blocked Reader. Verify the application with your organizer before asking your device administrator to allow it. The Reader uses a local connection and needs no inbound firewall rule or router port forwarding.</p>
+      </details>
+      <p>Use Discord for slash commands and event instructions. This viewer can submit evidence or send private participant messages only when those options are enabled for the event.</p>
+      <p class="hint">Use either the Discord browser or desktop app. Submit each result once.</p>
+      <label for="discord-next-steps-text">Discord instructions</label>
+      <textarea id="discord-next-steps-text" class="copy-text" rows="7" readonly>1. In your tournament Discord server, open #tournament-help and choose the /my-events slash command from Discord’s command picker. Discord replies privately with events linked to your account.
+2. If no event appears, ask the Tournament Administrator to link your Discord account and confirm the event is published.
+3. Start from the participant package supplied by your organizer; it includes the public event profile. If you already have the viewer, add the profile from your participant materials once.
+4. Select the event here. If the organizer enabled a live viewer connection, choose Connect to organizer and enter the private one-use code from Discord. Otherwise, open #tournament-information and import the latest signed DWBOT update.
+5. Follow Discord and the event’s published instructions for registration, scores, appeals, and support. If enabled, submit checklist-approved evidence through this viewer’s private intake. This viewer does not read Discord messages automatically.</textarea>
+      <button id="copy-discord-next-steps" class="quiet" type="button">Copy instructions</button>
+      <p id="discord-next-steps-status" class="status" role="status" aria-live="polite"></p>
+    </details>
+    <section id="access" class="card access-card">
+      <section class="event-library" aria-labelledby="event-library-title">
+        <h2 id="event-library-title" tabindex="-1">Your tournaments</h2>
+        <label for="event-profile-select">Choose a tournament</label>
+        <select id="event-profile-select"><option value="">Loading saved tournaments…</option></select>
+        <div class="actions"><button id="select-event-profile" type="button" disabled>Open tournament</button></div>
+        <details>
+          <summary>Manage saved tournaments and backups</summary>
+          <button id="remove-event-profile" class="quiet" type="button" disabled>Remove selected tournament</button>
+        <div class="actions reader-recovery-actions"><button id="reader-save-settings" class="quiet" type="button" aria-keyshortcuts="Control+S" title="Save Reader settings (Ctrl+S)" disabled>Save Reader settings</button><button id="reader-restore-last-good" class="quiet" type="button" disabled>Restore last saved settings</button></div>
+        <div class="actions"><button id="export-reader-backup" class="quiet" type="button">Export portable backup</button><button id="import-reader-backup" class="quiet" type="button">Import recovery file</button><input id="reader-backup-file" type="file" accept=".json,application/json" hidden></div>
+        <p id="portable-recovery-report" class="hint" role="status"></p>
+        <p id="reader-recovery-status" class="status" role="status" aria-live="polite">Your saved tournament profiles and signed update are stored on this computer.</p>
+        <button id="reader-download-diagnostics" class="quiet" type="button">Download redacted Reader diagnostics</button>
+        <span id="reader-diagnostics-status" role="status"></span>
+        </details>
+        <details>
+          <summary>Add a tournament profile</summary>
+          <p class="hint">Use the tournament profile from your organizer. The Reader uses it to verify signed updates.</p>
+          <label for="event-profile-file">Tournament profile (.json)</label><input id="event-profile-file" type="file" accept="application/json,.json">
+          <label class="acknowledgement"><input id="event-profile-trust" type="checkbox"> I trust this profile because it came from the tournament organizer.</label>
+          <button id="import-event-profile" type="button">Add tournament</button>
+        </details>
+        <p id="event-profile-status" class="status" role="status" aria-live="polite"></p>
+      </section>
+      <form id="access-form" hidden>
+        <label for="event-code">Selected tournament code</label><input id="event-code" autocomplete="off" maxlength="40" readonly>
+        <label for="viewer-code">One-use code from your tournament administrator</label><input id="viewer-code" autocomplete="off" spellcheck="false" maxlength="64" aria-describedby="status">
+        <button type="submit">Connect to tournament</button>
+      </form>
+      <p class="hint">Tournament results cannot be edited here. If your organizer enabled a live gateway, results refresh automatically while connected; otherwise, import signed updates from Discord. Evidence submission and participant messaging appear only when enabled for this event.</p>
+      <section id="signed-update-import" class="card" hidden aria-labelledby="signed-update-import-title">
+        <h2 id="signed-update-import-title">Import a signed tournament update</h2>
+        <p class="hint">Get a signed update file from <code>#tournament-information</code> or run <code>/reader-update</code> for a private update.</p>
+        <div class="signed-update-options">
+          <div><label for="signed-update-file">Signed update file</label><input id="signed-update-file" type="file" accept="application/json,.json"><button id="import-signed-update-file" type="button">Load update file</button></div>
+          <div><label for="signed-update-text">Or paste compact update text from Discord</label><textarea id="signed-update-text" rows="3" spellcheck="false"></textarea><button id="import-signed-update-text" type="button">Load pasted update</button></div>
+        </div>
+        <p id="signed-update-import-status" class="status" role="status" aria-live="polite"></p>
+      </section>
+    </section>
+    <p id="connection-indicator" class="connection-indicator" role="status" aria-atomic="true" hidden></p>
+    <section id="dashboard" hidden tabindex="-1" aria-label="Tournament results and schedule">
+      <p id="participant-draft-notice" class="hint" role="status" aria-live="polite">Draft text and unresolved requests are kept in this browser profile for up to 24 hours. If you opt in below, selected battle files are saved unencrypted in this browser and on this PC until the private intake confirms delivery. Choosing “Find allowed battle files and send” starts the upload. Sign-out clears text drafts but keeps unconfirmed uploads for recovery; clearing browser data removes the browser copy.</p>
+      <aside id="read-only-gateway-notice" class="score-evidence-warning" role="note" hidden>
+        <h2>Where to submit evidence</h2>
+        <p>Use the battle file controls below when your organizer enables them. For screenshots, corrections, chat, and support, follow the event rules in Discord. If the battle file controls are unavailable, use the Discord evidence instructions too.</p>
+      </aside>
+      <section class="card event-card">
+        <div><p class="eyebrow">EVENT STATUS</p><h2 id="event-name"></h2><p id="event-meta" class="muted"></p></div>
+        <div class="data-times"><span id="data-as-of"></span><span id="last-refresh"></span></div>
+      </section>
+      <p id="reader-score-explanation" class="hint reader-event-guidance"></p>
+      <section class="card participant-chat-card" hidden aria-labelledby="participant-chat-title">
+        <div class="section-heading"><div><p class="eyebrow">PARTICIPANT COMMUNICATION</p><h2 id="participant-chat-title">Tournament chat</h2></div></div>
+        <p>Send a message to the public tournament-chat channel from this viewer. The event owner’s DWBOT checks your active roster membership and posts it through the configured Discord bot. If the relay is unavailable, use the normal Discord app.</p>
+        <form id="participant-chat-form">
+          <label for="participant-chat-message">Message for tournament chat</label>
+          <textarea id="participant-chat-message" maxlength="500" rows="3" required></textarea>
+          <div class="actions"><button id="participant-chat-send" type="submit" disabled>Send to tournament chat</button><button id="participant-chat-cancel" class="quiet" type="button" hidden>Cancel pending request</button></div>
+        </form>
+        <p id="participant-chat-status" class="status" role="status" aria-live="polite">Checking participant chat availability…</p>
+        <p class="hint">Your message will be visible to event participants and administrators. Mentions are disabled. The viewer reports success only after the owner’s DWBOT confirms the Discord post.</p>
+      </section>
+      <section class="card participant-support-card" hidden aria-labelledby="participant-support-title">
+        <div class="section-heading"><div><p class="eyebrow">PRIVATE HELP</p><h2 id="participant-support-title">Contact tournament administrators</h2></div></div>
+        <p>Send a private support request from this viewer. The event owner’s DWBOT checks your active roster membership and forwards it to the private admin-operations channel. The request is not posted in public tournament chat.</p>
+        <form id="participant-support-form">
+          <label for="participant-support-category">What do you need help with?</label>
+          <select id="participant-support-category" required>
+            <option value="submission">Replay or submission</option><option value="score">Score or result</option>
+            <option value="schedule">Schedule</option><option value="rules">Tournament rules</option>
+            <option value="technical">Viewer or technical issue</option><option value="other">Other</option>
+          </select>
+          <label for="participant-support-reference">Optional event, battle, or submission reference</label>
+          <input id="participant-support-reference" type="text" maxlength="100" autocomplete="off">
+          <label for="participant-support-message">Message for tournament administrators</label>
+          <textarea id="participant-support-message" maxlength="800" rows="4" required></textarea>
+          <div class="actions"><button id="participant-support-send" type="submit" disabled>Send private request</button><button id="participant-support-cancel" class="quiet" type="button" hidden>Cancel pending request</button></div>
+        </form>
+        <p id="participant-support-status" class="status" role="status" aria-live="polite">Checking private support availability…</p>
+        <p class="hint">Only the configured tournament administrators can read this channel. Avoid sharing passwords, bot tokens, or unrelated personal information. Success appears only after the owner’s DWBOT confirms Discord delivery.</p>
+      </section>
+      <section class="card participant-reward-card" hidden aria-labelledby="participant-reward-title">
+        <div class="section-heading"><div><p class="eyebrow">YOUR REPORTED VALUES</p><h2 id="participant-reward-title">Enter your Credits and XP values</h2></div></div>
+        <p>Enter the values shown for this battle. These are separate participant claims, not values read from the replay or log. Credits, Ship XP, Free XP, and Base XP are distinct; never copy one XP type into another field. The Credits and XP screen shows Credits, Ship XP, and Free XP. The Team Score screen shows Base XP.</p>
+        <form id="participant-reward-form">
+          <label for="participant-reward-submission">Your submission reference</label>
+          <input id="participant-reward-submission" type="text" maxlength="100" autocomplete="off" required>
+          <button id="participant-reward-check" class="quiet" type="button" disabled>Check host-required entries</button>
+          <p id="participant-reward-requirements" class="hint">Enter a submission reference and check which values this event requires you to report. DWBOT will show only metrics the host has allowed and mark required missing values. Ship XP is supplemental and distinct from Base XP and Free XP.</p>
+          <div class="reward-value-grid">
+            <label for="participant-reward-credits">Credits</label><input id="participant-reward-credits" type="number" min="0" step="1" inputmode="numeric">
+            <label for="participant-reward-ship-xp">Ship XP</label><input id="participant-reward-ship-xp" type="number" min="0" step="1" inputmode="numeric">
+            <label for="participant-reward-free-xp">Free XP</label><input id="participant-reward-free-xp" type="number" min="0" step="1" inputmode="numeric">
+            <label for="participant-reward-base-xp">Base XP</label><input id="participant-reward-base-xp" type="number" min="0" step="1" inputmode="numeric">
+          </div>
+          <div id="participant-manual-metric-fields" class="reward-value-grid" aria-live="polite"></div>
+          <details>
+            <summary>Fill a required score from a local battle log</summary>
+            <p>Check your submission and enter its battle ID. The Reader fills only the score field for that submission. Review the value before sending it.</p>
+            <label>Battle ID <input id="local-score-arena" type="text" inputmode="numeric" maxlength="40"></label>
+            <label>Local battle log <input id="local-score-file" type="file" accept=".log"></label>
+            <button id="local-score-extract" type="button">Fill score value</button>
+            <p id="local-score-status" role="status"></p>
+          </details>
+          <label for="participant-reward-reason">How did you confirm these values?</label>
+          <textarea id="participant-reward-reason" maxlength="500" rows="2" required placeholder="For example: read from this battle’s Credits and XP and Team Score screens."></textarea>
+          <label class="acknowledgement"><input id="participant-reward-acknowledge" type="checkbox" disabled> I checked these entries against the game’s result screens. They remain unverified claims until an administrator reviews them.</label>
+          <div class="actions"><button id="participant-reward-send" type="submit" disabled>Save entered values</button><button id="participant-reward-cancel" class="quiet" type="button" hidden>Cancel pending request</button></div>
+        </form>
+        <p id="participant-reward-status" class="status" role="status" aria-live="polite">Sign in to enter values for your submission.</p>
+        <p class="hint">DWBOT stores these as unverified participant-entered claims. These are report fields; only a field used by the active tournament scoring formula affects numeric points. Administrator acceptance records a human-reviewed correction but does not guarantee a change in points. If your event requires screenshots, those remain separate evidence and must be submitted through a supported route. A required screenshot does not become satisfied by entering a number. If a value is derived by mathematically removing modifiers, it must be labeled as a calculation and not as the game-displayed value. Confirmed Training Battle Credits, Ship XP, and Free XP follow the event rule that they are not awarded; Base XP is a separate metric.</p>
+      </section>
+      <section class="card participant-correction-card" hidden aria-labelledby="participant-correction-title">
+        <div class="section-heading"><div><p class="eyebrow">YOUR RESULT</p><h2 id="participant-correction-title">Correct a field in your result</h2></div></div>
+        <p>After DWBOT has created a completed reconciled result, enter the submission reference from your receipt, choose the field, and provide the corrected value and a short reason. The owner’s DWBOT accepts corrections only for your own active event submission. Corrections are recorded as new history while original evidence remains preserved.</p>
+        <form id="participant-correction-form">
+          <label for="participant-correction-submission">Your submission reference</label>
+          <input id="participant-correction-submission" type="text" maxlength="80" autocomplete="off" required>
+          <label for="participant-correction-field">Field to correct</label>
+          <select id="participant-correction-field" required>
+            <option value="result">Battle result</option><option value="player">Player</option><option value="map">Map</option>
+            <option value="mode">Mode</option><option value="battleStart">Battle start time</option><option value="credits">Credits</option>
+            <option value="freeXp">Free XP</option><option value="damage">Damage</option><option value="xp">Base XP</option><option value="kills">Kills</option>
+          </select>
+          <label for="participant-correction-value">Correct value</label>
+          <input id="participant-correction-value" type="text" maxlength="500" autocomplete="off" required>
+          <label for="participant-correction-reason">Why is this correction needed?</label>
+          <textarea id="participant-correction-reason" maxlength="500" rows="3" required></textarea>
+          <div class="actions"><button id="participant-correction-send" type="submit" disabled>Submit correction</button><button id="participant-correction-cancel" class="quiet" type="button" hidden>Cancel pending request</button></div>
+        </form>
+        <p id="participant-correction-status" class="status" role="status" aria-live="polite">Checking correction availability…</p>
+        <p class="hint">A correction can be applied only after a completed reconciled record exists. If the submission reference is invalid or the result is not ready, contact the Tournament Administrator through the private support route. Published standings may need an administrator scoring review and refresh before they reflect a correction.</p>
+      </section>
+      <section class="card replay-upload-card" hidden aria-labelledby="replay-upload-title">
+        <div class="section-heading"><div><p class="eyebrow">YOUR BATTLE RESULT</p><h2 id="replay-upload-title">Send allowed battle evidence</h2></div></div>
+        <p>Select your World of Warships installation folder to find an allowed replay. Use the separate screenshot section for result screen images.</p>
+        <p class="hint">Full battle logs are not accepted. Use the private score form when available for your event.</p>
+        <aside class="score-evidence-warning" role="note" aria-labelledby="score-evidence-warning-title">
+          <h3 id="score-evidence-warning-title">Important: enter each reward value separately</h3>
+          <p><strong>Credits, Ship XP, Free XP, and Base XP are four different values.</strong> Enter each value yourself when it is requested for this event. Do not copy Ship XP into Base XP or Free XP. The Credits and XP screen shows Credits, Ship XP, and Free XP; the Team Score screen shows Base XP.</p>
+          <p>Provide the matching result screen screenshot when the event checklist requires one.</p>
+          <p>Send replay or screenshot evidence only when the event checklist allows it. Use the separate private screenshot upload for result screens.</p>
+          <p>If DWBOT ever calculates a value by removing a modifier from logged components, it must label that result <strong>calculated from available information—not the actual value directly displayed by the game</strong>. The original logged components remain visible as evidence. Never treat a calculated value as a participant-entered or directly observed value.</p>
+        </aside>
+        <section class="evidence-checklist" aria-labelledby="evidence-checklist-title">
+          <h3 id="evidence-checklist-title">Evidence for this event</h3>
+          <p id="evidence-checklist-scope">The event evidence checklist has not been published.</p>
+          <label for="evidence-occurrence">Scheduled tournament occurrence</label>
+          <select id="evidence-occurrence"><option value="">Choose an occurrence</option></select>
+          <ul id="evidence-checklist-items"></ul>
+          <p id="evidence-checklist-limit" class="hint">Full battle logs are not accepted. Use the separate private controls for score values and screenshots when available.</p>
+          <form id="first-log-score-form">
+            <h3>Send a score</h3>
+            <p class="hint">The full log stays on this computer; only the configured Damage or Kills value is sent to DWBOT for review with the selected battle ID.</p>
+            <label>Game <select id="first-log-score-game" required><option value="">Choose a game</option></select></label>
+            <p>The log stays on this computer. Check the extracted value before sending it for review.</p>
+            <label>Battle ID <input id="first-log-score-arena" inputmode="numeric" pattern="[0-9]{1,40}" required></label>
+            <label>Local battle log <input id="first-log-score-file" type="file" accept=".log" required></label>
+            <button type="submit">Find score</button>
+            <button id="first-log-score-send" type="button" disabled>Send reviewed value</button>
+            <p id="first-log-score-status" role="status"></p>
+          </form>
+        </section>
+      <section id="screenshot-evidence-card" class="card screenshot-evidence-card" aria-labelledby="screenshot-evidence-title" hidden>
+        <h2 id="screenshot-evidence-title">Send a result-screen screenshot</h2>
+        <p>Choose the screenshot category shown as Required or Optional in the event checklist. Screenshots go to the private DWBOT intake and are stored on the event owner’s computer for administrator review.</p>
+        <form id="screenshot-evidence-form">
+          <label for="screenshot-evidence-kind">Screenshot category</label>
+          <select id="screenshot-evidence-kind" required>
+            <option value="personal_score">Personal Score</option><option value="team_score">Team Score (Base XP)</option>
+            <option value="detailed_report">Detailed Report</option><option value="credits_xp">Credits and XP (Credits, Ship XP, Free XP)</option>
+          </select>
+          <label for="screenshot-evidence-file">PNG or JPEG screenshot (up to 20 MiB)</label>
+          <input id="screenshot-evidence-file" type="file" accept="image/png,image/jpeg,.png,.jpg,.jpeg" required>
+          <label class="evidence-consent"><input id="screenshot-evidence-private-ack" type="checkbox" required> I understand that this original screenshot will be sent to the tournament’s private intake and retained for review under the event’s evidence policy.</label>
+          <button id="screenshot-evidence-send" type="submit">Send screenshot privately</button>
+        </form>
+        <p id="screenshot-evidence-status" class="status" role="status" aria-live="polite">Sign in to send screenshot evidence.</p>
+        <p id="screenshot-evidence-help" class="hint">The receipt confirms delivery to the private Discord intake. An administrator reviews the saved evidence separately. Uploading a screenshot does not by itself enter or verify a score.</p>
+      </section>
+        <div class="actions replay-actions">
+          <button id="choose-replay" type="button" disabled>Find allowed replay and send</button>
+          <button id="copy-replay-instructions" class="quiet" type="button" disabled>Copy instructions</button>
+          <button id="copy-replay-receipt" class="quiet" type="button" hidden>Copy submission receipt</button>
+        </div>
+        <input id="replay-file" type="file" accept=".wowsreplay,application/x-world-of-warships-replay" hidden aria-label="Choose a World of Warships replay file">
+        <label class="hint evidence-recovery-consent"><input id="save-evidence-for-recovery" type="checkbox"> Keep selected replay files unencrypted in this browser and on this PC until the private intake confirms delivery, so an interrupted upload can retry after reconnecting</label>
+        <div class="actions replay-actions"><button id="retry-saved-evidence" type="button" hidden>Retry saved files</button><button id="clear-saved-evidence" class="quiet" type="button" hidden>Delete saved files</button></div>
+        <p id="replay-upload-status" class="status" role="status" aria-live="polite">Connect to the tournament to see whether evidence submission is available.</p>
+        <p id="replay-recovery-status" class="status" role="status" aria-live="polite"></p>
+        <section id="replay-receipt-card" class="result-details replay-receipt-card" aria-labelledby="replay-receipt-title" hidden>
+          <h3 id="replay-receipt-title">Submission receipt</h3>
+          <p><strong>Trace ID:</strong> <span id="replay-receipt-trace"></span></p>
+          <p><strong>Received (UTC):</strong> <time id="replay-receipt-time"></time></p>
+          <p><strong>Round:</strong> <span id="replay-receipt-round"></span></p>
+          <p id="replay-receipt-hashes"></p>
+        </section>
+        <section class="next-steps" aria-labelledby="replay-next-steps-title">
+          <h3 id="replay-next-steps-title">What to do next</h3>
+          <p>Choose the game installation folder when prompted. If the checklist allows a replay, the viewer selects the newest <code>.wowsreplay</code> file for evidence; replay score extraction is on hold. To send a score, choose your local <code>python.log</code> in the private score form above, enter the battle ID, and check the extracted value. Your original log stays in the game folder; the Reader removes older saved upload copies and sends only the configured Damage or Kills value for review. Use the separate screenshot section for each Required or Optional screenshot; it sends the original privately for administrator review. The owner’s DWBOT stores submitted evidence locally.</p>
+          <label for="replay-instructions">Submission instructions</label>
+          <textarea id="replay-instructions" class="copy-text" readonly aria-label="Replay submission instructions to copy"></textarea>
+        </section>
+      </section>
+      <section class="card participant-result-card" hidden aria-labelledby="participant-result-title">
+        <div class="section-heading"><div><p class="eyebrow">YOUR SUBMISSION</p><h2 id="participant-result-title">Check your replay status and score</h2></div></div>
+        <p>Enter the submission reference from your replay receipt, then select Check status. DWBOT reads your current result from the event owner’s records. This private lookup shows only your submission and does not post a message to Discord.</p>
+        <form id="participant-result-form" class="inline-form">
+          <label for="participant-result-submission">Your submission reference</label>
+          <input id="participant-result-submission" type="text" maxlength="80" autocomplete="off" required>
+          <button id="participant-result-check" type="submit" disabled>Check status</button>
+        </form>
+        <p id="participant-result-status" class="status" role="status" aria-live="polite">Sign in to check your submission.</p>
+        <p id="participant-active-scoring" class="hint">The assigned scoring night and formula will appear here after you check your submission.</p>
+        <section id="participant-result-details" class="result-details" aria-label="Your current submission result" hidden>
+          <p id="participant-result-summary"></p>
+          <div id="participant-result-score" class="result-score"></div>
+          <div id="participant-result-fields" class="result-fields"></div>
+        </section>
+        <p class="hint">Status is retrieved when you select the button; the viewer does not continuously poll your private submission. Private evidence stays on the event owner’s DWBOT installation.</p>
+      </section>
+      <div class="grid">
+        <section class="card" aria-label="Tournament results" data-view-pages="team_roster standings battle_scores round_scores"><div class="section-heading"><div><p class="eyebrow">CURRENT RESULTS</p><h2>Tournament results <span class="beta-availability">Beta · Available</span></h2></div><span id="standing-count" class="pill"></span></div>
+          <p id="no-public-results" class="muted" role="status" hidden></p>
+          <div id="standings-table-wrap" class="table-wrap" role="region" aria-label="Public tournament results" tabindex="0"><table><thead><tr><th data-public-field="overall_standing">Place</th><th data-public-field="player_display_name">Player</th><th data-public-field="team_label">Team</th><th data-public-field="total_score">Total score</th><th data-public-field="published_battle_score">Battle scores</th><th data-public-field="published_round_score">Round scores</th></tr></thead><tbody id="standings"></tbody></table></div>
+        </section>
+        <section class="card" data-view-page="event_schedule"><p class="eyebrow">EVENT TIMELINE</p><h2>Schedule <span class="beta-availability">Beta · Available</span></h2><ol id="schedule" class="schedule"></ol><p id="no-schedule" class="muted" hidden>No public schedule items are listed.</p></section>
+        <section class="card" data-view-page="awards"><p class="eyebrow">PRIZES AND RECOGNITION</p><h2>Public side awards <span class="beta-availability beta-unavailable">Not available in this beta</span></h2><p class="hint">Side-award displays remain planned and are not part of the pilot beta.</p><ol id="public-awards" class="schedule" hidden></ol><p id="no-public-awards" class="muted" hidden>No host-approved public side-award details are listed.</p><p class="hint">Only descriptions the organizer approved for publication appear here. Recipient identities and private fulfillment notes are not part of this viewer.</p></section>
+      </div>
+      <section id="participant-rules-card" class="card participant-rules-card" aria-labelledby="participant-rules-title">
+        <h2 id="participant-rules-title">Companion reading materials</h2>
+        <details id="reader-reading-materials">
+          <summary>Slideshow, decision architecture, novella and workbook</summary>
+        <p class="rules-intro">Start with this compact visual overview. Your Tournament Administrator’s published event rules and configuration determine which options apply to your event.</p>
+        <div class="rules-material-actions">
+          <button id="rules-slideshow-toggle" class="quiet" type="button" aria-controls="rules-slideshow-frame" aria-expanded="false">Show larger</button>
+          <a class="resource-button quiet" href="/resources/yolo-slideshow" target="_blank" rel="noopener noreferrer">Open slideshow in a new tab</a>
+          <a class="resource-button quiet" href="/resources/yolo-decision-architecture" target="_blank" rel="noopener noreferrer" aria-label="Open the YOLO decision architecture in a new tab">Open YOLO decision architecture</a>
+        </div>
+        <p class="hint">Architectural content describing the decision tree administrators use when setting up a new YOLO event.</p>
+        <iframe id="rules-slideshow-frame" class="rules-slideshow-frame" src="/resources/yolo-slideshow" title="There Is No Team, It Is a YOLO slideshow" loading="lazy" referrerpolicy="no-referrer" sandbox="allow-scripts allow-popups"></iframe>
+        <div class="novella-panel">
+          <div><h3>The YOLO Novella</h3><p>This detailed rules reference expands on the slideshow and explains the available options. Check your event’s published rules to see which choices your organizer selected.</p></div>
+          <a class="resource-button" href="/resources/yolo-novella.pdf" download="The_YOLO_Novella.pdf">Download The YOLO Novella (PDF)</a>
+        </div>
+        <details class="optional-resource">
+          <summary>Scoring scenario workbook <span class="beta-availability">Beta · Available as a scenario reference</span></summary>
+          <p>Use this workbook to explore scoring scenarios only. It is not connected to DWBOT and does not determine official scores. Its Race formula awards more points for a shorter time. The macro buttons are known to have problems and have not been tested in Excel; do not use them for official results.</p>
+          <a class="resource-button quiet" href="/resources/yolo-scenario-workbook.xlsm" download="YOLO_Scoring_Scenario.xlsm">Download scoring scenario workbook</a>
+        </details>
+        <p class="hint">New to the materials? <a href="/resources/participant-materials.zip" download="YOLO_Participant_Reading_Materials.zip">Download all participant materials</a> (slideshow, The YOLO Novella, and optional workbook).</p>
+        </details>
+      </section>
+      <p class="footer-note">This display shows the public tournament projection. The event owner’s DWBOT computer is the authoritative record. Check the displayed data time; when the live gateway is unavailable, this view may be out of date until a newer signed update is imported.</p>
+    </section>
+    <footer class="footer-note keyboard-help">Ctrl+S saves this viewer when the save button is available · Esc closes an open section · Alt+F4 closes this window</footer>
+  </main>
+  <script type="module" src="/viewer.js"></script>
+</body>
+</html>

@@ -1,0 +1,18 @@
+import fs from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { loadShipManifest } from '../src/replay/ship-manifest.js';
+const directory=new URL('../data/reference/game-data/13533378/',import.meta.url);
+const bytes=await fs.readFile(new URL('ships.source.json',directory));
+const sha=createHash('sha256').update(bytes).digest('hex');
+if(sha!=='4d578b37e8286a33c89a59af2f23c20373bb9f9a9907d044244065f1a185259c') throw new Error('Pinned ship source hash mismatch.');
+const gitBlob=createHash('sha1').update(Buffer.from('blob '+bytes.length+'\0')).update(bytes).digest('hex');
+if(gitBlob!=='d2959515dfb6a2538f3d6342deb05034eddc94e9') throw new Error('Upstream Git blob identity mismatch.');
+const source=JSON.parse(bytes);
+const ships=Object.entries(source).map(([shipId,entry])=>({shipId,shipClass:entry.species,tier:entry.level}));
+const manifest={schemaVersion:1,gameBuild:'13533378',sourceSha256:sha,sourceUrl:'https://github.com/toalba/wows-render-gamedata/blob/v13533378/data/ships.json',sourceGitBlob:gitBlob,sourceRights:'Wargaming game assets; see upstream NOTICE',extractor:{name:'dwbot-build-ship-manifest',version:'1',license:'DWBOT project license not yet selected; upstream asset rights preserved'},ships};
+const output=Buffer.from(JSON.stringify(manifest,null,2)+'\n');
+const manifestSha=createHash('sha256').update(output).digest('hex');
+const catalog=loadShipManifest({bytes:output,expectedSha256:manifestSha,gameBuild:'13533378'});
+await fs.writeFile(new URL('ships.manifest.json',directory),output);
+await fs.writeFile(new URL('ships.manifest.sha256',directory),manifestSha+'\n');
+console.log(JSON.stringify({ships:catalog.size,sourceSha256:sha,manifestSha256:manifestSha}));
