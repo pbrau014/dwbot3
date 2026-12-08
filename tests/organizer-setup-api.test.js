@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createHash, generateKeyPairSync, sign } from 'node:crypto';
+import { createHash, generateKeyPairSync, randomUUID, sign } from 'node:crypto';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -1303,6 +1303,71 @@ test('direct communication transport starts only with explicit loopback port, HT
   assert.equal(startOptions.expectedOrigin, 'https://reader.example.invalid');
   assert.equal(typeof startOptions.onAuthorizedUpgrade, 'function');
   assert.equal(closed, true);
+});
+
+test('concrete Track 3 handler remains off by default and requires explicit application opt-in', async () => {
+  let defaultStarts = 0;
+  await withServer(async () => {}, undefined, {
+    directCommunicationEnabled: true,
+    env: { ...process.env, DWBOT_DIRECT_COMMUNICATION_APPLICATION_HANDLER_ENABLED: '0' },
+    directCommunicationPort: 42_100,
+    directCommunicationExpectedOrigin: 'https://reader.example.invalid',
+    startDirectCommunicationServer: async () => {
+      defaultStarts += 1;
+      return { close: async () => {} };
+    },
+  });
+  assert.equal(defaultStarts, 0);
+
+  let startOptions;
+  let closed = false;
+  await withServer(async ({ app }) => {
+    const sessionToken = await establishSession(app);
+    const kill = await fetch(app.origin + '/api/admin/direct-comms/kill-switch', {
+      method: 'POST',
+      headers: headers(app, sessionToken),
+      body: JSON.stringify({}),
+    });
+    assert.equal(kill.status, 200);
+
+    const createdAt = new Date().toISOString();
+    const [response] = await startOptions.onMessage({
+      protocolVersion: '1.0.0',
+      messageId: randomUUID(),
+      senderDeviceId: 'dev_reader_node_01',
+      recipientDeviceId: 'admin_host',
+      messageType: 'SNAPSHOT_REQUEST',
+      schemaVersion: 1,
+      createdAt,
+      expiresAt: new Date(Date.parse(createdAt) + 60_000).toISOString(),
+      sequence: 0,
+      payload: {},
+    }, {
+      deviceId: 'dev_reader_node_01',
+      eventId: 'unconfigured_event',
+      participantId: 'unconfigured_reader',
+    });
+    assert.equal(response.ackState, 'REJECTED');
+    assert.equal(response.payload.reasonCode, 'kill_switch_active');
+  }, undefined, {
+    directCommunicationEnabled: true,
+    directCommunicationApplicationHandlerEnabled: true,
+    env: { ...process.env, DWBOT_DIRECT_COMMUNICATION_APPLICATION_HANDLER_ENABLED: '0' },
+    directCommunicationPort: 42_100,
+    directCommunicationExpectedOrigin: 'https://reader.example.invalid',
+    startDirectCommunicationServer: async (options) => {
+      startOptions = options;
+      return {
+        activateKillSwitch: async () => {},
+        close: async () => { closed = true; },
+      };
+    },
+  });
+  assert.equal(typeof startOptions.onMessage, 'function');
+  assert.equal(startOptions.host, '127.0.0.1');
+  assert.equal(closed, true);
+
+  assert.equal(typeof startOptions.onMessage, 'function');
 });
 
 test('direct communication status and kill switch require administrator session access', async () => {

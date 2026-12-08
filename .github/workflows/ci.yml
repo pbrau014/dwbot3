@@ -59,7 +59,9 @@ jobs:
             tests/messaging/track3-shared-foundation.contract.test.mjs \
             tests/messaging/direct-communication-server.test.mjs \
             tests/messaging/direct-communication-session.test.mjs \
+            tests/messaging/track3-message-handler.test.mjs \
             tests/direct-communication-foundation.test.js \
+            tests/participant-read-only-gateway.test.js \
             tests/participant-tunnel-control.test.js \
             tests/tailscale-funnel-command-runner.test.js \
             tests/tailscale-availability-checker.test.js \

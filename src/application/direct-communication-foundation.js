@@ -34,7 +34,7 @@ export function validateProtocolEnvelope(value) {
   if (Object.keys(value).some((key) => !ENVELOPE_FIELDS.has(key))) throw new Error('Protocol envelope contains an unsupported field.');
   if (value.protocolVersion !== PROTOCOL_VERSION) throw new Error('Unsupported protocol version.');
   if (typeof value.messageId !== 'string' || !UUID.test(value.messageId)) throw new Error('messageId must be a UUID.');
-  if (!DEVICE_ID.test(value.senderDeviceId || '')) throw new Error('senderDeviceId is invalid.');
+  if (value.senderDeviceId !== 'admin_host' && !DEVICE_ID.test(value.senderDeviceId || '')) throw new Error('senderDeviceId is invalid.');
   if (!['admin_host', 'broadcast_authorized'].includes(value.recipientDeviceId) && !DEVICE_ID.test(value.recipientDeviceId || '')) throw new Error('recipientDeviceId is invalid.');
   if (!MESSAGE_TYPES.has(value.messageType)) throw new Error('messageType is unsupported.');
   if (!Number.isSafeInteger(value.schemaVersion) || value.schemaVersion < 1) throw new Error('schemaVersion is invalid.');

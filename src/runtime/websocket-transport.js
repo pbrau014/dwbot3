@@ -89,6 +89,21 @@ export function createWebSocketTransportAdapter({
     connection.ping(encoded);
   }
 
+  function send(connection, envelope) {
+    if (connection?.readyState !== WebSocket.OPEN) throw new Error('websocket_not_open');
+    const encoded = JSON.stringify(envelope);
+    if (Buffer.byteLength(encoded, 'utf8') > maxMessageBytes ||
+        connection.bufferedAmount > maxMessageBytes * 4) {
+      throw new Error('websocket_send_limit_exceeded');
+    }
+    return new Promise((resolve, reject) => {
+      connection.send(encoded, { binary: false, compress: false }, (error) => {
+        if (error) reject(error);
+        else resolve();
+      });
+    });
+  }
+
   function close(connection, code, reason) {
     if (!connection || connection.readyState === WebSocket.CLOSED ||
         connection.readyState === WebSocket.CLOSING) return;
@@ -124,5 +139,5 @@ export function createWebSocketTransportAdapter({
     return closePromise;
   }
 
-  return Object.freeze({ accept, listen, ping, close, terminate, closeAll });
+  return Object.freeze({ accept, listen, ping, send, close, terminate, closeAll });
 }

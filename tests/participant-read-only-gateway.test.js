@@ -51,6 +51,36 @@ test('owner gateway fails the snapshot request clearly when signing is unavailab
   assert.deepEqual(response, { status: 503, body: { error: 'snapshot_signing_unavailable' } });
 });
 
+test('direct enrollment snapshot reads recheck active roster membership and require a signed snapshot', async () => {
+  const pair = generateKeyPairSync('ed25519');
+  const keyId = createHash('sha256')
+    .update(pair.publicKey.export({ type: 'spki', format: 'der' }))
+    .digest('hex').slice(0, 24);
+  const signer = {
+    sign: async (snapshot) => createSignedPublicSnapshot(snapshot, {
+      privateKey: pair.privateKey, keyId, updateSequence: 1,
+    }),
+  };
+  const { gateway, projections } = fixture({ signer });
+
+  const result = await gateway.readSnapshotForEnrolledParticipant({
+    eventId: 'event-1',
+    participantId: 'player-1',
+  });
+
+  assert.deepEqual(verifySignedPublicSnapshot(result.signedSnapshot, {
+    publicKey: pair.publicKey.export({ type: 'spki', format: 'pem' }).toString(),
+    expectedEventCode: 'YOLO-1',
+    expectedKeyId: keyId,
+  }), result.snapshot);
+  assert.equal(result.sha256.length, 64);
+  assert.deepEqual(projections, ['event-1']);
+  assert.throws(() => gateway.readSnapshotForEnrolledParticipant({
+    eventId: 'event-1',
+    participantId: 'inactive-player',
+  }), /not authorized/);
+});
+
 test('only an administrator can issue a short-lived invite for an active event participant', async () => {
   const { gateway, audit } = fixture();
   await assert.rejects(gateway.issueInvite({ actor: { role: 'participant', identity: 'p' }, eventId: 'event-1', participantId: 'player-1' }), /administrator/);

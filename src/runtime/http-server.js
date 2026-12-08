@@ -57,6 +57,7 @@ import { createParticipantViewerPackageExportService } from '../application/part
 import { createParticipantViewerPackageBuilder } from './participant-viewer-package-builder.js';
 import { createParticipantSnapshotSigningService } from '../application/participant-snapshot-signing.js';
 import { createDeviceEnrollmentRegistry } from '../application/direct-communication-protocol.js';
+import { createTrack3MessageHandler } from '../application/track3-message-handler.js';
 import { createParticipantGatewayRouteReadiness } from '../application/participant-gateway-route-readiness.js';
 import { buildParticipantTunnelCommandGuidance } from '../application/participant-tunnel-command-guidance.js';
 import { createParticipantTunnelControl } from '../application/participant-tunnel-control.js';
@@ -537,6 +538,10 @@ export async function startLocalServer(options = {}) {
   const apiServices = { ...(options.apiServices || {}) };
   const directCommunicationEnabled = !simulationMode &&
     (options.directCommunicationEnabled === true || runtimeEnv.DWBOT_DIRECT_COMMUNICATIONS_ENABLED === '1');
+  const directCommunicationApplicationHandlerEnabled = directCommunicationEnabled &&
+    (options.directCommunicationApplicationHandlerEnabled === true ||
+      runtimeEnv.DWBOT_DIRECT_COMMUNICATION_APPLICATION_HANDLER_ENABLED === '1');
+  const directCommunicationKillSwitch = { active: false };
   apiServices.evidenceRetention ||= createEvidenceRetentionService({ opened, getBackupScheduler: () => backupScheduler });
   if (!apiServices.events) {
     apiServices.events = createEventService({
@@ -961,9 +966,24 @@ export async function startLocalServer(options = {}) {
         ? await startGateway(options.participantGatewayPort)
         : await startWithPersistedParticipantGatewayPort({ dataDir: opened.dataDir, start: startGateway }));
     }
+    let directCommunicationMessageHandler = options.directCommunicationMessageHandler;
+    if (typeof directCommunicationMessageHandler !== 'function' &&
+        directCommunicationApplicationHandlerEnabled) {
+      if (typeof participantGateway?.readSnapshotForEnrolledParticipant !== 'function') {
+        throw new Error('The Track 3 snapshot application handler is unavailable.');
+      }
+      directCommunicationMessageHandler = createTrack3MessageHandler({
+        readSnapshot: (identity) => participantGateway.readSnapshotForEnrolledParticipant(identity),
+        isKillSwitchActive: () => directCommunicationKillSwitch.active,
+        ...(options.directCommunicationClock ? { clock: options.directCommunicationClock } : {}),
+        ...(options.directCommunicationLogger ? { logger: options.directCommunicationLogger } : {}),
+        ...(options.directCommunicationMaxMessageBytes !== undefined
+          ? { maxMessageBytes: options.directCommunicationMaxMessageBytes } : {}),
+      });
+    }
     if (directCommunicationEnabled &&
         (typeof options.directCommunicationUpgradeHandler === 'function' ||
-         typeof options.directCommunicationMessageHandler === 'function')) {
+         typeof directCommunicationMessageHandler === 'function')) {
       const configuredPort = options.directCommunicationPort ??
         (runtimeEnv.DWBOT_DIRECT_COMMUNICATIONS_PORT ? Number(runtimeEnv.DWBOT_DIRECT_COMMUNICATIONS_PORT) : undefined);
       const expectedOrigin = options.directCommunicationExpectedOrigin ||
@@ -977,10 +997,12 @@ export async function startLocalServer(options = {}) {
         host: '127.0.0.1',
         port: configuredPort,
         expectedOrigin,
+        ...(options.directCommunicationMaxMessageBytes !== undefined
+          ? { maxMessageBytes: options.directCommunicationMaxMessageBytes } : {}),
         ...(typeof options.directCommunicationUpgradeHandler === 'function'
           ? { onAuthorizedUpgrade: options.directCommunicationUpgradeHandler } : {}),
-        ...(typeof options.directCommunicationMessageHandler === 'function'
-          ? { onMessage: options.directCommunicationMessageHandler } : {}),
+        ...(typeof directCommunicationMessageHandler === 'function'
+          ? { onMessage: directCommunicationMessageHandler } : {}),
         ...(typeof options.directCommunicationAckHandler === 'function'
           ? { onAck: options.directCommunicationAckHandler } : {}),
         ...(typeof options.directCommunicationLogger === 'function'
@@ -1218,6 +1240,7 @@ export async function startLocalServer(options = {}) {
             sendJson(response, 503, { error: 'direct_communication_server_unavailable' });
             return;
           }
+          directCommunicationKillSwitch.active = true;
           await communicationServer.activateKillSwitch();
           sendJson(response, 200, {
             activated: true,

@@ -137,6 +137,41 @@ export function createParticipantReadOnlyGateway({ eventsRepository, projection,
       .catch(() => { throw Object.assign(new Error('The signed tournament update is temporarily unavailable.'), { status: 503 }); });
   }
 
+  function readSnapshotForEnrolledParticipant({ eventId, participantId } = {}) {
+    if (!ID.test(eventId || '') || !ID.test(participantId || '')) {
+      throw Object.assign(new Error('The enrolled participant is not authorized.'), { status: 403 });
+    }
+    const details = eventsRepository.getEventDetails({ eventId });
+    const eventCode = details?.event?.eventCode;
+    const participant = Array.isArray(details?.participants)
+      ? details.participants.find((item) => item.participantId === participantId && RECIPIENT_ROLES.has(item.eventRole))
+      : null;
+    if (details?.event?.status !== 'active' || !EVENT_CODE.test(eventCode || '') || !participant) {
+      throw Object.assign(new Error('The enrolled participant is not authorized.'), { status: 403 });
+    }
+    if (!signer) throw Object.assign(new Error('Signed snapshots are unavailable.'), { status: 503 });
+
+    const snapshot = projection.buildPreview({ eventId });
+    validatePublicTournamentSnapshot(snapshot, { expectedEventCode: eventCode });
+    if (Buffer.byteLength(JSON.stringify(snapshot), 'utf8') > publicSnapshotLimits().maxBytes) {
+      throw Object.assign(new Error('Public snapshot exceeds its size limit.'), { status: 503 });
+    }
+    const publicResult = Object.freeze({
+      eventCode,
+      snapshot,
+      sha256: publicSnapshotSha256(snapshot),
+      dataAsOf: snapshot.dataAsOf,
+    });
+    return Promise.resolve(signer.sign(snapshot))
+      .then((signedSnapshot) => {
+        if (!signedSnapshot || typeof signedSnapshot !== 'object' || Array.isArray(signedSnapshot)) {
+          throw new Error('Signed snapshot is invalid.');
+        }
+        return Object.freeze({ ...publicResult, signedSnapshot });
+      })
+      .catch(() => { throw Object.assign(new Error('The signed tournament update is temporarily unavailable.'), { status: 503 }); });
+  }
+
   function revokeViewerSession({ authorization } = {}) {
     const token = bearerToken(authorization);
     if (!token) throw Object.assign(new Error('Viewer session is not authorized.'), { status: 401 });
@@ -206,5 +241,8 @@ export function createParticipantReadOnlyGateway({ eventsRepository, projection,
 
   function getStatus() { return Object.freeze({ state: 'ready', routeState: 'pending', gatewayInstanceId, binding: '127.0.0.1', invitationCount: invitations.size, activeSessionCount: sessions.size }); }
   function close() { invitations.clear(); invitationByParticipant.clear(); recentIssues.clear(); sessions.clear(); failedExchanges.clear(); }
-  return Object.freeze({ issue: issueInvite, issueInvite, exchangeViewerCode, readSnapshot, revokeViewerSession, dispatch, getStatus, close });
+  return Object.freeze({
+    issue: issueInvite, issueInvite, exchangeViewerCode, readSnapshot, readSnapshotForEnrolledParticipant,
+    revokeViewerSession, dispatch, getStatus, close,
+  });
 }

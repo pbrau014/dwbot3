@@ -41,10 +41,17 @@
       "format": "uuid"
     },
     "senderDeviceId": {
-      "type": "string",
-      "pattern": "^dev_[a-zA-Z0-9_-]{12,64}$",
-      "minLength": 16,
-      "maxLength": 68
+      "anyOf": [
+        {
+          "const": "admin_host"
+        },
+        {
+          "type": "string",
+          "pattern": "^dev_[a-zA-Z0-9_-]{12,64}$",
+          "minLength": 16,
+          "maxLength": 68
+        }
+      ]
     },
     "recipientDeviceId": {
       "type": "string",

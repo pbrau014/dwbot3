@@ -45,6 +45,7 @@ class FakeTransport {
   listeners = new Map();
   pings = [];
   closes = [];
+  sends = [];
   accepted = 0;
 
   async accept(_request, socket, _head) {
@@ -59,6 +60,10 @@ class FakeTransport {
 
   ping(socket, heartbeat) {
     this.pings.push({ socket, heartbeat });
+  }
+
+  send(socket, envelope) {
+    this.sends.push({ socket, envelope });
   }
 
   close(socket, code, reason) {
@@ -176,6 +181,38 @@ test('authorized-upgrade callback delegates transport acceptance and exposes cre
   await rig.handler.onAuthorizedUpgrade({}, {}, Buffer.alloc(0), rig.context);
   assert.equal(rig.transport.accepted, 1, 'kill switch blocks later transport upgrades');
   assert.equal(rig.transport.closes.at(-1).reason, 'service_stopped');
+});
+
+test('session validates and sends correlated handler responses over the transport', async () => {
+  const deviceId = 'dev_123456789012';
+  const rig = createHandler({
+    onMessage: async (envelope) => [makeEnvelope('admin_host', {
+      messageType: 'MESSAGE_ACK',
+      recipientDeviceId: deviceId,
+      messageId: randomUUID(),
+      correlationId: envelope.messageId,
+      ackState: 'PROCESSED',
+      sequence: undefined,
+    })],
+  });
+  const socket = {};
+  rig.handler.attach(socket, {
+    ...rig.context,
+    identity: { deviceId, eventId: 'event_123', participantId: 'participant_123' },
+  });
+  const input = makeEnvelope(deviceId, {
+    messageType: 'SNAPSHOT_REQUEST',
+    sequence: 1,
+  });
+
+  rig.transport.emitMessage(socket, input);
+  await new Promise((resolve) => setImmediate(resolve));
+
+  assert.equal(rig.transport.sends.length, 1);
+  assert.equal(rig.transport.sends[0].envelope.messageType, 'MESSAGE_ACK');
+  assert.equal(rig.transport.sends[0].envelope.recipientDeviceId, deviceId);
+  assert.equal(rig.transport.sends[0].envelope.correlationId, input.messageId);
+  assert.equal(rig.transport.closes.length, 0);
 });
 
 test('session rejects oversized, unauthorized, and credential-bearing frames without exposing values', async () => {

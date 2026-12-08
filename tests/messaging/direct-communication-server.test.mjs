@@ -5,6 +5,8 @@ import http from 'node:http';
 import net from 'node:net';
 import { WebSocket } from 'ws';
 import { createDeviceEnrollmentRegistry } from '../../src/application/direct-communication-protocol.js';
+import { validateProtocolEnvelope } from '../../src/application/direct-communication-foundation.js';
+import { createTrack3MessageHandler } from '../../src/application/track3-message-handler.js';
 import { startDirectCommunicationServer } from '../../src/runtime/direct-communication-server.js';
 
 const ADMIN = Object.freeze({ identity: 'synthetic-admin', role: 'administrator' });
@@ -220,6 +222,85 @@ test('default RFC6455 adapter authenticates, dispatches bounded text messages, r
     await server.activateKillSwitch();
     assert.equal(server.getStatus().enabled, false);
     assert.equal(server.getSessionStatus().killSwitch, true);
+  } finally {
+    await server.close();
+    if (client.readyState === WebSocket.OPEN || client.readyState === WebSocket.CONNECTING) client.terminate();
+  }
+});
+
+test('opt-in Track 3 handler returns schema-valid snapshot and ACK envelopes over RFC6455', async () => {
+  const registry = createRegistry();
+  const keys = generateKeyPairSync('ed25519');
+  const publicKeyPem = keys.publicKey.export({ type: 'spki', format: 'pem' });
+  const invite = registry.issueInvite({ actor: ADMIN, eventId: 'event_01', participantId: 'reader_01' });
+  const proof = sign(null, Buffer.from(`event_01\nreader_01\n${invite.challenge}`), keys.privateKey).toString('base64url');
+  const enrolled = registry.enroll({ code: invite.code, publicKeyPem, proof });
+  const handler = createTrack3MessageHandler({
+    clock: () => 1_800_000_000_000,
+    readSnapshot: async (identity) => ({
+      signedSnapshot: {
+        signature: 'synthetic-signed-snapshot',
+        participantId: identity.participantId,
+      },
+    }),
+  });
+  const server = await startDirectCommunicationServer({
+    registry,
+    expectedOrigin: ORIGIN,
+    port: 0,
+    clock: () => 1_800_000_000_000,
+    onMessage: handler,
+  });
+  const client = new WebSocket(`ws://127.0.0.1:${server.address.port}/v1/direct-comms`, {
+    origin: ORIGIN,
+    headers: {
+      host: new URL(ORIGIN).host,
+      authorization: `Bearer ${enrolled.sessionToken}`,
+    },
+  });
+  client.on('error', () => {});
+  try {
+    await new Promise((resolve, reject) => {
+      client.once('open', resolve);
+      client.once('unexpected-response', (_request, response) => reject(new Error(`unexpected_http_${response.statusCode}`)));
+      client.once('error', reject);
+    });
+    const createdAt = new Date(1_800_000_000_000).toISOString();
+    const input = {
+      protocolVersion: '1.0.0',
+      messageId: randomUUID(),
+      senderDeviceId: enrolled.deviceId,
+      recipientDeviceId: 'admin_host',
+      messageType: 'SNAPSHOT_REQUEST',
+      schemaVersion: 1,
+      createdAt,
+      expiresAt: new Date(Date.parse(createdAt) + 60_000).toISOString(),
+      sequence: 0,
+      payload: {},
+    };
+    const received = new Promise((resolve, reject) => {
+      const responses = [];
+      const timer = setTimeout(() => reject(new Error('response_timeout')), 2_000);
+      client.on('message', (frame) => {
+        responses.push(JSON.parse(frame.toString('utf8')));
+        if (responses.length === 2) {
+          clearTimeout(timer);
+          resolve(responses);
+        }
+      });
+    });
+    client.send(JSON.stringify(input));
+    const responses = await received;
+
+    assert.deepEqual(responses.map((response) => response.messageType), ['SNAPSHOT_DELIVER', 'MESSAGE_ACK']);
+    for (const response of responses) {
+      assert.equal(validateProtocolEnvelope(response), response);
+      assert.equal(response.senderDeviceId, 'admin_host');
+      assert.equal(response.recipientDeviceId, enrolled.deviceId);
+      assert.equal(response.correlationId, input.messageId);
+    }
+    assert.equal(responses[0].payload.signedSnapshot.participantId, 'reader_01');
+    assert.equal(responses[1].ackState, 'PROCESSED');
   } finally {
     await server.close();
     if (client.readyState === WebSocket.OPEN || client.readyState === WebSocket.CONNECTING) client.terminate();

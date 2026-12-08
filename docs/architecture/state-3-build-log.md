@@ -4,15 +4,16 @@
 - Permission: `TEST_AND_SCRIPT_GEN`
 - Branch: `feature/dwbot3-direct-comms`
 - HEAD before this implementation batch: `0416ec5f6185a7a72f3222197c3d2837f84195b9`
-- Working tree: dirty with the previously copied engineering kit and this implementation batch; no commit or push
-- Gate 4: `BLOCKED`; requested offline suites passed, while manual Pester and hosted CI remain unverified
+- Current HEAD: `66276b58d6a9890836476c169c3b71c4d07f8b24`
+- Working tree: contains the pre-existing verification/script changes and this authorized follow-up; no commit or push
+- Gate 4: `PASSED`; hosted CI and external/live acceptance remain unverified
 
 ## Final adapter and UI continuation
 
 - `src/runtime/websocket-transport.js`
   - Adds a `ws`-based RFC6455 adapter with bounded payloads, compression disabled, text-only application frames, validated heartbeat pongs, and bounded connection cleanup.
 - `src/runtime/direct-communication-server.js`, `src/application/direct-communication-session.js`
-  - Connect the adapter to the authenticate-before-upgrade gate and per-message authorization/session engine when an application message handler is explicitly injected. The loopback server retains its fail-closed handler requirement and exposes a teardown kill switch.
+  - Connect the adapter to the authenticate-before-upgrade gate and per-message authorization/session engine. The loopback server retains its fail-closed handler requirement and exposes a teardown kill switch; response envelopes are validated before transport send.
 - `src/runtime/http-server.js`, `src/ui/app.js`
   - Add administrator-session-protected direct-communications status and kill-switch endpoints, plus a desktop administration panel for status, enrolled-device listing, revoke, and session shutdown. No credentials or invite codes are returned to renderer state.
 - `src/runtime/windows-account-context.js`, `src/runtime/windows-credential-store.js`, `src/runtime/cloudflare-tunnel-lifecycle.js`
@@ -86,16 +87,16 @@
 
 ## Deliberately incomplete / gated
 
-- The default desktop runtime does not supply a Track 3 application message handler; consequently the authenticated WebSocket listener remains disabled unless an explicitly injected handler is supplied. No new public listener was started.
+- The default desktop runtime remains disabled. The opt-in handler added in the follow-up below only dispatches event-bound signed snapshot reads and heartbeat pings; it rejects other message types. No public listener was started.
 - Registry persistence is available when constructed with the migrated SQLite connection. The opt-in HTTP runtime exposes administrator-protected device APIs, and the desktop UI now provides device listing/revoke and session kill-switch controls when direct communications are enabled. Enrollment approval/suspension remains unimplemented.
 - Tailscale remains the only managed provider wired to the existing setup controls. The Cloudflare named-Tunnel lifecycle now consumes the snapshot-bound Windows account-context validator, but no Cloudflare tunnel is started or exposed through the UI. Endpoint notification has a bounded callback interface, but no end-to-end notification/ACK flow is wired. ngrok remains unsupported.
-- The session processor and heartbeat/reconnect engine now have a `ws` RFC6455 transport adapter and protected desktop controls. The opt-in loopback enrollment/upgrade server remains inactive unless a caller injects an application message handler. Device listing/revoke and session kill-switch controls are available; enrollment approval/suspension workflows remain unimplemented.
+- The session processor and heartbeat/reconnect engine have a `ws` RFC6455 transport adapter and protected desktop controls. The opt-in loopback enrollment/upgrade server can use the concrete signed-snapshot handler when its separate application-handler flag is explicitly enabled. Device listing/revoke and session kill-switch controls are available; enrollment approval/suspension workflows remain unimplemented.
 - The owner-side TLS probe uses Node's default certificate trust and hostname verification and rejects private/reserved DNS answers. The separate PEM inspection helper still reports chain trust as unverified unless a trusted verifier is injected. No Windows certificate-store integration or live TLS probe was run.
 - DDNS, DNS-resolution, and external-vantage adapter modules are implemented with explicit configuration, injected transports, and fail-closed evidence validation. Automated coverage uses fakes or a loopback-only HTTP fixture; no Cloudflare API, public DNS, or independent external vantage was contacted.
 - The direct route remains operator guidance plus pure policy helpers; no Caddy process, certificate, firewall, DNS, or external route was configured.
 - Migration safety-copy and rollback tests passed in the persistence suite using temporary test databases; live application recovery and OneDrive data were not exercised. SQLite protocol repository tests use `:memory:`.
 - Windows Credential Manager support now binds a Cloudflare credential snapshot to a read-only account fingerprint. No Windows credential was read or changed by this task.
-- The read-only Windows Pester suite parses cleanly but was not executed at the user's request. The CI workflow was updated but not run in GitHub Actions.
+- The read-only Windows Pester suite was reported by the operator as **6 passed, 0 failed**; the agent did not execute it. The CI workflow was updated but not run in GitHub Actions.
 
 ## Safety and verification boundary
 
@@ -107,13 +108,23 @@
 
 ## Verification result
 
-- Latest focused offline Track 1–3 suite: **153 tests, 152 passed, 0 failed, 1 skipped, 0 TODO**; exit code 0; duration 34.640 s. Command includes the new account-context and route-network adapter tests and is recorded in `state-4-verification.md`.
+- Latest focused offline Track 1–3 suite after Track 3 handler wiring: **173 tests, 172 passed, 0 failed, 1 skipped, 0 TODO**; exit code 0; duration 34.896 s. Command includes Track 3 handler, gateway, and runtime opt-in coverage and is recorded in `state-4-verification.md`.
 - JavaScript syntax checks, JSON parsing, and `node scripts/validate-pipeline-state.mjs --for STATE_4`: passed.
 - The 26 Track 1–3 `test.todo` scaffolds are no longer present; the focused run reports 0 TODO.
-- Node protocol JSON Schema contract: **11 passed, 0 failed, 0 skipped**; command: `node --test tests/contracts/node/contract-protocol-v1.test.mjs`; exit code 0; latest duration 0.302 s. Ajv strict mode now compiles the schema; dependencies were installed by the human operator.
+- Node protocol JSON Schema contract: **12 passed, 0 failed, 0 skipped**; command: `node --test tests/contracts/node/contract-protocol-v1.test.mjs`; exit code 0; latest duration 0.348 s. Ajv strict mode compiles the schema, including host-originated response envelopes.
 - Python protocol and pipeline contracts: **13 passed, 0 failed** with Python `3.15.2`, pytest `9.2.0`, and jsonschema `4.26.0`; command: `python -m pytest -q tests/contracts/python`; exit code 0; latest duration 0.15 s. Dependencies were installed by the human operator.
 - Pester suite: The operator reports running Pester 6.3.0 manually with **6 passed, 0 failed**. The agent did not execute the suite; the new test file had also passed PowerShell parser validation.
 - The complete root JavaScript test command was not run because it includes Windows tests that execute PowerShell scripts or change host ACL/installer state. No `.ps1` was executed.
 - `node scripts/validate-pipeline-state.mjs --for STATE_4`, `git diff --check`, and the focused test-source TODO search passed. The validator confirms the state lock only, not implementation completeness.
 - The CI workflow was not run on GitHub Actions, and a local YAML parser was not available.
 - The pipeline is at `STATE_4`; Gate 4 is `PASSED` after the full Python suite passed 34/34 and the operator-reported Pester result of 6 passed, 0 failed. Hosted CI was not run. Public route and provider acceptance remain `NOT VERIFIED`.
+
+## Authorized Track 3 application-handler follow-up
+
+- The user authorized a temporary `STATE_3` / `AUTHORIZED_BRANCH_WRITE` transition; after implementation, focused tests, and final pipeline validation, the pipeline returned to `STATE_4` / `TEST_AND_SCRIPT_GEN`.
+- `src/application/track3-message-handler.js` dispatches only authenticated, event-bound `SNAPSHOT_REQUEST` messages through the read-only gateway. It returns a signed `SNAPSHOT_DELIVER` plus correlated `MESSAGE_ACK`, answers bounded heartbeat pings, rejects unsupported payloads/types, and cuts off dispatch under the kill switch.
+- `src/application/participant-read-only-gateway.js` rechecks active event roster membership for enrolled device identity and requires signed snapshot output. The participant/event target comes only from the authenticated registry identity, never from message payload.
+- `src/application/direct-communication-foundation.js`, `schemas/protocol-v1.schema.json`, `src/application/direct-communication-session.js`, and `src/runtime/websocket-transport.js` support `admin_host` response envelopes, validate response identity/correlation/schema and size, and send bounded RFC6455 text frames.
+- `src/runtime/http-server.js` wires the handler only when both direct communications and the separate `directCommunicationApplicationHandlerEnabled` option / `DWBOT_DIRECT_COMMUNICATION_APPLICATION_HANDLER_ENABLED=1` are explicitly set. The administrator kill-switch route closes the server and blocks further handler dispatch. Default startup remains fail-closed.
+- Deterministic coverage includes signed snapshot authorization, unknown-type rejection, before/during kill-switch cutoff, schema-valid response delivery over loopback WebSocket, default-off/explicit opt-in runtime wiring, and correlated session response sending.
+- Verification for this follow-up: focused Node **172 passed, 0 failed, 1 skipped of 173**; strict JSON Schema **12 passed, 0 failed**; full Python **34 passed, 0 failed**; STATE_4 validator and `git diff --check` passed. No commit, push, PowerShell execution, host mutation, or live provider action occurred.

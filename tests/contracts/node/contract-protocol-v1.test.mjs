@@ -57,3 +57,19 @@ test('MESSAGE_ACK requires correlationId and ackState', () => {
   };
   assert.equal(validateEnvelope(missing), false);
 });
+
+test('host-originated response envelopes accept admin_host as sender', () => {
+  const response = {
+    protocolVersion: '1.0.0',
+    messageId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+    senderDeviceId: 'admin_host',
+    recipientDeviceId: 'dev_reader_node_01',
+    messageType: 'SNAPSHOT_DELIVER',
+    schemaVersion: 1,
+    createdAt: '2026-12-08T01:30:00.000Z',
+    expiresAt: '2026-12-08T01:31:00.000Z',
+    correlationId: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+    payload: { signedSnapshot: {} },
+  };
+  assert.equal(validateEnvelope(response), true, JSON.stringify(validateEnvelope.errors));
+});

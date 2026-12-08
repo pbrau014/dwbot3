@@ -117,6 +117,8 @@ function makeAckAdvance(records, maxRecords, envelope, clock) {
  * - listen(socket, handlers) binds message(frame), pong({sequence, nonce}),
  *   close(), and error() callbacks and returns an optional unbind function;
  * - ping(socket, {sequence, nonce}) sends a transport ping;
+ * - send(socket, envelope) sends a bounded text envelope when a handler returns
+ *   an application response;
  * - close(socket, code, reason) tears the transport down.
  */
 export function createDirectCommunicationSessionHandler({
@@ -235,7 +237,25 @@ export function createDirectCommunicationSessionHandler({
           const advance = makeAckAdvance(ackRecords, maxAckRecords, envelope, clock);
           if (advance.changed) await onAck(advance.record);
         } else {
-          await onMessage(envelope);
+          const responses = await onMessage(envelope, context.identity);
+          if (Array.isArray(responses) || (responses !== null && typeof responses === 'object')) {
+            if (typeof transport.send !== 'function') throw new Error('response_transport_unavailable');
+            const outgoing = Array.isArray(responses) ? responses : [responses];
+            if (!outgoing.length || outgoing.length > 4) throw new Error('response_count_invalid');
+            const validatedResponses = [];
+            for (const response of outgoing) {
+              const checked = decodeEnvelope(JSON.stringify(response), maxMessageBytes);
+              if (checked.senderDeviceId !== 'admin_host' ||
+                  checked.recipientDeviceId !== envelope.senderDeviceId ||
+                  checked.correlationId !== envelope.messageId) {
+                throw new Error('response_identity_or_correlation_invalid');
+              }
+              validatedResponses.push(checked);
+            }
+            for (const response of validatedResponses) {
+              await transport.send(socket, response);
+            }
+          }
         }
       } catch {
         processing = false;
