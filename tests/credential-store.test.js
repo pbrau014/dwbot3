@@ -94,11 +94,13 @@ test('loads only supported provider credentials into an in-memory registry view'
   const view = await import('../src/runtime/windows-credential-store.js').then(({ loadProviderCredentialSnapshot }) =>
     loadProviderCredentialSnapshot({
       store: { async get(name) { reads.push(name); return name + '-synthetic'; } },
+      accountContextInspector: { async inspect() { return { status: 'unavailable' }; } },
     }),
   );
-  assert.deepEqual(reads.sort(), ['azure-document-intelligence-key', 'ocr-space-api-key']);
+  assert.deepEqual(reads.sort(), ['azure-document-intelligence-key', 'cloudflare-tunnel-token', 'ocr-space-api-key']);
   assert.equal(view.hasCredential('ocr-space'), true);
   assert.equal(await view.getCredential('azure-document-intelligence'), 'azure-document-intelligence-key-synthetic');
+  assert.equal(await view.getCredential('cloudflare-tunnel'), 'cloudflare-tunnel-token-synthetic');
   assert.equal(view.hasCredential('unknown-provider'), false);
   assert.equal(await view.getCredential('unknown-provider'), null);
   view.clear();
@@ -128,6 +130,29 @@ test('accepts the separate participant-operation relay credential through the pr
   assert.equal(JSON.parse(requests[0].input).key, 'participant-operation-relay-token');
   assert.equal(JSON.parse(requests[0].input).secret, 'synthetic-relay-secret');
   assert.equal(requests[0].args.includes('synthetic-relay-secret'), false);
+});
+
+test('stores the Cloudflare tunnel credential through the protected Windows helper without putting it in arguments', async () => {
+  const requests = [];
+  const spawnProcess = (_command, args, options) => {
+    const child = new EventEmitter();
+    child.stdin = new PassThrough(); child.stdout = new PassThrough(); child.stderr = new PassThrough();
+    let input = '';
+    child.stdin.setEncoding('utf8'); child.stdin.on('data', (chunk) => { input += chunk; });
+    child.stdin.on('end', () => {
+      requests.push({ args, options, input });
+      queueMicrotask(() => { child.stdout.end('{"ok":true}'); child.emit('close', 0, null); });
+    });
+    return child;
+  };
+  const store = createWindowsCredentialStore({ platform: 'win32', spawnProcess });
+  await store.set('cloudflare-tunnel-token', 'SYNTHETIC_CLOUDFLARE_TUNNEL_TOKEN');
+  const request = JSON.parse(requests[0].input);
+  assert.equal(request.key, 'cloudflare-tunnel-token');
+  assert.equal(request.secret, 'SYNTHETIC_CLOUDFLARE_TUNNEL_TOKEN');
+  assert.equal(requests[0].args.includes(request.secret), false);
+  const helper = await readFile(fileURLToPath(new URL('../src/runtime/windows-credential-helper.ps1', import.meta.url)), 'utf8');
+  assert.match(helper, /'cloudflare-tunnel-token'/);
 });
 
 test('checks credential presence without returning the stored credential bytes', async () => {

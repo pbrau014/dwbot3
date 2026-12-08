@@ -37,6 +37,7 @@ const OPERATIONS = new Map([
   ['read-publication-preview', new Set(['administrator'])],
   ['refresh-publication', new Set(['administrator'])],
   ['issue-participant-viewer-invite', new Set(['administrator'])],
+  ['manage-direct-communication-devices', new Set(['administrator'])],
   ['export-participant-viewer-package', new Set(['administrator'])],
   ['export-participant-event-profile', new Set(['administrator'])],
   ['export-participant-viewer-update', new Set(['administrator'])],

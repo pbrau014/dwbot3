@@ -21,7 +21,7 @@ test('participant access is limited to own-record actions and public tournament 
 
 test('participants and support roles cannot invoke event administration or private search', () => {
   for (const role of ['participant', 'operator', 'technical_operator']) {
-    for (const operation of ['create-event', 'read-event', 'enroll-event-participant', 'search-submissions', 'read-participant-action-receipts', 'read-participant-operation-health']) {
+    for (const operation of ['create-event', 'read-event', 'enroll-event-participant', 'manage-direct-communication-devices', 'search-submissions', 'read-participant-action-receipts', 'read-participant-operation-health']) {
       assert.equal(canAccessOperation({ role }, operation), false, role + ':' + operation);
     }
   }

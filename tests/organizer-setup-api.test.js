@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash, generateKeyPairSync, sign } from 'node:crypto';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -9,6 +10,7 @@ import { startParticipantReadOnlyGatewayServer } from '../src/runtime/participan
 import { evaluateQuestionnaireAnswers, getQuestionnaireScreens, QUESTIONNAIRE_CATALOG } from '../src/setup/tournament-questionnaire.js';
 import { pruneQuestionnaireAnswers } from '../src/ui/organizer-setup-view.js';
 import { getDefaultMetricPolicyAnswers, METRIC_CATALOG_VERSION } from '../src/scoring/metric-catalog.js';
+import { createDeviceEnrollmentRegistry } from '../src/application/direct-communication-protocol.js';
 
 async function withServer(fn, actor = { identity: 'synthetic-admin', role: 'administrator' }, extraOptions = {}) {
   const dataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'dwbot-organizer-api-'));
@@ -1190,7 +1192,166 @@ test('owner credential setup rejects malformed and oversized secret requests bef
   }, { identity: 'windows:setup-owner', role: 'administrator', authorizationScope: 'first_run_organizer_setup' }, { credentialStore });
 });
 
+test('direct communication device administration is opt-in, session protected, and digest-only', async () => {
+  await withServer(async ({ app }) => {
+    const sessionToken = await establishSession(app);
+    const response = await fetch(app.origin + '/api/admin/direct-comms/devices', {
+      headers: headers(app, sessionToken),
+    });
+    assert.equal(response.status, 409);
+    assert.deepEqual(await response.json(), { error: 'direct_communications_disabled' });
+  }, undefined, { directCommunicationEnabled: false, env: { ...process.env, DWBOT_DIRECT_COMMUNICATIONS_ENABLED: '0' } });
 
+  await withServer(async ({ app, opened }) => {
+    const noSession = await fetch(app.origin + '/api/admin/direct-comms/devices');
+    assert.equal(noSession.status, 403);
+    const sessionToken = await establishSession(app);
+    const inviteResponse = await fetch(app.origin + '/api/admin/direct-comms/invites', {
+      method: 'POST',
+      headers: headers(app, sessionToken),
+      body: JSON.stringify({ eventId: 'event_01', participantId: 'reader_01' }),
+    });
+    assert.equal(inviteResponse.status, 201);
+    const invite = await inviteResponse.json();
+    assert.match(invite.code, /^[A-Za-z0-9_-]{40,64}$/);
+    assert.match(invite.challenge, /^[A-Za-z0-9_-]{40,64}$/);
+
+    const storedInvite = opened.db.prepare('SELECT code_digest FROM direct_comms_enrollment_invites').get();
+    assert.equal(storedInvite.code_digest, createHash('sha256').update(invite.code).digest('hex'));
+    assert.notEqual(storedInvite.code_digest, invite.code);
+
+    const listed = await fetch(app.origin + '/api/admin/direct-comms/devices', {
+      headers: headers(app, sessionToken),
+    });
+    assert.equal(listed.status, 200);
+    assert.deepEqual(await listed.json(), { devices: [] });
+
+    const missingDevice = await fetch(app.origin + '/api/admin/direct-comms/devices/dev_missing/revoke', {
+      method: 'POST',
+      headers: headers(app, sessionToken),
+      body: JSON.stringify({}),
+    });
+    assert.equal(missingDevice.status, 404);
+  }, { identity: 'synthetic-admin', role: 'administrator' }, { directCommunicationEnabled: true });
+
+  await withServer(async ({ app }) => {
+    const sessionToken = await establishSession(app);
+    const denied = await fetch(app.origin + '/api/admin/direct-comms/devices', {
+      headers: headers(app, sessionToken),
+    });
+    assert.equal(denied.status, 403);
+  }, { identity: 'synthetic-reader', role: 'participant' }, { directCommunicationEnabled: true });
+});
+
+test('direct communication key rotation is admin-only and revokes the previous session', async () => {
+  const actor = { identity: 'synthetic-admin', role: 'administrator' };
+  const registry = createDeviceEnrollmentRegistry({
+    authorizeAdmin: (candidate) => candidate?.identity === actor.identity && candidate?.role === 'administrator',
+  });
+  const oldKeys = generateKeyPairSync('ed25519');
+  const invite = registry.issueInvite({ actor, eventId: 'event_01', participantId: 'reader_01' });
+  const oldPublicKeyPem = oldKeys.publicKey.export({ type: 'spki', format: 'pem' });
+  const enrollmentProof = sign(null, Buffer.from(`event_01\nreader_01\n${invite.challenge}`), oldKeys.privateKey).toString('base64url');
+  const enrolled = registry.enroll({ code: invite.code, publicKeyPem: oldPublicKeyPem, proof: enrollmentProof });
+
+  await withServer(async ({ app }) => {
+    const sessionToken = await establishSession(app);
+    const challengeResponse = await fetch(app.origin + `/api/admin/direct-comms/devices/${enrolled.deviceId}/rotation-challenge`, {
+      method: 'POST', headers: headers(app, sessionToken), body: JSON.stringify({}),
+    });
+    assert.equal(challengeResponse.status, 200);
+    const challenge = await challengeResponse.json();
+    const rotationText = `${enrolled.deviceId}\n${challenge.challenge}`;
+    const newKeys = generateKeyPairSync('ed25519');
+    const publicKeyPem = newKeys.publicKey.export({ type: 'spki', format: 'pem' });
+    const rotationBody = {
+      publicKeyPem,
+      oldProof: sign(null, Buffer.from(rotationText), oldKeys.privateKey).toString('base64url'),
+      newProof: sign(null, Buffer.from(rotationText), newKeys.privateKey).toString('base64url'),
+    };
+    const rejected = await fetch(app.origin + `/api/admin/direct-comms/devices/${enrolled.deviceId}/rotate`, {
+      method: 'POST', headers: headers(app, sessionToken), body: JSON.stringify({ ...rotationBody, oldProof: 'A'.repeat(86) }),
+    });
+    assert.equal(rejected.status, 409);
+    assert.ok(registry.authenticate(enrolled.sessionToken));
+
+    const rotatedResponse = await fetch(app.origin + `/api/admin/direct-comms/devices/${enrolled.deviceId}/rotate`, {
+      method: 'POST', headers: headers(app, sessionToken), body: JSON.stringify(rotationBody),
+    });
+    assert.equal(rotatedResponse.status, 200);
+    const rotated = await rotatedResponse.json();
+    assert.equal(registry.authenticate(enrolled.sessionToken), null);
+    assert.equal(registry.authenticate(rotated.sessionToken).deviceId, enrolled.deviceId);
+  }, actor, { directCommunicationEnabled: true, apiServices: { directCommunicationRegistry: registry } });
+});
+
+test('direct communication transport starts only with explicit loopback port, HTTPS origin, and handler, then cleans up', async () => {
+  let startOptions;
+  let closed = false;
+  await withServer(async () => {}, { identity: 'synthetic-admin', role: 'administrator' }, {
+    directCommunicationEnabled: true,
+    directCommunicationPort: 42_100,
+    directCommunicationExpectedOrigin: 'https://reader.example.invalid',
+    directCommunicationUpgradeHandler() {},
+    startDirectCommunicationServer: async (options) => {
+      startOptions = options;
+      return { close: async () => { closed = true; } };
+    },
+  });
+  assert.equal(startOptions.host, '127.0.0.1');
+  assert.equal(startOptions.port, 42_100);
+  assert.equal(startOptions.expectedOrigin, 'https://reader.example.invalid');
+  assert.equal(typeof startOptions.onAuthorizedUpgrade, 'function');
+  assert.equal(closed, true);
+});
+
+test('direct communication status and kill switch require administrator session access', async () => {
+  let stopped = false;
+  const directCommunicationServer = {
+    getStatus: () => ({ enabled: !stopped, host: '127.0.0.1', port: 42_100 }),
+    getSessionStatus: () => ({ configured: true, activeSessionCount: stopped ? 0 : 2, killSwitch: stopped }),
+    async activateKillSwitch() { stopped = true; },
+  };
+  await withServer(async ({ app }) => {
+    const unauthenticated = await fetch(app.origin + '/api/admin/direct-comms/status');
+    assert.equal(unauthenticated.status, 403);
+    const sessionToken = await establishSession(app);
+    const status = await fetch(app.origin + '/api/admin/direct-comms/status', {
+      headers: headers(app, sessionToken),
+    });
+    assert.equal(status.status, 200);
+    assert.deepEqual(await status.json(), {
+      server: { enabled: true, host: '127.0.0.1', port: 42_100 },
+      sessions: { configured: true, activeSessionCount: 2, killSwitch: false },
+    });
+    const kill = await fetch(app.origin + '/api/admin/direct-comms/kill-switch', {
+      method: 'POST',
+      headers: headers(app, sessionToken),
+      body: JSON.stringify({}),
+    });
+    assert.equal(kill.status, 200);
+    assert.deepEqual(await kill.json(), {
+      activated: true,
+      server: { enabled: false, host: '127.0.0.1', port: 42_100 },
+      sessions: { configured: true, activeSessionCount: 0, killSwitch: true },
+    });
+    assert.equal(stopped, true);
+  }, { identity: 'synthetic-admin', role: 'administrator' }, {
+    directCommunicationEnabled: true,
+    apiServices: { directCommunicationServer },
+  });
+
+  await withServer(async ({ app }) => {
+    const sessionToken = await establishSession(app);
+    const denied = await fetch(app.origin + '/api/admin/direct-comms/status', {
+      headers: headers(app, sessionToken),
+    });
+    assert.equal(denied.status, 403);
+  }, { identity: 'synthetic-reader', role: 'participant' }, {
+    directCommunicationEnabled: true,
+    apiServices: { directCommunicationServer },
+  });
+});
 
 
 

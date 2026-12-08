@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import os from 'node:os';
 import { sanitizeParticipantDiagnosticEvents } from '../participant-viewer/diagnostics-log.js';
+import { sanitizeDirectCommunicationDiagnostics } from '../application/direct-communication-protocol.js';
 
 const CRC_TABLE = (() => {
   const table = new Uint32Array(256);
@@ -64,10 +65,11 @@ export function sanitizeSupportDiagnostics(input = {}) {
   const participantViewerEvents = sanitizeParticipantDiagnosticEvents(Array.isArray(input.participantViewerEvents) ? input.participantViewerEvents : []);
   const participantViewerEventsState = input.participantViewerEventsState === 'unavailable'
     ? 'unavailable' : participantViewerEvents.length > 0 ? 'included' : 'empty';
+  const directCommunication = sanitizeDirectCommunicationDiagnostics(input.directCommunication);
   const checkedDate = input.createdAt instanceof Date ? input.createdAt : new Date(input.createdAt);
   if (!Number.isFinite(checkedDate.getTime())) throw new Error('Support bundle timestamp is invalid.');
   return Object.freeze({
-    schemaVersion: 2,
+    schemaVersion: 3,
     createdAt: checkedDate.toISOString(),
     application: Object.freeze({ name: 'DWBOT', version: safeVersion(input.applicationVersion) }),
     system: Object.freeze({ platform: process.platform, architecture: process.arch, osRelease: os.release(), nodeVersion: process.version }),
@@ -106,6 +108,7 @@ export function sanitizeSupportDiagnostics(input = {}) {
       }),
     }),
     includedLogs: false,
+    directCommunication,
     includedSanitizedReaderEvents: participantViewerEvents.length > 0,
     participantViewerEventsState,
     participantViewerEvents: Object.freeze(participantViewerEvents),

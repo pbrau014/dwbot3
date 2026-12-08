@@ -1,0 +1,171 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.dwbot3.invalid/protocol-v1.schema.json",
+  "title": "DWbot3 Direct Communication Protocol v1 Envelope",
+  "description": "Canonical versioned message envelope proposal for DWbot3 Track 1 and Track 2 transports. Approval is required before production use.",
+  "type": "object",
+  "$defs": {
+    "correlationId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "ackState": {
+      "type": "string",
+      "enum": [
+        "ACCEPTED",
+        "DELIVERED",
+        "PROCESSED",
+        "REJECTED"
+      ]
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "protocolVersion",
+    "messageId",
+    "senderDeviceId",
+    "recipientDeviceId",
+    "messageType",
+    "schemaVersion",
+    "createdAt",
+    "expiresAt",
+    "payload"
+  ],
+  "properties": {
+    "protocolVersion": {
+      "type": "string",
+      "const": "1.0.0"
+    },
+    "messageId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "senderDeviceId": {
+      "type": "string",
+      "pattern": "^dev_[a-zA-Z0-9_-]{12,64}$",
+      "minLength": 16,
+      "maxLength": 68
+    },
+    "recipientDeviceId": {
+      "type": "string",
+      "pattern": "^(dev_[a-zA-Z0-9_-]{12,64}|admin_host|broadcast_authorized)$",
+      "minLength": 9,
+      "maxLength": 76
+    },
+    "tournamentId": {
+      "type": "string",
+      "pattern": "^trn_[a-zA-Z0-9_-]{6,64}$",
+      "minLength": 10,
+      "maxLength": 68
+    },
+    "messageType": {
+      "type": "string",
+      "enum": [
+        "ENROLLMENT_REDEEM",
+        "AUTH_CHALLENGE",
+        "AUTH_RESPONSE",
+        "HEARTBEAT_PING",
+        "HEARTBEAT_PONG",
+        "ENDPOINT_REGISTER",
+        "ENDPOINT_UPDATE_NOTIFY",
+        "SNAPSHOT_REQUEST",
+        "SNAPSHOT_DELIVER",
+        "MESSAGE_ACK",
+        "SESSION_REVOKE",
+        "ERROR_REPORT"
+      ]
+    },
+    "schemaVersion": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "sequence": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "createdAt": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "Z$"
+    },
+    "expiresAt": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "Z$"
+    },
+    "correlationId": {
+      "$ref": "#/$defs/correlationId"
+    },
+    "ackState": {
+      "$ref": "#/$defs/ackState"
+    },
+    "idempotencyKey": {
+      "type": "string",
+      "minLength": 16,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9._:-]+$"
+    },
+    "payload": {
+      "type": "object",
+      "maxProperties": 64
+    },
+    "integrity": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "alg",
+        "keyId",
+        "sig"
+      ],
+      "properties": {
+        "alg": {
+          "type": "string",
+          "enum": [
+            "Ed25519",
+            "ECDSA-P256-SHA256",
+            "HMAC-SHA256"
+          ]
+        },
+        "keyId": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9._:-]+$"
+        },
+        "sig": {
+          "type": "string",
+          "minLength": 32,
+          "maxLength": 2048
+        }
+      }
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "messageType": {
+            "const": "MESSAGE_ACK"
+          }
+        },
+        "required": [
+          "messageType"
+        ]
+      },
+      "then": {
+        "properties": {
+          "correlationId": {
+            "$ref": "#/$defs/correlationId"
+          },
+          "ackState": {
+            "$ref": "#/$defs/ackState"
+          }
+        },
+        "required": [
+          "correlationId",
+          "ackState"
+        ]
+      }
+    }
+  ]
+}

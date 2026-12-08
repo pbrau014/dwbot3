@@ -1,0 +1,63 @@
+{
+  "project": "dwbot3-direct-internet-comms",
+  "canonical_workspace": "C:\\Users\\boo_t\\OneDrive\\Documents\\GitHub\\dwbot3",
+  "canonical_remote": "https://github.com/pbrau014/dwbot3.git",
+  "current_state": "STATE_4",
+  "permission_mode": "TEST_AND_SCRIPT_GEN",
+  "verified_head_sha": "0416ec5f6185a7a72f3222197c3d2837f84195b9",
+  "active_feature_branch": "feature/dwbot3-direct-comms",
+  "agent_may_create_human_approval": false,
+  "human_approvals": [
+    {
+      "gate": "GATE_1_ADR_AND_CONTRACTS_APPROVED",
+      "approved_by": "user",
+      "approved_at": "2026-12-07T21:24:55.270-05:00",
+      "scope": "Approve the complete engineering kit and direct implementation of the DWbot3 Direct Internet Communication plans within repository and host safety boundaries",
+      "note": "User explicitly requested complete execution of all plans, commands, prompts, and orders."
+    },
+    {
+      "gate": "GATE_2_TRACK1_TESTS_CREATED",
+      "approved_by": "user",
+      "approved_at": "2026-12-07T21:24:55.270-05:00",
+      "scope": "Approve the recorded STATE 2 test-only scaffolding and advance to authorized implementation",
+      "note": "User explicitly requested completion of all plans and follow-up commands. TODO scaffolds remain 26 TODO with no production implementation."
+    },
+    {
+      "gate": "GATE_3_IMPLEMENTATION_AUTHORIZED",
+      "approved_by": "user",
+      "approved_at": "2026-12-07T21:24:55.270-05:00",
+      "scope": "Implement shared protocol foundation, Track 1 provider lifecycle, and Track 2 Caddy loopback edge within existing repository security boundaries",
+      "note": "User explicitly requested complete implementation of all plans. No host services, firewall, DNS, credentials, tunnel providers, or public listeners may be changed."
+    },
+    {
+      "gate": "GATE_3_IMPLEMENTATION_AUTHORIZED",
+      "approved_by": "user",
+      "approved_at": "2026-12-07T21:41:24.409-05:00",
+      "scope": "Continue implementation on existing branch feature/dwbot3-direct-comms; resolve local offline verification issues and implement the requested Track 3, Track 1, and Track 2 software scope. No worktrees, package installs, PowerShell execution, host settings, live public listeners/tunnels, commits, or pushes.",
+      "note": "User explicitly authorized returning to STATE_3 and completing the implementation plan under the listed strict locks."
+    },
+    {
+      "gate": "GATE_4_OFFLINE_VERIFICATION_PASSED",
+      "approved_by": "user",
+      "approved_at": "2026-12-07T23:24:17.591-05:00",
+      "scope": "Approve Gate 4 offline verification after the human-reported Pester 6.3.0 run (6 passed, 0 failed), full Python suite (34 passed, 0 failed), and final pipeline/hygiene checks.",
+      "note": "User explicitly requested marking Gate 4 passed after verification. Live host and external acceptance remain unverified."
+    }
+  ],
+  "gates": {
+    "GATE_0_AUDIT_COMPLETE": "PASSED",
+    "GATE_1_ADR_AND_CONTRACTS_APPROVED": "APPROVED",
+    "GATE_2_TRACK1_TESTS_CREATED": "APPROVED",
+    "GATE_3_IMPLEMENTATION_AUTHORIZED": "APPROVED",
+    "GATE_4_OFFLINE_VERIFICATION_PASSED": "PASSED",
+    "GATE_5_MANUAL_HOST_OPS_APPROVED": "PENDING"
+  },
+  "artifacts": {
+    "state_0_audit": "docs/architecture/state-0-audit.md",
+    "state_1_adr_contracts": "docs/architecture/state-1-adr-contracts.md",
+    "state_2_test_report": "docs/architecture/state-2-test-report.md",
+    "state_3_build_log": "docs/architecture/state-3-build-log.md",
+    "state_4_verification": "docs/architecture/state-4-verification.md"
+  }
+}
+

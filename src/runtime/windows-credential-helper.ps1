@@ -75,7 +75,7 @@ $nativeCode = 0
 $nativeReady = $false
 try {
     $request = [Console]::In.ReadToEnd() | ConvertFrom-Json -ErrorAction Stop
-      if ($request.key -notin @('discord-bot-token', 'dwbot-discord-token-verification', 'ocr-space-api-key', 'azure-document-intelligence-key', 'participant-feed-publisher-token', 'participant-operation-relay-token', 'discord-replay-intake-webhook-url', 'participant-snapshot-signing-private-key') -and $request.key -cnotmatch '^participant-snapshot-sequence-[A-Z0-9][A-Z0-9_-]{0,39}$') { throw 'invalid_request' }
+      if ($request.key -notin @('discord-bot-token', 'dwbot-discord-token-verification', 'ocr-space-api-key', 'azure-document-intelligence-key', 'participant-feed-publisher-token', 'participant-operation-relay-token', 'discord-replay-intake-webhook-url', 'participant-snapshot-signing-private-key', 'cloudflare-tunnel-token') -and $request.key -cnotmatch '^participant-snapshot-sequence-[A-Z0-9][A-Z0-9_-]{0,39}$') { throw 'invalid_request' }
     $target = 'DWBOT/DWBOT.Local/' + $request.key
     $null = Add-Type -TypeDefinition $nativeSource -Language CSharp
     $nativeReady = $true

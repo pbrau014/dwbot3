@@ -50,11 +50,13 @@ import { createParticipantReadOnlyGateway } from '../application/participant-rea
 import { createParticipantReplayDelivery, createReplayEvidenceAuthorizer } from '../application/participant-replay-delivery.js';
 import { createParticipantLogScoreIntake } from '../application/participant-log-score-intake.js';
 import { startParticipantReadOnlyGatewayServer } from './participant-read-only-gateway-server.js';
+import { startDirectCommunicationServer } from './direct-communication-server.js';
 import { createDiscordRestClient } from '../discord/discord-rest-client.js';
 import { startWithPersistedParticipantGatewayPort } from './participant-gateway-port.js';
 import { createParticipantViewerPackageExportService } from '../application/participant-viewer-package-export.js';
 import { createParticipantViewerPackageBuilder } from './participant-viewer-package-builder.js';
 import { createParticipantSnapshotSigningService } from '../application/participant-snapshot-signing.js';
+import { createDeviceEnrollmentRegistry } from '../application/direct-communication-protocol.js';
 import { createParticipantGatewayRouteReadiness } from '../application/participant-gateway-route-readiness.js';
 import { buildParticipantTunnelCommandGuidance } from '../application/participant-tunnel-command-guidance.js';
 import { createParticipantTunnelControl } from '../application/participant-tunnel-control.js';
@@ -464,6 +466,7 @@ export async function startLocalServer(options = {}) {
   let publicationRuntime;
   let participantGateway;
   let participantGatewayServer;
+  let directCommunicationServer;
   let participantReplayHistoryClient;
   let ownerInterfaceActivation;
   let participantGatewayRouteReadiness;
@@ -532,6 +535,8 @@ export async function startLocalServer(options = {}) {
     maxReplayBytes: maxReplayUploadBytes, writeQueue: options.writeQueue,
   });
   const apiServices = { ...(options.apiServices || {}) };
+  const directCommunicationEnabled = !simulationMode &&
+    (options.directCommunicationEnabled === true || runtimeEnv.DWBOT_DIRECT_COMMUNICATIONS_ENABLED === '1');
   apiServices.evidenceRetention ||= createEvidenceRetentionService({ opened, getBackupScheduler: () => backupScheduler });
   if (!apiServices.events) {
     apiServices.events = createEventService({
@@ -907,6 +912,14 @@ export async function startLocalServer(options = {}) {
   }
 
   try {
+    if (directCommunicationEnabled) {
+      apiServices.directCommunicationRegistry ||= createDeviceEnrollmentRegistry({
+        database: opened.db,
+        clock: options.directCommunicationClock || Date.now,
+        authorizeAdmin: (actor) =>
+          actor?.role === 'administrator' && canAccessOperation(actor, 'manage-direct-communication-devices'),
+      });
+    }
     runtimeStore.recover(() => { lock = acquireInstanceLock(opened.dataDir, { ownerBuild: options.ownerBuild }); });
     if (options.trackSessionLifecycle === true) {
       const markerPath = path.join(opened.dataDir, 'owner-session.json');
@@ -948,6 +961,34 @@ export async function startLocalServer(options = {}) {
         ? await startGateway(options.participantGatewayPort)
         : await startWithPersistedParticipantGatewayPort({ dataDir: opened.dataDir, start: startGateway }));
     }
+    if (directCommunicationEnabled &&
+        (typeof options.directCommunicationUpgradeHandler === 'function' ||
+         typeof options.directCommunicationMessageHandler === 'function')) {
+      const configuredPort = options.directCommunicationPort ??
+        (runtimeEnv.DWBOT_DIRECT_COMMUNICATIONS_PORT ? Number(runtimeEnv.DWBOT_DIRECT_COMMUNICATIONS_PORT) : undefined);
+      const expectedOrigin = options.directCommunicationExpectedOrigin ||
+        runtimeEnv.DWBOT_DIRECT_COMMUNICATIONS_PUBLIC_ORIGIN;
+      if (!Number.isSafeInteger(configuredPort) || configuredPort < 42_000 || configuredPort > 61_999 ||
+          typeof expectedOrigin !== 'string') {
+        throw new Error('Direct communication startup requires an explicit loopback port and HTTPS public origin.');
+      }
+      directCommunicationServer = await (options.startDirectCommunicationServer || startDirectCommunicationServer)({
+        registry: apiServices.directCommunicationRegistry,
+        host: '127.0.0.1',
+        port: configuredPort,
+        expectedOrigin,
+        ...(typeof options.directCommunicationUpgradeHandler === 'function'
+          ? { onAuthorizedUpgrade: options.directCommunicationUpgradeHandler } : {}),
+        ...(typeof options.directCommunicationMessageHandler === 'function'
+          ? { onMessage: options.directCommunicationMessageHandler } : {}),
+        ...(typeof options.directCommunicationAckHandler === 'function'
+          ? { onAck: options.directCommunicationAckHandler } : {}),
+        ...(typeof options.directCommunicationLogger === 'function'
+          ? { logger: options.directCommunicationLogger } : {}),
+        ...(options.directCommunicationClock ? { clock: options.directCommunicationClock } : {}),
+      });
+      apiServices.directCommunicationServer = directCommunicationServer;
+    }
     apiServices.participantTunnelControl ||= createParticipantTunnelControl({
       runCommand: options.tailscaleCommandRunner || createTailscaleFunnelCommandRunner(),
     });
@@ -966,18 +1007,27 @@ export async function startLocalServer(options = {}) {
     });
     await backupScheduler.start();
     apiServices.supportBundle ||= createSupportBundleService({
-      getDiagnostics: () => ({
-        applicationVersion,
-        health: {
-          application: 'DWBOT', state: 'ready', database: 'ready',
-          sqliteVersion: opened.connection.sqliteVersion, schemaVersion: opened.schemaVersion,
-          journalMode: opened.connection.journalMode,
-          sessionLifecycle: { currentState: 'running', previousExitState: previousSessionExitState },
-          discordGateway: publicationRuntime?.discordGatewayStatus || { state: 'not_configured', reconnectAttempt: 0 },
-          persistence: getPersistenceHealthSnapshot(opened, { backupScheduler }),
-          activeSessionSleepGuard: activeSessionSleepGuard?.getStatus?.() || { state: 'not_started', active: false, supported: false },
-        },
-      }),
+      getDiagnostics: () => {
+        const tunnelStarted = apiServices.participantTunnelControl?.getStatus?.().startedByThisProcess === true;
+        const directCommunicationStarted = apiServices.directCommunicationServer?.getStatus?.().enabled === true;
+        return {
+          applicationVersion,
+          directCommunication: {
+            connectionState: directCommunicationStarted ? 'CONFIGURED' : 'DISABLED',
+            provider: tunnelStarted ? 'tailscale_funnel' : 'none',
+            reason: directCommunicationStarted || tunnelStarted ? 'route_unverified' : 'operator_action_required',
+          },
+          health: {
+            application: 'DWBOT', state: 'ready', database: 'ready',
+            sqliteVersion: opened.connection.sqliteVersion, schemaVersion: opened.schemaVersion,
+            journalMode: opened.connection.journalMode,
+            sessionLifecycle: { currentState: 'running', previousExitState: previousSessionExitState },
+            discordGateway: publicationRuntime?.discordGatewayStatus || { state: 'not_configured', reconnectAttempt: 0 },
+            persistence: getPersistenceHealthSnapshot(opened, { backupScheduler }),
+            activeSessionSleepGuard: activeSessionSleepGuard?.getStatus?.() || { state: 'not_started', active: false, supported: false },
+          },
+        };
+      },
       getParticipantViewerEvents: async () => {
         const directory = resolveParticipantDiagnosticsLogDirectory({ env: options.env || process.env });
         return readParticipantDiagnosticHistory(directory);
@@ -1125,6 +1175,139 @@ export async function startLocalServer(options = {}) {
           });
           response.end(bundle.bytes);
         } catch { sendJson(response, 503, { error: 'support_bundle_unavailable' }, { 'cache-control': 'no-store' }); }
+        return;
+      }
+
+      const directCommunicationRevokeMatch =
+        /^\/api\/admin\/direct-comms\/devices\/(dev_[A-Za-z0-9_-]{1,80})\/revoke$/.exec(url.pathname);
+      const directCommunicationRotationChallengeMatch =
+        /^\/api\/admin\/direct-comms\/devices\/(dev_[A-Za-z0-9_-]{1,80})\/rotation-challenge$/.exec(url.pathname);
+      const directCommunicationRotationMatch =
+        /^\/api\/admin\/direct-comms\/devices\/(dev_[A-Za-z0-9_-]{1,80})\/rotate$/.exec(url.pathname);
+      if (url.pathname === '/api/admin/direct-comms/status' && request.method === 'GET' ||
+          url.pathname === '/api/admin/direct-comms/kill-switch' && request.method === 'POST') {
+        if (!directCommunicationEnabled) {
+          sendJson(response, 409, { error: 'direct_communications_disabled' });
+          return;
+        }
+        const access = await resolveApiActor({
+          options, request, expectedOrigin, sessionEstablished, sessionToken,
+          operation: 'manage-direct-communication-devices',
+          details: {},
+        });
+        if (access.error) { sendJson(response, access.status, { error: access.error }); return; }
+        const communicationServer = apiServices.directCommunicationServer;
+        if (request.method === 'GET') {
+          sendJson(response, 200, {
+            server: communicationServer?.getStatus?.() || { enabled: false, state: 'not_configured' },
+            sessions: communicationServer?.getSessionStatus?.() || { configured: false, state: 'not_configured' },
+          });
+          return;
+        }
+        if (String(request.headers['content-type'] || '').split(';')[0].trim().toLowerCase() !== 'application/json') {
+          sendJson(response, 415, { error: 'unsupported_content_type' });
+          return;
+        }
+        try {
+          const body = await readJsonBody(request, 1024);
+          if (!hasOnlyKeys(body, [])) {
+            sendJson(response, 400, { error: 'invalid_direct_communication_kill_switch_request' });
+            return;
+          }
+          if (typeof communicationServer?.activateKillSwitch !== 'function') {
+            sendJson(response, 503, { error: 'direct_communication_server_unavailable' });
+            return;
+          }
+          await communicationServer.activateKillSwitch();
+          sendJson(response, 200, {
+            activated: true,
+            server: communicationServer.getStatus?.() || { enabled: false, state: 'stopped' },
+            sessions: communicationServer.getSessionStatus?.() || { configured: false, state: 'stopped' },
+          });
+        } catch {
+          sendJson(response, 503, { error: 'direct_communication_kill_switch_failed' });
+        }
+        return;
+      }
+      if (url.pathname === '/api/admin/direct-comms/devices' && request.method === 'GET' ||
+          url.pathname === '/api/admin/direct-comms/invites' && request.method === 'POST' ||
+          directCommunicationRevokeMatch && request.method === 'POST' ||
+          directCommunicationRotationChallengeMatch && request.method === 'POST' ||
+          directCommunicationRotationMatch && request.method === 'POST') {
+        if (!directCommunicationEnabled) {
+          sendJson(response, 409, { error: 'direct_communications_disabled' });
+          return;
+        }
+        const deviceId = directCommunicationRevokeMatch?.[1] ||
+          directCommunicationRotationChallengeMatch?.[1] || directCommunicationRotationMatch?.[1];
+        const access = await resolveApiActor({
+          options, request, expectedOrigin, sessionEstablished, sessionToken,
+          operation: 'manage-direct-communication-devices',
+          details: deviceId ? { deviceId } : {},
+        });
+        if (access.error) { sendJson(response, access.status, { error: access.error }); return; }
+        const registry = apiServices.directCommunicationRegistry;
+        if (typeof registry?.listDevices !== 'function' ||
+            typeof registry?.issueInvite !== 'function' ||
+            typeof registry?.revokeDevice !== 'function' ||
+            typeof registry?.prepareKeyRotation !== 'function' ||
+            typeof registry?.rotateDeviceKey !== 'function') {
+          sendJson(response, 503, { error: 'direct_communication_registry_unavailable' });
+          return;
+        }
+        try {
+          if (request.method === 'GET') {
+            sendJson(response, 200, { devices: registry.listDevices({ actor: access.actor }) });
+            return;
+          }
+          if (String(request.headers['content-type'] || '').split(';')[0].trim().toLowerCase() !== 'application/json') {
+            sendJson(response, 415, { error: 'unsupported_content_type' });
+            return;
+          }
+          const body = await readJsonBody(request, directCommunicationRotationMatch ? 8192 : 1024);
+          if (directCommunicationRevokeMatch) {
+            if (!hasOnlyKeys(body, [])) {
+              sendJson(response, 400, { error: 'invalid_direct_communication_revoke_request' });
+              return;
+            }
+            const revoked = registry.revokeDevice({ actor: access.actor, deviceId });
+            sendJson(response, revoked ? 200 : 404, revoked
+              ? { revoked: true }
+              : { error: 'direct_communication_device_not_found' });
+            return;
+          }
+          if (directCommunicationRotationChallengeMatch) {
+            if (!hasOnlyKeys(body, [])) {
+              sendJson(response, 400, { error: 'invalid_direct_communication_rotation_request' });
+              return;
+            }
+            const challenge = registry.prepareKeyRotation({ actor: access.actor, deviceId });
+            sendJson(response, 200, challenge);
+            return;
+          }
+          if (directCommunicationRotationMatch) {
+            if (!hasOnlyKeys(body, ['publicKeyPem', 'oldProof', 'newProof'], ['publicKeyPem', 'oldProof', 'newProof'])) {
+              sendJson(response, 400, { error: 'invalid_direct_communication_rotation_request' });
+              return;
+            }
+            const rotated = registry.rotateDeviceKey({
+              actor: access.actor, deviceId, publicKeyPem: body.publicKeyPem,
+              oldProof: body.oldProof, newProof: body.newProof,
+            });
+            sendJson(response, 200, rotated);
+            return;
+          }
+          if (!hasOnlyKeys(body, ['eventId', 'participantId'], ['eventId', 'participantId'])) {
+            sendJson(response, 400, { error: 'invalid_direct_communication_invite_request' });
+            return;
+          }
+          const invite = registry.issueInvite({
+            actor: access.actor, eventId: body.eventId, participantId: body.participantId,
+          });
+          sendJson(response, 201, invite);
+        } catch {
+          sendJson(response, 409, { error: 'direct_communication_operation_rejected' });
+        }
         return;
       }
 
@@ -3569,6 +3752,7 @@ if (publicationTargetMatch && request.method === 'GET') {
           publicationPumpPromise,
           publicationRuntime,
           participantGatewayServer,
+          directCommunicationServer,
           participantReplayHistoryClient,
           backupScheduler,
           activeSessionSleepGuard,
@@ -3590,6 +3774,7 @@ if (publicationTargetMatch && request.method === 'GET') {
         publicationPumpPromise,
         publicationRuntime,
         participantGatewayServer,
+        directCommunicationServer,
         participantReplayHistoryClient,
         backupScheduler,
         activeSessionSleepGuard,
@@ -3613,6 +3798,7 @@ async function closeLocalServerResources({
   publicationRuntime,
   activeSessionSleepGuard,
   participantGatewayServer,
+  directCommunicationServer,
   participantReplayHistoryClient,
   backupScheduler,
   server,
@@ -3636,6 +3822,7 @@ async function closeLocalServerResources({
   await attempt('Publication worker completion', () => publicationPumpPromise);
   await attempt('Publication runtime cleanup', () => publicationRuntime?.close());
   await attempt('Participant gateway cleanup', () => participantGatewayServer?.close?.());
+  await attempt('Direct communication server cleanup', () => directCommunicationServer?.close?.());
   await attempt('Replay reconciliation client cleanup', () => participantReplayHistoryClient?.clear());
   await attempt('Backup scheduler cleanup', () => backupScheduler?.stop());
   if (server?.listening) {

@@ -1,6 +1,10 @@
 import { spawn as nodeSpawn } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import {
+  createCredentialAccountContextValidator,
+  createWindowsAccountContextInspector,
+} from './windows-account-context.js';
 
 const CREDENTIAL_NAMES = new Set([
   'discord-bot-token',
@@ -11,6 +15,7 @@ const CREDENTIAL_NAMES = new Set([
   'participant-operation-relay-token',
   'discord-replay-intake-webhook-url',
   'participant-snapshot-signing-private-key',
+  'cloudflare-tunnel-token',
 ]);
 const MAX_SECRET_LENGTH = 1200;
 const HELPER_TIMEOUT_MS = 15000;
@@ -151,11 +156,16 @@ export function createWindowsCredentialStore({
 const PROVIDER_CREDENTIAL_NAMES = Object.freeze({
   'ocr-space': 'ocr-space-api-key',
   'azure-document-intelligence': 'azure-document-intelligence-key',
+  'cloudflare-tunnel': 'cloudflare-tunnel-token',
 });
 
 /** Reads supported provider secrets once at startup and exposes the registry interface. */
-export async function loadProviderCredentialSnapshot({ store = createWindowsCredentialStore() } = {}) {
+export async function loadProviderCredentialSnapshot({
+  store = createWindowsCredentialStore(),
+  accountContextInspector = createWindowsAccountContextInspector(),
+} = {}) {
   const credentials = new Map();
+  let validateCloudflareContext = async () => false;
   try {
     for (const [providerId, credentialName] of Object.entries(PROVIDER_CREDENTIAL_NAMES)) {
       const value = await store.get(credentialName);
@@ -164,6 +174,14 @@ export async function loadProviderCredentialSnapshot({ store = createWindowsCred
       }
       if (typeof value === 'string' && value.length > 0) credentials.set(providerId, value);
     }
+    if (credentials.has('cloudflare-tunnel') && typeof accountContextInspector?.inspect === 'function') {
+      let context;
+      try { context = await accountContextInspector.inspect(); } catch {}
+      validateCloudflareContext = createCredentialAccountContextValidator({
+        inspector: accountContextInspector,
+        expectedContext: context,
+      });
+    }
   } catch {
     credentials.clear();
     throw new Error('Protected provider credentials could not be loaded.');
@@ -171,6 +189,10 @@ export async function loadProviderCredentialSnapshot({ store = createWindowsCred
   return Object.freeze({
     hasCredential(providerId) { return typeof credentials.get(providerId) === 'string'; },
     getCredential(providerId) { return credentials.get(providerId) ?? null; },
-    clear() { credentials.clear(); },
+    validateCredentialContext() { return validateCloudflareContext(); },
+    clear() {
+      credentials.clear();
+      validateCloudflareContext = async () => false;
+    },
   });
 }

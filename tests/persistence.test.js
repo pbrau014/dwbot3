@@ -13,6 +13,27 @@ async function withDataDir(fn) {
   try { await fn(parent); } finally { await fs.rm(parent, { recursive: true, force: true }); }
 }
 
+async function latestMigrationId() {
+  const files = (await fs.readdir(new URL('../src/persistence/migrations/', import.meta.url)))
+    .filter((name) => /^\d{4}_[a-z0-9_]+\.sql$/i.test(name))
+    .sort();
+  return files.at(-1).slice(0, 4);
+}
+
+function makeDirectCommunicationMigrationPending(database) {
+  database.db.exec(`
+    DROP TABLE direct_comms_rotation_challenges;
+    DROP TABLE direct_comms_seen_messages;
+    DROP TABLE direct_comms_sessions;
+    DROP TABLE direct_comms_devices;
+    DROP TABLE direct_comms_invite_issue_times;
+    DROP TABLE direct_comms_enrollment_invites;
+    DROP TABLE direct_comms_inbox;
+    DROP TABLE direct_comms_outbox;
+  `);
+  database.db.prepare('DELETE FROM schema_migrations WHERE migration_id = ?').run('0093');
+}
+
 test('forced process exit rolls back pending SQLite writes and retains committed writes', { timeout: 20000 }, async () => {
   await withDataDir(async (dataDir) => {
     const initial = openDatabase({ dataDir });
@@ -106,35 +127,34 @@ test('reopening the database does not rerun already applied migrations', async (
 
 test('creates and verifies a database safety copy before applying pending migrations', async () => {
   await withDataDir(async (dataDir) => {
-    const migrationId = '0092';
+    const migrationId = '0093';
+    const expectedVersion = await latestMigrationId();
 
     const initial = openDatabase({ dataDir });
-    initial.db.exec('ALTER TABLE application_preferences DROP COLUMN default_evidence; ALTER TABLE application_preferences DROP COLUMN default_retention');
-    initial.db.prepare('DELETE FROM schema_migrations WHERE migration_id = ?').run(migrationId);
+    makeDirectCommunicationMigrationPending(initial);
     initial.close();
 
     const migrated = openDatabase({ dataDir });
     try {
-      assert.equal(migrated.schemaVersion, migrationId);
+      assert.equal(migrated.schemaVersion, expectedVersion);
       assert.equal(path.dirname(migrated.migrationBackupPath), path.join(dataDir, 'migration-backups'));
       const snapshot = new DatabaseSync(migrated.migrationBackupPath, { readOnly: true });
       try {
         assert.equal(snapshot.prepare('PRAGMA integrity_check').get().integrity_check, 'ok');
-        assert.equal(snapshot.prepare("SELECT 1 FROM pragma_table_info('application_preferences') WHERE name = ?").get('default_evidence'), undefined);
+        assert.equal(snapshot.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='direct_comms_outbox'").get(), undefined);
         assert.equal(snapshot.prepare('SELECT 1 FROM schema_migrations WHERE migration_id = ?').get(migrationId), undefined);
       } finally { snapshot.close(); }
-      assert.ok(migrated.db.prepare("SELECT 1 FROM pragma_table_info('application_preferences') WHERE name = ?").get('default_evidence'));
+      assert.ok(migrated.db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='direct_comms_outbox'").get());
     } finally { migrated.close(); }
   });
 });
 
 test('refuses pending migrations when a verified safety copy cannot be created', async () => {
   await withDataDir(async (dataDir) => {
-    const migrationId = '0092';
-
+    const migrationId = '0093';
     const initial = openDatabase({ dataDir });
-    initial.db.exec('ALTER TABLE application_preferences DROP COLUMN default_evidence; ALTER TABLE application_preferences DROP COLUMN default_retention');
-    initial.db.prepare('DELETE FROM schema_migrations WHERE migration_id = ?').run(migrationId);
+    makeDirectCommunicationMigrationPending(initial);
+    const expectedVersion = initial.db.prepare('SELECT MAX(migration_id) AS version FROM schema_migrations').get().version;
     initial.close();
     await fs.writeFile(path.join(dataDir, 'migration-backups'), 'block backup directory creation');
 
@@ -142,22 +162,23 @@ test('refuses pending migrations when a verified safety copy cannot be created',
     const unchanged = new DatabaseSync(path.join(dataDir, 'db', 'dwbot.sqlite3'), { readOnly: true });
     try {
       assert.equal(unchanged.prepare('SELECT 1 FROM schema_migrations WHERE migration_id = ?').get(migrationId), undefined);
-      assert.equal(unchanged.prepare("SELECT 1 FROM pragma_table_info('application_preferences') WHERE name = ?").get('default_evidence'), undefined);
+      assert.equal(unchanged.prepare('SELECT MAX(migration_id) AS version FROM schema_migrations').get().version, expectedVersion);
+      assert.equal(unchanged.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='direct_comms_outbox'").get(), undefined);
     } finally { unchanged.close(); }
   });
 });
 
 test('retains no more than five verified migration safety copies', async () => {
   await withDataDir(async (dataDir) => {
-    const migrationId = '0092';
+    const expectedVersion = await latestMigrationId();
 
     for (let index = 0; index < 7; index += 1) {
       const opened = openDatabase({ dataDir });
-      opened.db.exec('ALTER TABLE application_preferences DROP COLUMN default_evidence; ALTER TABLE application_preferences DROP COLUMN default_retention');
-      opened.db.prepare('DELETE FROM schema_migrations WHERE migration_id = ?').run(migrationId);
+      makeDirectCommunicationMigrationPending(opened);
       opened.close();
       const migrated = openDatabase({ dataDir });
       assert.ok(migrated.migrationBackupPath);
+      assert.equal(migrated.schemaVersion, expectedVersion);
       migrated.close();
     }
 

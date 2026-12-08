@@ -1,0 +1,12 @@
+{
+  "name": "dwbot3-protocol-contract-tests",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test ./contract-protocol-v1.test.mjs"
+  },
+  "devDependencies": {
+    "ajv": "8.17.1",
+    "ajv-formats": "3.0.1"
+  }
+}

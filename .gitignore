@@ -52,6 +52,17 @@ tests/synthetic_submissions/
 /packaging/windows/dist/
 /data/
 /docs/
+!/docs/
+/docs/*
+!/docs/architecture/
+/docs/architecture/*
+!/docs/architecture/pipeline-state.schema.json
+!/docs/architecture/pipeline-state.json
+!/docs/architecture/state-0-audit.md
+!/docs/architecture/state-1-adr-contracts.md
+!/docs/architecture/state-2-test-report.md
+!/docs/architecture/state-3-build-log.md
+!/docs/architecture/state-4-verification.md
 /scratch/
 /models/
 /Microsoft/

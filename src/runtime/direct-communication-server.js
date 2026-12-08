@@ -1,0 +1,201 @@
+import http from 'node:http';
+import { attachAuthenticatedWebSocketUpgradeGate } from '../application/direct-communication-protocol.js';
+import { createDirectCommunicationSessionHandler } from '../application/direct-communication-session.js';
+import { createWebSocketTransportAdapter } from './websocket-transport.js';
+
+const HOST = '127.0.0.1';
+const ENROLLMENT_PATH = '/v1/enroll';
+const MAX_BODY_BYTES = 8192;
+const MAX_FAILURES_PER_WINDOW = 20;
+const FAILURE_WINDOW_MS = 10 * 60 * 1000;
+const MAX_FAILURE_KEYS = 1024;
+const LOOPBACK_PORT_MIN = 42_000;
+const LOOPBACK_PORT_MAX = 61_999;
+
+function parseExpectedOrigin(value) {
+  let origin;
+  try { origin = new URL(value); } catch { throw new TypeError('Direct communication origin is invalid.'); }
+  if (origin.protocol !== 'https:' || origin.username || origin.password ||
+      origin.pathname !== '/' || origin.search || origin.hash) {
+    throw new TypeError('Direct communication origin must be an HTTPS origin.');
+  }
+  return origin;
+}
+
+function sendJson(response, status, value) {
+  const body = Buffer.from(JSON.stringify(value));
+  response.writeHead(status, {
+    'cache-control': 'no-store',
+    'content-length': body.byteLength,
+    'content-security-policy': "default-src 'none'; frame-ancestors 'none'",
+    'content-type': 'application/json; charset=utf-8',
+    'referrer-policy': 'no-referrer',
+    'x-content-type-options': 'nosniff',
+  });
+  response.end(body);
+}
+
+async function readJsonBody(request) {
+  const contentLength = request.headers['content-length'];
+  if (contentLength !== undefined && (!/^\d+$/.test(contentLength) || Number(contentLength) > MAX_BODY_BYTES)) {
+    throw Object.assign(new Error('Enrollment request is invalid.'), { status: 413 });
+  }
+  const chunks = [];
+  let length = 0;
+  for await (const chunk of request) {
+    length += chunk.byteLength;
+    if (length > MAX_BODY_BYTES) throw Object.assign(new Error('Enrollment request is invalid.'), { status: 413 });
+    chunks.push(chunk);
+  }
+  try { return JSON.parse(Buffer.concat(chunks, length).toString('utf8')); }
+  catch { throw Object.assign(new Error('Enrollment request is invalid.'), { status: 400 }); }
+}
+
+export async function startDirectCommunicationServer({
+  registry,
+  expectedOrigin,
+  onAuthorizedUpgrade,
+  onMessage,
+  onAck,
+  logger,
+  websocketTransport,
+  maxMessageBytes = 16 * 1024,
+  host = HOST,
+  port,
+  clock = () => Date.now(),
+} = {}) {
+  if (host !== HOST) throw new Error('The direct communication server may bind only to 127.0.0.1.');
+  if (!Number.isSafeInteger(port) || (port !== 0 && (port < LOOPBACK_PORT_MIN || port > LOOPBACK_PORT_MAX))) {
+    throw new Error('The direct communication loopback port is invalid.');
+  }
+  if (typeof registry?.enroll !== 'function' || typeof registry?.authorizeUpgrade !== 'function' ||
+      typeof clock !== 'function') {
+    throw new TypeError('Direct communication enrollment and authentication services are required.');
+  }
+  const origin = parseExpectedOrigin(expectedOrigin);
+  let sessionHandler = null;
+  let activeTransport = websocketTransport;
+  let authorizedUpgrade = onAuthorizedUpgrade;
+  if (typeof authorizedUpgrade !== 'function' && typeof onMessage === 'function') {
+    activeTransport ||= createWebSocketTransportAdapter({ maxMessageBytes });
+    sessionHandler = createDirectCommunicationSessionHandler({
+      transport: activeTransport,
+      onMessage,
+      ...(onAck ? { onAck } : {}),
+      ...(logger ? { logger } : {}),
+      maxMessageBytes,
+      clock,
+    });
+    authorizedUpgrade = sessionHandler.onAuthorizedUpgrade;
+  }
+  if (typeof authorizedUpgrade !== 'function') {
+    throw new TypeError('A dedicated WebSocket application handler is required.');
+  }
+  const failures = new Map();
+  const sockets = new Set();
+  const server = http.createServer({ headersTimeout: 10_000, requestTimeout: 15_000 }, async (request, response) => {
+    const requestOrigin = request.headers.origin;
+    const requestHost = String(request.headers.host || '').toLowerCase();
+    if (requestHost !== origin.host.toLowerCase() || requestOrigin !== origin.origin) {
+      sendJson(response, 403, { error: 'origin_not_allowed' });
+      return;
+    }
+    let url;
+    try { url = new URL(request.url || '/', 'http://127.0.0.1'); }
+    catch { sendJson(response, 400, { error: 'invalid_request' }); return; }
+    if (request.method !== 'POST' || url.pathname !== ENROLLMENT_PATH || url.search || url.hash) {
+      sendJson(response, 404, { error: 'not_found' });
+      return;
+    }
+    if (String(request.headers['content-type'] || '').split(';')[0].trim().toLowerCase() !== 'application/json') {
+      sendJson(response, 415, { error: 'unsupported_content_type' });
+      return;
+    }
+    const clientKey = request.socket.remoteAddress || 'unknown';
+    let now;
+    try { now = clock(); } catch {
+      sendJson(response, 503, { error: 'enrollment_temporarily_unavailable' });
+      return;
+    }
+    if (!Number.isSafeInteger(now) || now < 0) {
+      sendJson(response, 503, { error: 'enrollment_temporarily_unavailable' });
+      return;
+    }
+    for (const [key, timestamps] of failures) {
+      const active = timestamps.filter((timestamp) => now - timestamp < FAILURE_WINDOW_MS);
+      if (active.length) failures.set(key, active);
+      else failures.delete(key);
+    }
+    const recent = (failures.get(clientKey) || []).filter((timestamp) => now - timestamp < FAILURE_WINDOW_MS);
+    if (recent.length >= MAX_FAILURES_PER_WINDOW) {
+      sendJson(response, 429, { error: 'enrollment_rate_limited' });
+      return;
+    }
+    try {
+      const body = await readJsonBody(request);
+      if (!body || typeof body !== 'object' || Array.isArray(body) ||
+          Object.keys(body).some((key) => !['code', 'publicKeyPem', 'proof'].includes(key)) ||
+          !['code', 'publicKeyPem', 'proof'].every((key) => Object.hasOwn(body, key))) {
+        throw Object.assign(new Error('Enrollment request is invalid.'), { status: 400 });
+      }
+      const enrollment = registry.enroll(body);
+      failures.delete(clientKey);
+      sendJson(response, 201, enrollment);
+    } catch (error) {
+      if (failures.size < MAX_FAILURE_KEYS || failures.has(clientKey)) {
+        failures.set(clientKey, [...recent, now].slice(-MAX_FAILURES_PER_WINDOW));
+      }
+      const status = error.status === 413 ? 413 : error.status === 400 ? 400 : 401;
+      sendJson(response, status, { error: status === 401 ? 'enrollment_rejected' : 'invalid_enrollment_request' });
+    }
+  });
+  server.maxHeadersCount = 32;
+  server.on('connection', (socket) => {
+    sockets.add(socket);
+    socket.once('close', () => sockets.delete(socket));
+  });
+  server.on('clientError', (_error, socket) => {
+    if (socket.writable) socket.end('HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n');
+  });
+  const upgradeGate = attachAuthenticatedWebSocketUpgradeGate({
+    server, registry, expectedOrigin: origin.origin, onAuthorizedUpgrade: authorizedUpgrade,
+  });
+  try {
+    await new Promise((resolve, reject) => {
+      const onError = (error) => { server.removeListener('listening', onListening); reject(error); };
+      const onListening = () => { server.removeListener('error', onError); resolve(); };
+      server.once('error', onError);
+      server.once('listening', onListening);
+      server.listen(port, HOST);
+    });
+  } catch (error) {
+    upgradeGate.close();
+    for (const socket of sockets) socket.destroy();
+    throw error;
+  }
+
+  const address = server.address();
+  let closePromise = null;
+  async function closeServer() {
+    if (closePromise) return closePromise;
+    closePromise = (async () => {
+      upgradeGate.close();
+      sessionHandler?.killSwitch();
+      await activeTransport?.closeAll?.();
+      for (const socket of sockets) socket.destroy();
+      if (server.listening) {
+        await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+      }
+    })();
+    return closePromise;
+  }
+  return Object.freeze({
+    address,
+    baseUrl: `http://${HOST}:${address.port}`,
+    getStatus: () => Object.freeze({ enabled: server.listening, host: HOST, port: address.port }),
+    getSessionStatus: () => sessionHandler?.getStatus() ||
+      Object.freeze({ configured: false, state: 'custom_handler' }),
+    activateKillSwitch: closeServer,
+    close: closeServer,
+  });
+}

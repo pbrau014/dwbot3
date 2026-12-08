@@ -809,6 +809,23 @@ const adminScoringPanel = addAdminPanel('scoring', 'Scoring & Pools');
 const adminEvidencePanel = addAdminPanel('evidence', 'Evidence & Corrections');
 const adminPublicationPanel = addAdminPanel('publication', 'Publication & Archives');
 const adminGovernancePanel = addAdminPanel('governance', 'Appeals & Audit');
+const directCommunicationPanel = addAdminPanel('direct-comms', 'Direct Communications');
+const directCommunicationStatus = document.createElement('p');
+directCommunicationStatus.setAttribute('role', 'status');
+directCommunicationStatus.textContent = 'Direct communications have not been checked.';
+const directCommunicationRefresh = document.createElement('button');
+directCommunicationRefresh.type = 'button';
+directCommunicationRefresh.className = 'button secondary';
+directCommunicationRefresh.textContent = 'Refresh communication status and devices';
+const directCommunicationKillSwitch = document.createElement('button');
+directCommunicationKillSwitch.type = 'button';
+directCommunicationKillSwitch.className = 'button danger';
+directCommunicationKillSwitch.textContent = 'Stop direct communication sessions';
+directCommunicationKillSwitch.disabled = true;
+const directCommunicationDevices = document.createElement('ul');
+directCommunicationDevices.className = 'event-list';
+adminGroup(directCommunicationPanel, 'Authenticated participant connections',
+  directCommunicationStatus, directCommunicationRefresh, directCommunicationKillSwitch, directCommunicationDevices);
 byId('admin-tab-system').textContent = 'System & Storage';
 const liveGameHeader = byId('admin-active-game').parentElement;
 liveGameHeader.append(byId('admin-game-choice-label'));
@@ -983,8 +1000,78 @@ byId('admin-tournament-select').addEventListener('change', e => {
   location.assign(url);
 });
 const adminTabs = [...byId('admin-workflow-nav').querySelectorAll('[role=tab]')];
+async function refreshDirectCommunicationControls() {
+  directCommunicationRefresh.disabled = true;
+  try {
+    const status = await requestJson('/api/admin/direct-comms/status');
+    const serverEnabled = status.server?.enabled === true;
+    const activeSessions = Number(status.sessions?.activeSessionCount) || 0;
+    directCommunicationStatus.textContent = serverEnabled
+      ? `Loopback listener active; ${countLabel(activeSessions, 'participant session')}. Public route status is not verified.`
+      : 'Direct communication listener is stopped or not configured. No public route is verified.';
+    directCommunicationKillSwitch.disabled = !serverEnabled;
+
+    const deviceResult = await requestJson('/api/admin/direct-comms/devices');
+    const devices = Array.isArray(deviceResult.devices) ? deviceResult.devices : [];
+    directCommunicationDevices.replaceChildren();
+    for (const device of devices) {
+      const item = document.createElement('li');
+      const label = document.createElement('span');
+      label.textContent = `${device.participantId} · ${device.deviceId} · ${device.revoked ? 'revoked' : 'active'}`;
+      item.append(label);
+      if (!device.revoked) {
+        const revoke = document.createElement('button');
+        revoke.type = 'button';
+        revoke.className = 'button secondary';
+        revoke.textContent = 'Revoke';
+        revoke.addEventListener('click', async () => {
+          revoke.disabled = true;
+          try {
+            await requestJson(`/api/admin/direct-comms/devices/${encodeURIComponent(device.deviceId)}/revoke`, {
+              method: 'POST', body: '{}',
+            });
+            await refreshDirectCommunicationControls();
+          } catch {
+            directCommunicationStatus.textContent = 'Device revocation failed. Refresh status before retrying.';
+          } finally {
+            revoke.disabled = false;
+          }
+        });
+        item.append(revoke);
+      }
+      directCommunicationDevices.append(item);
+    }
+    if (devices.length === 0) {
+      const empty = document.createElement('li');
+      empty.textContent = 'No enrolled devices.';
+      directCommunicationDevices.append(empty);
+    }
+  } catch {
+    directCommunicationStatus.textContent = 'Direct communication status is unavailable or not enabled.';
+    directCommunicationKillSwitch.disabled = true;
+    directCommunicationDevices.replaceChildren();
+  } finally {
+    directCommunicationRefresh.disabled = !sessionToken;
+  }
+}
+directCommunicationRefresh.addEventListener('click', () => { void refreshDirectCommunicationControls(); });
+directCommunicationKillSwitch.addEventListener('click', async () => {
+  if (!window.confirm('Stop the direct communication listener and close every active session? This cannot be undone without restarting DWBOT.')) return;
+  directCommunicationKillSwitch.disabled = true;
+  try {
+    await requestJson('/api/admin/direct-comms/kill-switch', { method: 'POST', body: '{}' });
+    await refreshDirectCommunicationControls();
+    directCommunicationStatus.textContent = 'Kill switch activated. The direct communication listener and sessions are stopped.';
+  } catch {
+    directCommunicationStatus.textContent = 'Kill switch activation failed. Refresh status and use the DWBOT shutdown control if needed.';
+  }
+});
 for (const [index,tab] of adminTabs.entries()) {
-  tab.addEventListener('click', () => setAdminPanel(tab.id.slice('admin-tab-'.length)));
+  tab.addEventListener('click', () => {
+    const panel = tab.id.slice('admin-tab-'.length);
+    setAdminPanel(panel);
+    if (panel === 'direct-comms') void refreshDirectCommunicationControls();
+  });
   tab.addEventListener('keydown', event => {
     if(event.altKey||event.ctrlKey||event.metaKey||event.shiftKey)return;
     const next = {ArrowRight:(index+1)%adminTabs.length,ArrowLeft:(index+adminTabs.length-1)%adminTabs.length,Home:0,End:adminTabs.length-1}[event.key];

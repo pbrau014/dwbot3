@@ -1,0 +1,108 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.dwbot3.invalid/pipeline-state.schema.json",
+  "title": "DWbot3 Staged Pipeline State",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "project",
+    "canonical_workspace",
+    "canonical_remote",
+    "current_state",
+    "permission_mode",
+    "verified_head_sha",
+    "active_feature_branch",
+    "agent_may_create_human_approval",
+    "human_approvals",
+    "gates",
+    "artifacts"
+  ],
+  "properties": {
+    "project": {
+      "const": "dwbot3-direct-internet-comms"
+    },
+    "canonical_workspace": {
+      "const": "C:\\Users\\boo_t\\OneDrive\\Documents\\GitHub\\dwbot3"
+    },
+    "canonical_remote": {
+      "const": "https://github.com/pbrau014/dwbot3.git"
+    },
+    "current_state": {
+      "enum": ["STATE_0", "STATE_1", "STATE_2", "STATE_3", "STATE_4", "STATE_5"]
+    },
+    "permission_mode": {
+      "enum": [
+        "READ_ONLY",
+        "DESIGN_ONLY",
+        "SCOPED_WRITE",
+        "AUTHORIZED_BRANCH_WRITE",
+        "TEST_AND_SCRIPT_GEN",
+        "USER_EXECUTED"
+      ]
+    },
+    "verified_head_sha": {
+      "type": "string",
+      "pattern": "^([0-9a-f]{40}|[0-9a-f]{64})$"
+    },
+    "active_feature_branch": {
+      "type": "string",
+      "minLength": 1
+    },
+    "agent_may_create_human_approval": {
+      "const": false
+    },
+    "human_approvals": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["gate", "approved_by", "approved_at", "scope", "note"],
+        "properties": {
+          "gate": { "type": "string", "minLength": 1 },
+          "approved_by": { "type": "string", "minLength": 1 },
+          "approved_at": { "type": "string", "format": "date-time" },
+          "scope": { "type": "string", "minLength": 1 },
+          "note": { "type": "string", "minLength": 1 }
+        }
+      }
+    },
+    "gates": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "GATE_0_AUDIT_COMPLETE",
+        "GATE_1_ADR_AND_CONTRACTS_APPROVED",
+        "GATE_2_TRACK1_TESTS_CREATED",
+        "GATE_3_IMPLEMENTATION_AUTHORIZED",
+        "GATE_4_OFFLINE_VERIFICATION_PASSED",
+        "GATE_5_MANUAL_HOST_OPS_APPROVED"
+      ],
+      "properties": {
+        "GATE_0_AUDIT_COMPLETE": { "$ref": "#/$defs/gateStatus" },
+        "GATE_1_ADR_AND_CONTRACTS_APPROVED": { "$ref": "#/$defs/gateStatus" },
+        "GATE_2_TRACK1_TESTS_CREATED": { "$ref": "#/$defs/gateStatus" },
+        "GATE_3_IMPLEMENTATION_AUTHORIZED": { "$ref": "#/$defs/gateStatus" },
+        "GATE_4_OFFLINE_VERIFICATION_PASSED": { "$ref": "#/$defs/gateStatus" },
+        "GATE_5_MANUAL_HOST_OPS_APPROVED": { "$ref": "#/$defs/gateStatus" }
+      }
+    },
+    "artifacts": {
+      "type": "object",
+      "additionalProperties": { "type": "string" }
+    }
+  },
+  "$defs": {
+    "gateStatus": {
+      "enum": [
+        "PENDING",
+        "IN_PROGRESS",
+        "READY_FOR_REVIEW",
+        "APPROVED",
+        "PASSED",
+        "FAILED",
+        "BLOCKED",
+        "NOT_APPLICABLE"
+      ]
+    }
+  }
+}
