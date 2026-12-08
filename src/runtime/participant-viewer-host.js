@@ -5,7 +5,8 @@ import { startParticipantViewer } from '../participant-viewer/server.js';
 import { bindParticipantViewerWithFallback } from '../participant-viewer/stable-origin-port.js';
 
 export async function startParticipantViewerWithReplay({ preferredPort, config, initialSignedUpdateEnvelope = null,
-  eventProfileStore, diagnosticsLogWriter = null, dataDirectory, discordHistoryPath = null, startViewer = startParticipantViewer,
+  eventProfileStore, diagnosticsLogWriter = null, dataDirectory, discordHistoryPath = null,
+  protocolV1Enabled = false, startViewer = startParticipantViewer,
   bindWithFallback = bindParticipantViewerWithFallback } = {}) {
   if (!Number.isSafeInteger(preferredPort) || preferredPort < 0 || preferredPort > 65_535) throw new Error('Participant Viewer port is invalid.');
   if (!config || typeof config !== 'object' || Array.isArray(config)) throw new Error('Participant Viewer configuration is invalid.');
@@ -33,5 +34,6 @@ export async function startParticipantViewerWithReplay({ preferredPort, config, 
   }
   return bindWithFallback(preferredPort, (port) => startViewer({ ...config, initialSignedUpdateEnvelope,
     eventProfileStore, port, diagnosticsLogWriter, includeTraceDiagnostics: true, replayOutboxDirectory,
+    protocolV1Enabled,
     ...(discordHistoryPath ? { loadDiscordHistory } : {}) }));
 }

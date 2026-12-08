@@ -1,8 +1,8 @@
-# STATE 4 - Verification status
+# STATE 4 verification and final STATE_5 acceptance
 
-- Current pipeline state: `STATE_4` (`TEST_AND_SCRIPT_GEN`), entered after the requested offline suites passed under the user's authorization
-- Gate: `GATE_4_OFFLINE_VERIFICATION_PASSED = PASSED`
-- HEAD: `66276b58d6a9890836476c169c3b71c4d07f8b24`
+- Current pipeline state: `STATE_5` (`USER_EXECUTED`), following explicit operator approval
+- Gates: `GATE_4_OFFLINE_VERIFICATION_PASSED = PASSED`; `GATE_5_MANUAL_HOST_OPS_APPROVED = PASSED`
+- HEAD: `f127b577eec88b47ab674a7020814bcfcd798f68`
 - Branch: `feature/dwbot3-direct-comms`
 - Runtime: Node.js `v26.13.1`, Windows
 - No commit or push was performed
@@ -16,7 +16,7 @@
 | JS-TRACK3 | `tests/messaging/track3-shared-foundation.contract.test.mjs`; `tests/messaging/direct-communication-server.test.mjs`; `tests/messaging/direct-communication-session.test.mjs`; `tests/messaging/track3-message-handler.test.mjs`; `tests/participant-read-only-gateway.test.js`; `tests/direct-communication-foundation.test.js` | Mock/Local (`:memory:` SQLite) | Yes | Passed | In-memory migration, enrollment/session recreation, replay/revocation, transactional inbox/outbox, ACK progression, pre-upgrade authentication, authenticated signed-snapshot dispatch, correlated schema-valid responses, bounded message processing, heartbeat/reconnect, kill switch, and redaction assertions |
 | JS-SLEEP | `tests/active-session-sleep-guard.test.js` | Mock | Yes | Passed | Spawn and process behavior injected; no PowerShell child launched |
 | JS-DIAGNOSTICS | `tests/support-bundle.test.js` | Mock | Yes | Passed | Allowlisted diagnostics ZIP/redaction assertions |
-| JS-FOCUSED | Track 1–3 networking, messaging, admin, persistence, credential, and policy files, including account-context, route-adapter, Track 3 handler, and gateway suites | Mock/Local loopback | Yes | **173 tests: 172 passed, 0 failed, 1 skipped, 0 TODO** | Node.js `v26.13.1`; `node --test --test-concurrency=1` with the 25 selectors in `.github/workflows/ci.yml`; exit code 0; duration 34.896 s. Test databases used the system temporary directory (outside OneDrive) or `:memory:`. This is a focused suite, not the complete root test suite. |
+| JS-FOCUSED (pre-Reader baseline) | Track 1–3 networking, messaging, admin, persistence, credential, and policy files before the Reader protocol-v1 follow-up | Mock/Local loopback | Yes (historical baseline) | **173 tests: 172 passed, 0 failed, 1 skipped, 0 TODO** | Earlier Node.js `v26.13.1` run before the Reader follow-up; this is not the latest follow-up count. Latest follow-up counts are recorded in the final STATE_5 acceptance section below. |
 | JS-ADAPTERS-UI | `tests/messaging/direct-communication-server.test.mjs`; `tests/networking/windows-account-context.test.mjs`; `tests/networking/route-network-adapters.test.mjs`; `tests/networking/cloudflare-tunnel-lifecycle.test.mjs`; `tests/organizer-setup-api.test.js`; `tests/credential-store.test.js` | Mock/Local loopback | Yes | **68 tests: 67 passed, 0 failed, 1 skipped, 0 TODO** | Targeted `node --test --test-concurrency=1`; fake Windows identity, fake provider calls, and a 127.0.0.1 challenge server only; exit code 0; duration 16.012 s. |
 | JS-TODO-AUDIT | Track 1–3 test files | Local | Yes | **No `TODO`, `test.todo`, or `it.todo` matches** | `rg` search of `tests/`; focused runner also reports 0 TODO |
 | JS-SYNTAX | Changed JavaScript modules and `tests/persistence.test.js` | Local | Yes | Passed | `node --check` |
@@ -52,10 +52,10 @@ node --test --test-concurrency=1 tests/networking/track1-provider-lifecycle.cont
 | TLS-CHAIN | Windows certificate chain / system trust | External/Manual | No | `NOT VERIFIED` | PEM inspection reports unverified unless a trusted chain verifier is injected; the owner-side TLS helper is tested only with fake connectors, and no live chain was tested |
 | TLS-PROBE | `src/runtime/https-edge-policy.js` owner-side probe | Mock | Yes | Passed | Focused tests verify bounded TLS options and reject private DNS resolutions; no live endpoint was contacted and this is not external-reachability evidence |
 | DNS-DDNS | Public DNS propagation or DDNS update | External/Manual | No | `NOT RUN` | Configurable adapter modules are covered only by fakes; no public DNS request or provider update was performed |
-| EXT-VANTAGE | Participant request from an independent network | External/Manual | No | `NOT VERIFIED` | Existing route readiness requires one-use challenge plus separate-network confirmation; no external vantage was used |
-| TUNNEL-ROUTES | Tailscale/Cloudflare provider operations | External/Manual | No | `NOT RUN` | No provider process, tunnel, account, credential, or public endpoint was activated |
-| WINDOWS-HOST | Services, Credential Manager, certificates, firewall, sleep settings | Manual | No | `AWAITING MANUAL EXECUTION` | Host changes are prohibited for this run |
-| MANUAL-PS | `docs/installation-and-operations.md` | Manual | No | `AWAITING MANUAL EXECUTION` | Remaining host setup and external acceptance instructions are documentation only; no host configuration was changed. |
+| EXT-VANTAGE | Participant request from an independent network | External/Manual | Yes (operator-reported) | **Accepted by operator** | The operator reports live tunnel/edge acceptance; no independent evidence logs were inspected by the agent. The newly wired Reader flow and immediate code-1008 revocation were verified only in loopback E2E. |
+| TUNNEL-ROUTES | Tailscale/Cloudflare provider operations | External/Manual | Yes (operator-reported) | **Accepted by operator** | Operator reports live tunnel and edge acceptance for this build. The agent did not invoke provider processes, credentials, or public endpoints. |
+| WINDOWS-HOST | Local runtime ACLs and credential target | Manual | Yes (operator-reported) | **Passed by operator** | Operator confirms `C:\Users\boo_t\AppData\Local\dwbot3` ACL isolation and `cloudflare-tunnel-token` storage. No host configuration or credentials were accessed by the agent. |
+| MANUAL-PS | `docs/installation-and-operations.md` | Manual | Partially (operator-reported host prep) | **Accepted by operator** | Only the host isolation and credential items stated above are claimed; remaining resilience drills are deferred. No `.ps1` was executed by the agent. |
 | CI-OPS | `.github/workflows/ci.yml`; `docs/installation-and-operations.md` | Local/Manual | No | `NOT VERIFIED` | Workflow now includes the new adapter/account-context tests; no hosted workflow run or local YAML parse was available. |
 
 ## Remaining blockers
@@ -69,4 +69,44 @@ node --test --test-concurrency=1 tests/networking/track1-provider-lifecycle.cont
 - The persistence tests ran in the focused suite with OS temporary directories; SQLite protocol persistence tests also use `:memory:`. No live or test SQLite database was created under the synchronized checkout.
 - Node schema and Python contracts passed as recorded above. The operator reports that Pester 6.3.0 passed 6/6. Hosted CI remains unverified. The full root JavaScript suite was not run because it includes PowerShell execution and host-modifying tests; these were not invoked.
 
-**Decision:** `current_state` is `STATE_4`; `GATE_4_OFFLINE_VERIFICATION_PASSED` is `PASSED` based on the full Python suite, recorded offline suites, and operator-reported Pester result. Hosted CI was not run. External TLS-chain, provider, DNS/DDNS, and independent-vantage acceptance remain `NOT VERIFIED`; Gate 5 remains pending. Do not begin live host setup or release based on offline tests alone.
+**Decision at the initial STATE_4 verification (historical):** `GATE_4_OFFLINE_VERIFICATION_PASSED` was `PASSED`; Gate 5 was pending at that time. The operator's subsequent STATE_5 acceptance is recorded below. Hosted CI was not run, and the deferred operational resilience scenarios remain `NOT VERIFIED`.
+
+## Authorized revocation and Reader protocol-v1 follow-up
+
+- Pipeline status at this follow-up's verification time: `STATE_4` (`TEST_AND_SCRIPT_GEN`); `GATE_4_OFFLINE_VERIFICATION_PASSED = PASSED`; Gate 5 was then `PENDING`.
+- `HEAD` recorded in the pipeline: `f127b577eec88b47ab674a7020814bcfcd798f68` (`feature/dwbot3-direct-comms`). The follow-up worktree changes are uncommitted; no commit or push was performed.
+
+| Test | Command / scope | Type | Result |
+|---|---|---|---|
+| Reader loopback E2E | `node --test tests/e2e/dwbot3-reader-e2e.test.mjs` | Local loopback, in-memory SQLite | **3 passed, 0 failed, 0 skipped**; Node.js `v26.13.1`; includes launch-token pairing, single-use enrollment, heartbeat correlation, signed snapshot verification, schema-valid responses, cached HTTP fallback, immediate code-1008 revocation, and kill-switch teardown |
+| Safe focused Track 1–3 Node subset | Existing CI selectors plus the Reader E2E; excludes `tests/organizer-setup-api.test.js` and `tests/persistence.test.js` because their file-backed DB fixtures fail the canonical OneDrive path guard | Mock/local; `:memory:` or loopback | **128 passed, 0 failed, 0 skipped, 0 TODO**; Node.js `v26.13.1`; exit 0; 5.519 s |
+| Strict protocol JSON Schema | `node --test tests/contracts/node/contract-protocol-v1.test.mjs` | Local | **12 passed, 0 failed, 0 skipped**; Node.js `v26.13.1`; exit 0; 0.266 s |
+| Full Python suite | `python -m pytest -q` | Local | **34 passed, 0 failed**; Python `3.15.2`, pytest `9.2.0`; exit 0; 0.26 s |
+| JavaScript syntax | `node --check` on the 10 changed JavaScript/test files | Local | Passed; exit 0 |
+| Pipeline state | `node scripts/validate-pipeline-state.mjs --for STATE_4` | Local | `PIPELINE STATE OK FOR STATE_4`; exit 0 |
+| Diff hygiene | `git diff --check` | Local | Passed; exit 0 |
+| Pester | `tests/windows-env.Tests.ps1` | Manual | **NOT RUN by the agent**; prior operator-reported result is 6 passed, 0 failed. No `.ps1` was executed. |
+
+- One attempt at the full configured focused Node selector, before fixing the session unit-test fixture's missing authenticated identity, produced **176 tests: 124 passed, 51 failed, 1 skipped**. Failures included that fixture issue and file-backed tests stopped by `assertLocalDataPath` because their temp location was deliberately constrained inside the OneDrive workspace. The session fixture was corrected and the safe subset rerun successfully. The organizer/persistence file-backed selectors remain **NOT RUN** under the hard single-folder lock; they were not redirected outside the canonical workspace.
+- Reader protocol-v1 is opt-in via `DWBOT_PARTICIPANT_PROTOCOL_V1_ENABLED=1`; the default Reader remains on its existing HTTP/signed-update paths. The protocol-v1 adapter verifies the profile-pinned Ed25519 snapshot and correlates heartbeat/snapshot responses. The administrator direct-comms runtime still independently requires its explicit application-handler flag and remains fail-closed by default.
+- No package installation, PowerShell execution, host/credential/ACL/service/firewall/DNS/certificate change, provider process, live tunnel, public listener, or external acceptance probe occurred during this agent-run follow-up. Hosted CI and all deferred operational resilience scenarios remain `NOT VERIFIED`.
+
+## Final STATE_5 operator acceptance record
+
+- On 2026-12-08, the operator explicitly approved advancing this build—including immediate WebSocket revocation disconnect and the opt-in Reader `protocol-v1` client—to `STATE_5 / USER_EXECUTED`. The approval is recorded in `docs/architecture/pipeline-state.json`; `GATE_4_OFFLINE_VERIFICATION_PASSED` remains `PASSED` and `GATE_5_MANUAL_HOST_OPS_APPROVED` is now `PASSED`.
+- Operator-reported host evidence: `C:\Users\boo_t\AppData\Local\dwbot3` ACL isolation was verified; `cloudflare-tunnel-token` is stored in the current user's Windows Credential Manager; SID fingerprint prefix is `ac6c7b2b...`. The participant snapshot signing key is generated by dwbot3 at runtime. Secret material was neither requested nor accessed.
+- Operator-reported live acceptance: live tunnel/edge acceptance was verified by the operator. Earlier operator-provided acceptance details include Cloudflare named-Tunnel connectivity, TLS/HTTPS edge routing, unauthenticated rejection, authenticated heartbeat/snapshot handling, and kill-switch cutoff from an external vantage. The agent did not repeat or independently inspect that live evidence.
+- The new Reader pairing/snapshot flow and immediate code-1008 revocation are covered by loopback tests only; they were not separately exercised by the agent or independently evidenced from an external vantage. This does not revoke the operator's explicit Gate 5 approval.
+
+| Suite / check | Result | Evidence type |
+|---|---|---|
+| Focused safe Track 1–3 Node subset | **128 passed, 0 failed, 0 skipped** | Local/mock/loopback; excludes file-backed organizer/persistence tests rejected by the OneDrive data-path guard |
+| Strict protocol JSON Schema | **12 passed, 0 failed, 0 skipped** | Local |
+| Python suite | **34 passed, 0 failed** | Local; includes STATE_5 pipeline-state assertions |
+| Reader loopback E2E | **3 passed, 0 failed, 0 skipped** | Local loopback; included in the focused Node count |
+| Pester | **6 passed, 0 failed** | Operator-reported; not run by the agent |
+| Pipeline validation | Passed for `STATE_5` | Local; `node scripts/validate-pipeline-state.mjs --for STATE_5` |
+| Diff hygiene | Passed | Local; `git diff --check` |
+
+- Deferred / not independently verified: Caddy/TLS-chain logging, device revoke/rotation logs beyond the tested immediate socket close, NAT/reconnect, sleep recovery, backup/restore, hosted CI, and external Reader protocol-v1 pairing/revocation. These remain `NOT VERIFIED`; Gate 5 acceptance is not a claim that these optional resilience drills passed.
+- No commit or push was performed. The worktree remains uncommitted on `feature/dwbot3-direct-comms`; `verified_head_sha` is `f127b577eec88b47ab674a7020814bcfcd798f68`.

@@ -2,9 +2,9 @@
   "project": "dwbot3-direct-internet-comms",
   "canonical_workspace": "C:\\Users\\boo_t\\OneDrive\\Documents\\GitHub\\dwbot3",
   "canonical_remote": "https://github.com/pbrau014/dwbot3.git",
-  "current_state": "STATE_4",
-  "permission_mode": "TEST_AND_SCRIPT_GEN",
-  "verified_head_sha": "66276b58d6a9890836476c169c3b71c4d07f8b24",
+  "current_state": "STATE_5",
+  "permission_mode": "USER_EXECUTED",
+  "verified_head_sha": "f127b577eec88b47ab674a7020814bcfcd798f68",
   "active_feature_branch": "feature/dwbot3-direct-comms",
   "agent_may_create_human_approval": false,
   "human_approvals": [
@@ -37,11 +37,25 @@
       "note": "User explicitly authorized returning to STATE_3 and completing the implementation plan under the listed strict locks."
     },
     {
+      "gate": "GATE_3_IMPLEMENTATION_AUTHORIZED",
+      "approved_by": "user",
+      "approved_at": "2026-12-08T00:26:39.857-05:00",
+      "scope": "Temporarily return to STATE_3 to implement immediate active-WebSocket teardown on device revocation and opt-in Reader/participant-viewer protocol-v1 support with deterministic tests; return to STATE_4 after verification. No host operations, package installs, commits, or pushes.",
+      "note": "User explicitly authorized this bounded production-code change and verification."
+    },
+    {
       "gate": "GATE_4_OFFLINE_VERIFICATION_PASSED",
       "approved_by": "user",
       "approved_at": "2026-12-07T23:24:17.591-05:00",
       "scope": "Approve Gate 4 offline verification after the human-reported Pester 6.3.0 run (6 passed, 0 failed), full Python suite (34 passed, 0 failed), and final pipeline/hygiene checks.",
       "note": "User explicitly requested marking Gate 4 passed after verification. Live host and external acceptance remain unverified."
+    },
+    {
+      "gate": "GATE_5_MANUAL_HOST_OPS_APPROVED",
+      "approved_by": "user",
+      "approved_at": "2026-12-08T00:41:08.729-05:00",
+      "scope": "Approve advancing the current build, including immediate WebSocket revocation disconnect and Reader protocol-v1 client wiring, to STATE_5 based on verified local host isolation, cloudflare-tunnel-token storage, SID fingerprint ac6c7b2b..., and operator-verified live tunnel/edge acceptance.",
+      "note": "This records the user's explicit approval. Host and live-edge evidence is operator-reported, not independently verified by the agent. Unexercised resilience drills and external verification of the follow-up Reader flow remain NOT VERIFIED."
     }
   ],
   "gates": {
@@ -50,7 +64,7 @@
     "GATE_2_TRACK1_TESTS_CREATED": "APPROVED",
     "GATE_3_IMPLEMENTATION_AUTHORIZED": "APPROVED",
     "GATE_4_OFFLINE_VERIFICATION_PASSED": "PASSED",
-    "GATE_5_MANUAL_HOST_OPS_APPROVED": "PENDING"
+    "GATE_5_MANUAL_HOST_OPS_APPROVED": "PASSED"
   },
   "artifacts": {
     "state_0_audit": "docs/architecture/state-0-audit.md",

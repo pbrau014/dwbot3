@@ -14,6 +14,12 @@ const readOnlyGatewayNotice = document.querySelector('#read-only-gateway-notice'
 const form = document.querySelector('#access-form');
 const refreshButton = document.querySelector('#refresh');
 const connectFeedButton = document.querySelector('#connect-feed');
+const protocolV1Reader = document.querySelector('#protocol-v1-reader');
+const protocolV1PairForm = document.querySelector('#protocol-v1-pair-form');
+const protocolV1PairingData = document.querySelector('#protocol-v1-pairing-data');
+const protocolV1PairButton = document.querySelector('#protocol-v1-pair');
+const protocolV1DisconnectButton = document.querySelector('#protocol-v1-disconnect');
+const protocolV1PairStatus = document.querySelector('#protocol-v1-pair-status');
 const replayRecoveryStatus = document.querySelector('#replay-recovery-status');
 const signoutButton = document.querySelector('#signout');
 const chooseReplayButton = document.querySelector('#choose-replay');
@@ -242,6 +248,9 @@ document.querySelector('#copy-discord-next-steps')?.addEventListener('click', as
 });
 let readOnlyGatewayMode = false;
 let replayUploadAvailable = false;
+let protocolV1Enabled = false;
+let protocolV1Available = false;
+let protocolV1State = 'DISABLED';
 const replayUploadCard = document.querySelector('.replay-upload-card');
 function setReadOnlyGatewayMode(enabled) {
   readOnlyGatewayMode = Boolean(enabled);
@@ -256,9 +265,31 @@ function setReadOnlyGatewayMode(enabled) {
   }
 }
 function updateGatewaySessionControls(sessionActive) {
-  const canConnect = liveGatewayAvailable && Boolean(eventProfileSelect?.value) && !sessionActive;
+  const directConnected = protocolV1State === 'CONNECTED';
+  const canConnect = liveGatewayAvailable && Boolean(eventProfileSelect?.value) && !sessionActive && !directConnected;
   if (connectFeedButton) connectFeedButton.hidden = !canConnect;
   if (signoutButton) signoutButton.hidden = !sessionActive;
+}
+function updateProtocolV1Controls(update = {}) {
+  if (typeof update.enabled === 'boolean') protocolV1Enabled = update.enabled;
+  if (typeof update.available === 'boolean') protocolV1Available = update.available;
+  if (typeof update.state === 'string') protocolV1State = update.state;
+  if (protocolV1Reader) protocolV1Reader.hidden = !(protocolV1Enabled && protocolV1Available);
+  const connected = protocolV1State === 'CONNECTED';
+  if (protocolV1PairButton) protocolV1PairButton.disabled = connected || !launchToken;
+  if (protocolV1PairingData) protocolV1PairingData.disabled = connected;
+  if (protocolV1DisconnectButton) protocolV1DisconnectButton.hidden = !connected;
+  if (protocolV1PairStatus) {
+    const messages = {
+      CONNECTED: 'Connected with protocol-v1. The verified snapshot is read-only.',
+      REVOKED: 'This Reader pairing was revoked or rejected. Ask the organizer for a new one-use pairing object.',
+      DISCONNECTED: 'Direct connection is off. The saved signed snapshot and existing HTTP Reader path remain available.',
+      ERROR: 'Direct pairing failed safely. Check the pairing object or continue using signed updates and the existing HTTP path.',
+      CLOSED: 'Direct connection closed. The last verified snapshot remains available.',
+    };
+    protocolV1PairStatus.textContent = messages[protocolV1State] ||
+      'Direct connection is opt-in. The existing signed-update and HTTP Reader paths remain available.';
+  }
 }
 const retryConnectionCheck = document.querySelector('#retry-connection-check');
 async function checkReaderConnection() {
@@ -282,6 +313,7 @@ if (launchToken) void checkReaderConnection();
 else document.querySelector('#reader-connection-check').textContent = 'Open the Reader from its launcher to check the connection.';
 api('/api/config', { signal: AbortSignal.timeout(10000) }).then((config) => {
   liveGatewayAvailable = config?.liveGatewayAvailable === true;
+  updateProtocolV1Controls({ enabled: config?.protocolV1Enabled === true, state: config?.protocolV1State });
   if (config?.eventCode && eventCodeInput) eventCodeInput.value = config.eventCode;
   currentEvent = config?.viewerSessionActive === true ? config.eventCode || '' : '';
   setReadOnlyGatewayMode(true);
@@ -316,6 +348,11 @@ async function loadEventProfiles(preferredCode = null) {
     if (form && signoutButton?.hidden !== false) form.hidden = true;
     const config = await api('/api/config');
     if(version!==readerProfileLoadVersion)return null;
+    updateProtocolV1Controls({
+      enabled: config?.protocolV1Enabled === true,
+      available: active?.protocolV1Available === true,
+      state: config?.protocolV1State,
+    });
     const sessionActive = config.viewerSessionActive === true && config.eventCode === body.activeEventCode;
     currentEvent = sessionActive ? config.eventCode : '';
     await loadReaderBackupStatus();
@@ -325,6 +362,76 @@ async function loadEventProfiles(preferredCode = null) {
     return body;
   } catch { if(version===readerProfileLoadVersion)eventProfileStatus.textContent='Could not refresh the tournament list. Existing selections are retained; retry.'; return null; }
 }
+protocolV1PairForm?.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  if (!launchToken || !protocolV1Enabled || !protocolV1Available || !mayChangeReaderProfile()) return;
+  let pairing;
+  try { pairing = JSON.parse(protocolV1PairingData.value); }
+  catch { protocolV1PairStatus.textContent = 'The pairing object is not valid JSON.'; return; }
+  const keys = pairing && typeof pairing === 'object' && !Array.isArray(pairing)
+    ? Object.keys(pairing).sort().join(',') : '';
+  if (keys !== 'challenge,code,eventId,participantId' ||
+      !/^[A-Za-z0-9_-]{1,100}$/.test(pairing.eventId || '') ||
+      !/^[A-Za-z0-9_-]{1,100}$/.test(pairing.participantId || '') ||
+      !/^[A-Za-z0-9_-]{40,64}$/.test(pairing.code || '') ||
+      !/^[A-Za-z0-9_-]{40,64}$/.test(pairing.challenge || '')) {
+    protocolV1PairingData.value = '';
+    protocolV1PairStatus.textContent = 'The pairing object is missing required fields or has an invalid format.';
+    return;
+  }
+  protocolV1PairButton.disabled = true;
+  protocolV1PairStatus.textContent = 'Pairing the read-only Reader and verifying the signed snapshot…';
+  try {
+    const body = await api('/api/protocol-v1/pair', {
+      method: 'POST',
+      signal: AbortSignal.timeout(45_000),
+      body: JSON.stringify({
+        eventId: pairing.eventId,
+        participantId: pairing.participantId,
+        code: pairing.code,
+        challenge: pairing.challenge,
+      }),
+    });
+    participantSessionGeneration++;
+    currentEvent = '';
+    updateProtocolV1Controls(body);
+    if (body.snapshot) {
+      render(body.snapshot, body.lastRefreshedAt, false, body.source, null, false, false);
+      showConnection('Connected with protocol-v1 · Showing a verified, read-only snapshot');
+      status('The Reader is paired. Tournament data is verified and read-only.');
+    } else {
+      protocolV1PairStatus.textContent = 'The Reader paired, but no verified snapshot was returned.';
+    }
+  } catch (error) {
+    protocolV1PairStatus.textContent = error?.message === 'protocol_v1_disabled'
+      ? 'Direct Reader pairing is disabled. Use the existing HTTP Reader or signed-update path.'
+      : error?.message === 'protocol_v1_profile_unavailable'
+        ? 'The selected tournament profile is missing its gateway or pinned signing key.'
+        : 'Pairing failed safely. Verify the one-use object or continue using signed updates and the existing HTTP path.';
+  } finally {
+    protocolV1PairingData.value = '';
+    protocolV1PairButton.disabled = protocolV1State === 'CONNECTED' || !launchToken;
+  }
+});
+protocolV1DisconnectButton?.addEventListener('click', async () => {
+  protocolV1DisconnectButton.disabled = true;
+  try {
+    const result = await api('/api/protocol-v1/disconnect', {
+      method: 'POST',
+      signal: AbortSignal.timeout(5000),
+      body: '{}',
+    });
+    updateProtocolV1Controls(result);
+    const snapshot = await api('/api/snapshot').catch(() => null);
+    if (snapshot?.snapshot) render(snapshot.snapshot, snapshot.lastRefreshedAt, true,
+      snapshot.source, 'protocol_v1_disconnected', false, false);
+    showConnection('Direct Reader disconnected · Showing the last verified snapshot');
+  } catch {
+    protocolV1PairStatus.textContent = 'The direct Reader could not be disconnected cleanly. Close and reopen the local Reader.';
+  } finally {
+    protocolV1DisconnectButton.disabled = false;
+  }
+});
 async function loadReaderBackupStatus() {
   if (!readerSaveButton || !readerRestoreButton) return;
   try {
@@ -830,7 +937,7 @@ async function api(path, options = {}) {
   const route = path.split('?', 1)[0];
   if (route === '/api/snapshot' || route === '/api/import-signed-update') participantDiagnostics.record('reader_snapshot_received', { trace_id });
   if (options.method === 'POST' && /restore|recovery/.test(path)) participantDiagnostics.record('reader_recovery_completed', { trace_id });
-  if (options.method && ['/api/select-event', '/api/import-signed-update', '/api/logout', '/api/exchange', '/api/reader-restore-last-good', '/api/event-profiles'].some(route => path === route || path.startsWith(route + '/'))) wakeReader?.();
+  if (options.method && ['/api/select-event', '/api/import-signed-update', '/api/logout', '/api/exchange', '/api/reader-restore-last-good', '/api/event-profiles', '/api/protocol-v1/pair', '/api/protocol-v1/disconnect'].some(route => path === route || path.startsWith(route + '/'))) wakeReader?.();
   return body;
 }
 async function importSignedUpdate(source) {
@@ -2221,8 +2328,12 @@ async function refreshParticipantSnapshot({ background = false, reconnecting = f
     const body = await api('/api/snapshot', { signal: AbortSignal.timeout(15_000) });
     if (sessionGeneration !== participantSessionGeneration || body.snapshot?.event?.eventCode !== eventCode) return;
     participantDiagnostics.record('snapshot_refresh_succeeded');
+    updateProtocolV1Controls(body);
     currentEvent = body.viewerSessionActive === true ? body.snapshot.event.eventCode : '';
     render(body.snapshot, body.lastRefreshedAt, body.stale, body.source, body.staleReason, body.viewerSessionActive === true, body.replayUploadAvailable === true);
+    if (body.protocolV1State === 'REVOKED') {
+      showConnection('Direct Reader pairing revoked · Showing the last verified snapshot');
+    }
     if (body.source === 'owner_local_gateway' && body.cachePersisted === false) {
       status('The organizer connection is current, but this computer could not save a signed offline copy. Contact the Tournament Administrator if this continues.', true);
     }
@@ -2254,6 +2365,7 @@ let recoveryRevision = 0;
 async function receiveHeartbeat(beat) {
   if(readerProfileOperationBusy)return;
   const generation = ++heartbeatGeneration;
+  updateProtocolV1Controls(beat);
   if (recoveryReport && beat.recoveryRevision && beat.recoveryRevision !== recoveryRevision) {
     const report = await api('/api/reader-recovery').catch(() => null);
     if (report && generation === heartbeatGeneration) {
@@ -2284,7 +2396,9 @@ async function receiveHeartbeat(beat) {
     }
   }
   if (generation !== heartbeatGeneration || sessionGeneration !== participantSessionGeneration) return;
-  if (beat.gatewayUnavailable) showConnection('Organizer connection interrupted · Retrying automatically');
+  if (beat.protocolV1State === 'REVOKED') showConnection('Direct Reader pairing revoked · Ask the organizer for a new one-use pairing object');
+  else if (beat.protocolV1Connected && renderedSnapshot && !renderedSnapshot.stale) showConnection('Connected with protocol-v1 · Verified read-only view');
+  else if (beat.gatewayUnavailable) showConnection('Organizer connection interrupted · Retrying automatically');
   else if (beat.viewerSessionActive && renderedSnapshot && !renderedSnapshot.stale) showConnection('Live · Synced with the organizer');
   else if (beat.viewerSessionActive) showConnection('Reader connected · Waiting for a verified organizer update');
   else if (renderedSnapshot) showConnection('Reader connected · Showing the last verified view');
@@ -2294,7 +2408,7 @@ if (launchToken) wakeReader = monitorReaderConnection({
   async poll() {
     const beat = await api('/api/heartbeat', { signal: AbortSignal.timeout(8000) });
     await receiveHeartbeat(beat);
-    if (beat.viewerSessionActive && !document.hidden && navigator.onLine && activeReaderProfile === beat.eventCode) {
+    if ((beat.viewerSessionActive || beat.protocolV1Connected) && !document.hidden && navigator.onLine && activeReaderProfile === beat.eventCode) {
       currentEvent = beat.eventCode;
       await refreshParticipantSnapshot({ background: true, reconnecting: renderedSnapshot?.stale });
       if (renderedSnapshot?.eventCode === beat.eventCode) {
@@ -2302,7 +2416,7 @@ if (launchToken) wakeReader = monitorReaderConnection({
         beat.sourceVersion = renderedSnapshot.sourceVersion;
         beat.gatewayUnavailable = renderedSnapshot.stale || connectionMessage.startsWith('Live connection unavailable');
       }
-      await drainQueuedEvidence();
+      if (beat.viewerSessionActive) await drainQueuedEvidence();
     }
     return beat;
   },

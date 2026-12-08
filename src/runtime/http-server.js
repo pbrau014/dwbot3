@@ -1293,7 +1293,14 @@ export async function startLocalServer(options = {}) {
               sendJson(response, 400, { error: 'invalid_direct_communication_revoke_request' });
               return;
             }
-            const revoked = registry.revokeDevice({ actor: access.actor, deviceId });
+            const communicationServer = apiServices.directCommunicationServer;
+            if (communicationServer && typeof communicationServer.revokeDevice !== 'function') {
+              sendJson(response, 503, { error: 'direct_communication_revoke_unavailable' });
+              return;
+            }
+            const revoked = communicationServer
+              ? communicationServer.revokeDevice({ actor: access.actor, deviceId })
+              : registry.revokeDevice({ actor: access.actor, deviceId });
             sendJson(response, revoked ? 200 : 404, revoked
               ? { revoked: true }
               : { error: 'direct_communication_device_not_found' });

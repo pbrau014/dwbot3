@@ -12,6 +12,7 @@ const SECRET_FIELD = /(?:token|secret|private.?key|credential|invite.?code|autho
 const MAX_HARD_MESSAGE_BYTES = 64 * 1024;
 const MAX_JSON_DEPTH = 16;
 const MAX_JSON_NODES = 2048;
+const SESSION_DEVICE_ID = /^dev_[A-Za-z0-9_-]{12,64}$/;
 
 function isRecord(value) {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -150,7 +151,10 @@ export function createDirectCommunicationSessionHandler({
   let killSwitch = false;
 
   function attach(socket, context) {
-    if (!socket || killSwitch || typeof context?.authorizeMessage !== 'function') {
+    const identity = context?.identity;
+    if (!socket || killSwitch || typeof context?.authorizeMessage !== 'function' ||
+        !isRecord(identity) || !SESSION_DEVICE_ID.test(identity.deviceId || '') ||
+        typeof identity.eventId !== 'string' || typeof identity.participantId !== 'string') {
       closeRejectedSocket(transport, socket, 1008, 'session_not_authorized');
       return null;
     }
@@ -237,7 +241,7 @@ export function createDirectCommunicationSessionHandler({
           const advance = makeAckAdvance(ackRecords, maxAckRecords, envelope, clock);
           if (advance.changed) await onAck(advance.record);
         } else {
-          const responses = await onMessage(envelope, context.identity);
+          const responses = await onMessage(envelope, identity);
           if (Array.isArray(responses) || (responses !== null && typeof responses === 'object')) {
             if (typeof transport.send !== 'function') throw new Error('response_transport_unavailable');
             const outgoing = Array.isArray(responses) ? responses : [responses];
@@ -302,6 +306,8 @@ export function createDirectCommunicationSessionHandler({
     const handle = Object.freeze({
       closed: closedPromise,
       close: () => finish(1001, 'session_closed'),
+      revoke: () => finish(1008, 'device_revoked'),
+      deviceId: identity.deviceId,
       getStatus: status,
     });
 
@@ -350,9 +356,21 @@ export function createDirectCommunicationSessionHandler({
     for (const session of [...sessions]) session.close();
   }
 
+  function revokeDevice(deviceId) {
+    if (typeof deviceId !== 'string') return 0;
+    let closedCount = 0;
+    for (const session of [...sessions]) {
+      if (session.deviceId !== deviceId) continue;
+      session.revoke();
+      closedCount += 1;
+    }
+    return closedCount;
+  }
+
   return Object.freeze({
     onAuthorizedUpgrade,
     attach,
+    revokeDevice,
     killSwitch: killSwitchTeardown,
     getStatus: () => Object.freeze({
       activeSessionCount: sessions.size,
