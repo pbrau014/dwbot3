@@ -37,6 +37,13 @@
       "note": "User explicitly authorized returning to STATE_3 and completing the implementation plan under the listed strict locks."
     },
     {
+      "gate": "GATE_3_IMPLEMENTATION_AUTHORIZED",
+      "approved_by": "user",
+      "approved_at": "2026-12-08T00:26:39.857-05:00",
+      "scope": "Temporarily return to STATE_3 to implement immediate active-WebSocket teardown on device revocation and opt-in Reader/participant-viewer protocol-v1 support with deterministic tests; return to STATE_4 after verification. No host operations, package installs, commits, or pushes.",
+      "note": "User explicitly authorized this bounded production-code change and verification."
+    },
+    {
       "gate": "GATE_4_OFFLINE_VERIFICATION_PASSED",
       "approved_by": "user",
       "approved_at": "2026-12-07T23:24:17.591-05:00",
@@ -46,9 +53,9 @@
     {
       "gate": "GATE_5_MANUAL_HOST_OPS_APPROVED",
       "approved_by": "user",
-      "approved_at": "2026-12-08T00:11:36.526-05:00",
-      "scope": "Approve STATE_5 after operator-reported verification of isolated local data-directory ACLs, protected Cloudflare tunnel credential storage, live Cloudflare Tunnel and HTTPS/TLS routing, authenticated heartbeat/snapshot handling, fail-closed unauthenticated rejection, and external-vantage kill-switch cutoff.",
-      "note": "Acceptance evidence was reported by the human operator in this session and was not independently inspected or repeated by the agent. No secret values were recorded."
+      "approved_at": "2026-12-08T00:41:08.729-05:00",
+      "scope": "Approve advancing the current build, including immediate WebSocket revocation disconnect and Reader protocol-v1 client wiring, to STATE_5 based on verified local host isolation, cloudflare-tunnel-token storage, SID fingerprint ac6c7b2b..., and operator-verified live tunnel/edge acceptance.",
+      "note": "This records the user's explicit approval. Host and live-edge evidence is operator-reported, not independently verified by the agent. Unexercised resilience drills and external verification of the follow-up Reader flow remain NOT VERIFIED."
     }
   ],
   "gates": {

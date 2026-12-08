@@ -12,6 +12,7 @@ import { publicSnapshotSha256, validatePublicTournamentSnapshot } from '../feed/
 import { verifySignedPublicSnapshot, decodeCompactPublicSnapshot, signedSnapshotLimits, expandSignedSnapshotTransfer } from '../feed/signed-public-snapshot.js';
 import { recoveryLimit } from './reader-recovery.js';
 import { normalizeParticipantEventProfile, participantPublicKeyPem } from './event-profile.js';
+import { createProtocolV1ReaderClient } from './protocol-v1-reader-client.js';
 import { PARTICIPANT_DIAGNOSTIC_EVENT_TYPES, readParticipantDiagnosticHistory } from './diagnostics-log.js';
 import { createParticipantReplayDiskOutbox } from './replay-upload-outbox.js';
 
@@ -112,9 +113,11 @@ function feedRoot(value, allowInsecureLocalhost) {
 
 export async function startParticipantViewer({ gatewayUrl = null, eventCode = null, snapshotPublicKeyPem = null, snapshotKeyId = null, initialSignedUpdateEnvelope = null, eventProfileStore = null, port = 0, allowInsecureLocalhost = false, fetchImpl = globalThis.fetch,
   maxReplayBytes = 64 * 1024 * 1024, maxBattleLogBytes = DEFAULT_MAX_BATTLE_LOG_BYTES, maxScreenshotBytes = MAX_SCREENSHOT_EVIDENCE_BYTES, diagnosticsLogWriter = null, includeTraceDiagnostics = false,
-  replayOutboxDirectory = null, replayOutbox = null, loadDiscordHistory = null } = {}) {
+  replayOutboxDirectory = null, replayOutbox = null, loadDiscordHistory = null,
+  protocolV1Enabled = false, protocolV1ClientFactory = createProtocolV1ReaderClient } = {}) {
   if (!Number.isSafeInteger(port) || port < 0 || port > 65_535) throw new Error('Participant Viewer port is invalid.');
   if (typeof fetchImpl !== 'function') throw new Error('Fetch is unavailable for the participant viewer.');
+  if (typeof protocolV1Enabled !== 'boolean' || typeof protocolV1ClientFactory !== 'function') throw new Error('Participant protocol-v1 configuration is invalid.');
   if (replayOutbox !== null && (typeof replayOutbox.enqueue !== 'function' || typeof replayOutbox.saveReceipt !== 'function' ||
       typeof replayOutbox.listPending !== 'function' || typeof replayOutbox.readPackage !== 'function' || typeof replayOutbox.lookup !== 'function' || typeof replayOutbox.clearPending !== 'function')) throw new Error('Participant replay outbox is invalid.');
   if (replayOutboxDirectory !== null) replayOutbox ||= createParticipantReplayDiskOutbox({ directory: replayOutboxDirectory });
@@ -179,6 +182,8 @@ export async function startParticipantViewer({ gatewayUrl = null, eventCode = nu
   if (diagnosticsLogWriter !== null && typeof diagnosticsLogWriter.stream?.write !== 'function') throw new Error('Participant diagnostics log writer is invalid.');
   const diagnosticsRate = [];
   let session = null;
+  let protocolV1Client = null;
+  let protocolV1State = protocolV1Enabled ? 'DISCONNECTED' : 'DISABLED';
   const selected = await eventProfileStore?.selectedEvent?.();
   let activeProfileCode = configuredEventCode || (profiles.has(selected) ? selected : null) || packageSnapshot?.snapshot?.event?.eventCode || null;
   const lastSnapshots = new Map(initialSnapshots);
@@ -207,11 +212,20 @@ export async function startParticipantViewer({ gatewayUrl = null, eventCode = nu
   function getRoot(code = activeProfileCode) { const endpoint = getProfile(code)?.gatewayUrl; return endpoint ? feedRoot(endpoint, allowInsecureLocalhost) : null; }
   function safeProfile(profile) { return { eventCode: profile.eventCode, displayName: profile.displayName, gatewayAvailable: Boolean(profile.gatewayUrl), readOnlyGateway: true, feedAvailable: false,
     signedUpdateAvailable: Boolean(profile.snapshotPublicKeyPem), hasInitialSnapshot: Boolean(profile.initialSnapshot),
+    protocolV1Available: protocolV1Enabled && Boolean(profile.gatewayUrl && profile.snapshotPublicKeyPem),
     ...(profile.initialSnapshot?.updateSequence ? { updateSequence: profile.initialSnapshot.updateSequence } : {}) }; }
   function activeProfileIsReadOnlyGateway() { return Boolean(session); }
+  async function closeProtocolV1Client() {
+    const oldProtocolClient = protocolV1Client;
+    protocolV1Client = null;
+    if (!oldProtocolClient) return;
+    try { await oldProtocolClient.close(); }
+    finally { protocolV1State = protocolV1Enabled ? 'DISCONNECTED' : 'DISABLED'; }
+  }
   async function clearActiveSession({ removeSnapshot = false } = {}) {
     const oldSession = session; const oldCode = oldSession?.eventCode || activeProfileCode;
     session = null;
+    await closeProtocolV1Client();
     if (oldCode) { lastSnapshot = removeSnapshot ? null : lastSnapshots.get(oldCode) || null; }
     if (oldSession) {
       const oldProfile = profiles.get(oldSession.eventCode);
@@ -373,6 +387,49 @@ export async function startParticipantViewer({ gatewayUrl = null, eventCode = nu
       throw error;
     }
   }
+  function protocolV1Status() {
+    const clientState = protocolV1Client?.getStatus?.().state;
+    return {
+      protocolV1Enabled,
+      protocolV1Connected: clientState === 'CONNECTED',
+      protocolV1State: clientState || protocolV1State,
+    };
+  }
+  async function refreshProtocolV1Snapshot() {
+    const client = protocolV1Client;
+    const profile = getProfile();
+    if (!protocolV1Enabled || !client || client.getStatus?.().state !== 'CONNECTED' ||
+        !profile?.snapshotPublicKeyPem) throw new Error('protocol_v1_disconnected');
+    const result = await client.requestSnapshot();
+    if (client !== protocolV1Client || client.getStatus?.().state !== 'CONNECTED') {
+      throw new Error('protocol_v1_disconnected');
+    }
+    let snapshot;
+    try {
+      snapshot = verifySignedPublicSnapshot(result?.signedSnapshot, {
+        publicKey: profile.snapshotPublicKeyPem,
+        expectedEventCode: profile.eventCode,
+        expectedKeyId: profile.snapshotKeyId,
+      });
+      validatePublicTournamentSnapshot(snapshot, { expectedEventCode: profile.eventCode });
+    } catch {
+      throw new Error('protocol_v1_snapshot_untrusted');
+    }
+    const cached = lastSnapshots.get(profile.eventCode);
+    if (cached && snapshot.sourceVersion < cached.snapshot.sourceVersion) {
+      throw new Error('protocol_v1_snapshot_rollback');
+    }
+    const refreshed = Object.freeze({
+      snapshot,
+      sha256: publicSnapshotSha256(snapshot),
+      lastRefreshedAt: new Date().toISOString(),
+      stale: false,
+      source: 'protocol_v1_signed_snapshot',
+    });
+    lastSnapshots.set(profile.eventCode, refreshed);
+    lastSnapshot = refreshed;
+    return refreshed;
+  }
   async function forwardReplay({ replay, battleLog, submissionId, gameId = null, scoreMetrics }) {
     if (!session || session.expiresAt <= Date.now()) { session = null; throw new Error('viewer_session_expired'); }
     const packageBytes = encodeReplaySubmissionPackage({ replay, battleLog, gameId, scoreMetrics });
@@ -441,6 +498,7 @@ export async function startParticipantViewer({ gatewayUrl = null, eventCode = nu
         try {
           const changed = await eventProfileStore.readProfileChange(code, previous.initialSnapshot?.signature);
           if (changed !== undefined && activeProfileCode === code && getProfile(code) === previous) {
+            await closeProtocolV1Client();
             if (changed) profiles.set(code, changed);
             else { profiles.delete(code); activeProfileCode = null; session = null; }
             const snapshot = changed?.initialSnapshot?.snapshot;
@@ -452,11 +510,15 @@ export async function startParticipantViewer({ gatewayUrl = null, eventCode = nu
       }
       const cached = lastSnapshots.get(activeProfileCode);
       const connected = Boolean(session && session.expiresAt > Date.now());
-      const state = { viewerSessionActive: connected, replayUploadAvailable: connected && session.replayUploadAvailable === true };
+      const directStatus = protocolV1Status();
+      const anyConnected = connected || directStatus.protocolV1Connected;
+      const state = { viewerSessionActive: connected, replayUploadAvailable: connected && session.replayUploadAvailable === true, ...directStatus };
       if (url.pathname === '/api/heartbeat') send(response, 200, { ...state, ...(recoveryRevision ? { recoveryRevision } : {}), eventCode: activeProfileCode,
         sourceVersion: cached?.snapshot?.sourceVersion ?? null, lastRefreshedAt: cached?.lastRefreshedAt ?? null });
-      else if (cached) send(response, 200, { ...cached, ...state, stale: !connected || cached.stale,
-        ...(!connected ? { staleReason: 'viewer_not_connected' } : {}) });
+      else if (cached) send(response, 200, { ...cached, ...state, stale: !anyConnected || cached.stale,
+        ...(!anyConnected ? { staleReason: directStatus.protocolV1State === 'REVOKED'
+          ? 'protocol_v1_revoked' : directStatus.protocolV1Enabled && protocolV1Client
+            ? 'protocol_v1_disconnected' : 'viewer_not_connected' } : {}) });
       else send(response, 404, { error: 'no_cached_snapshot' });
       return;
     }
@@ -518,7 +580,101 @@ export async function startParticipantViewer({ gatewayUrl = null, eventCode = nu
       return;
     }
     if (url.pathname === '/' && (request.method === 'GET' || request.method === 'HEAD')) { response.writeHead(302, { location: '/viewer', 'cache-control': 'no-store' }); response.end(); return; }
-    if (url.pathname === '/api/config' && request.method === 'GET') { send(response, 200, { eventCode: activeProfileCode, eventPreconfigured: profiles.size === 1, signedUpdateAvailable: Boolean(getProfile()?.snapshotPublicKeyPem), hasInitialSnapshot: Boolean(lastSnapshots.get(activeProfileCode)), liveGatewayAvailable: PARTICIPANT_LIVE_GATEWAY_ENABLED && Boolean(getRoot()), viewerSessionActive: Boolean(session && session.expiresAt > Date.now()), readOnlyGateway: true, liveFeedAvailable: false, eventLibraryEnabled: true }); return; }
+    if (url.pathname === '/api/config' && request.method === 'GET') { send(response, 200, { eventCode: activeProfileCode, eventPreconfigured: profiles.size === 1, signedUpdateAvailable: Boolean(getProfile()?.snapshotPublicKeyPem), hasInitialSnapshot: Boolean(lastSnapshots.get(activeProfileCode)), liveGatewayAvailable: PARTICIPANT_LIVE_GATEWAY_ENABLED && Boolean(getRoot()), viewerSessionActive: Boolean(session && session.expiresAt > Date.now()), readOnlyGateway: true, liveFeedAvailable: false, eventLibraryEnabled: true, ...protocolV1Status() }); return; }
+    if (url.pathname === '/api/protocol-v1/pair' && request.method === 'POST') {
+      if (!secretMatches(request.headers['x-dwbot-viewer-launch-token'], launchToken)) { send(response, 403, { error: 'invalid_launch_session' }); return; }
+      if (!protocolV1Enabled) { send(response, 409, { error: 'protocol_v1_disabled' }); return; }
+      let candidate = null;
+      let pairingAborted = false;
+      let cleanupPromise = null;
+      let cleanupFailed = false;
+      const onResponseClose = () => {
+        if (response.writableEnded) return;
+        pairingAborted = true;
+        if (candidate && protocolV1Client === candidate) {
+          protocolV1Client = null;
+          protocolV1State = 'DISCONNECTED';
+          cleanupPromise = candidate.close();
+          cleanupPromise.catch(() => { cleanupFailed = true; });
+        }
+      };
+      response.once('close', onResponseClose);
+      try {
+        const body = await readBody(request, 12 * 1024);
+        const safeIdentity = (value) => typeof value === 'string' && /^[A-Za-z0-9_-]{1,100}$/.test(value);
+        const safePairValue = (value) => typeof value === 'string' && /^[A-Za-z0-9_-]{40,64}$/.test(value);
+        if (!exactKeys(body, ['eventId', 'participantId', 'code', 'challenge']) ||
+            !safeIdentity(body.eventId) || !safeIdentity(body.participantId) ||
+            !safePairValue(body.code) || !safePairValue(body.challenge)) {
+          send(response, 400, { error: 'protocol_v1_pairing_invalid' }); return;
+        }
+        const profile = getProfile();
+        if (!profile?.gatewayUrl || !profile.snapshotPublicKeyPem || !profile.snapshotKeyId) {
+          send(response, 409, { error: 'protocol_v1_profile_unavailable' }); return;
+        }
+        await clearActiveSession();
+        if (pairingAborted) return;
+        let nextClient;
+        nextClient = protocolV1ClientFactory({
+          gatewayUrl: profile.gatewayUrl,
+          eventCode: profile.eventCode,
+          eventId: body.eventId,
+          participantId: body.participantId,
+          inviteCode: body.code,
+          challenge: body.challenge,
+          snapshotPublicKeyPem: profile.snapshotPublicKeyPem,
+          snapshotKeyId: profile.snapshotKeyId,
+          fetchImpl,
+          onState: (update) => {
+            if (protocolV1Client === nextClient && update && typeof update.state === 'string') {
+              protocolV1State = update.state;
+            }
+          },
+        });
+        if (!nextClient || typeof nextClient.connect !== 'function' ||
+            typeof nextClient.sendHeartbeatPing !== 'function' ||
+            typeof nextClient.requestSnapshot !== 'function' ||
+            typeof nextClient.getStatus !== 'function' || typeof nextClient.close !== 'function') {
+          throw new Error('protocol_v1_client_invalid');
+        }
+        candidate = nextClient;
+        protocolV1Client = candidate;
+        protocolV1State = 'CONNECTING';
+        await candidate.connect();
+        if (pairingAborted) throw new Error('protocol_v1_pair_aborted');
+        await candidate.sendHeartbeatPing();
+        if (pairingAborted) throw new Error('protocol_v1_pair_aborted');
+        const refreshed = await refreshProtocolV1Snapshot();
+        if (pairingAborted) throw new Error('protocol_v1_pair_aborted');
+        send(response, 201, { eventCode: profile.eventCode, viewerSessionActive: false,
+          ...protocolV1Status(), snapshot: refreshed.snapshot, sha256: refreshed.sha256,
+          lastRefreshedAt: refreshed.lastRefreshedAt, stale: false, source: refreshed.source });
+      } catch {
+        if (pairingAborted) {
+          if (cleanupPromise) {
+            try { await cleanupPromise; } catch { cleanupFailed = true; }
+          }
+          if (cleanupFailed) protocolV1State = 'ERROR';
+          return;
+        }
+        if (protocolV1Client === candidate) protocolV1Client = null;
+        const failedState = candidate?.getStatus?.().state;
+        try { await candidate?.close(); } catch { cleanupFailed = true; }
+        protocolV1State = failedState === 'REVOKED' ? 'REVOKED' : 'ERROR';
+        if (!response.destroyed) send(response, 502, { error: 'protocol_v1_pair_failed', ...protocolV1Status(),
+          ...(cleanupFailed ? { cleanupFailed: true } : {}) });
+      } finally {
+        response.removeListener('close', onResponseClose);
+      }
+      return;
+    }
+    if (url.pathname === '/api/protocol-v1/disconnect' && request.method === 'POST') {
+      if (!secretMatches(request.headers['x-dwbot-viewer-launch-token'], launchToken)) { send(response, 403, { error: 'invalid_launch_session' }); return; }
+      if (!protocolV1Enabled) { send(response, 409, { error: 'protocol_v1_disabled' }); return; }
+      await clearActiveSession();
+      send(response, 200, { disconnected: true, ...protocolV1Status() });
+      return;
+    }
     if (url.pathname === '/api/event-profiles' && request.method === 'GET') {
       send(response, 200, { activeEventCode: activeProfileCode, profiles: [...profiles.values()].map(safeProfile) }); return;
     }
@@ -625,7 +781,7 @@ export async function startParticipantViewer({ gatewayUrl = null, eventCode = nu
       if (!secretMatches(request.headers['x-dwbot-viewer-launch-token'], launchToken)) { send(response, 403, { error: 'invalid_launch_session' }); return; }
       const code = profileDeleteMatch[1];
       if (!profiles.has(code)) { send(response, 404, { error: 'event_profile_not_found' }); return; }
-      if (session?.eventCode === code) await clearActiveSession({ removeSnapshot: true });
+      if (session?.eventCode === code || activeProfileCode === code) await clearActiveSession({ removeSnapshot: true });
       if (eventProfileStore) await eventProfileStore.remove(code);
       profiles.delete(code); lastSnapshots.delete(code);
       if (activeProfileCode === code) { activeProfileCode = [...profiles.keys()][0] || null; lastSnapshot = activeProfileCode ? lastSnapshots.get(activeProfileCode) || null : null; }
@@ -733,6 +889,32 @@ export async function startParticipantViewer({ gatewayUrl = null, eventCode = nu
     }
     if (url.pathname === '/api/snapshot' && request.method === 'GET') {
       if (session && session.expiresAt <= Date.now()) session = null;
+      if (protocolV1Client) {
+        const directStatus = protocolV1Status();
+        if (directStatus.protocolV1Connected) {
+          try {
+            const refreshed = await refreshProtocolV1Snapshot();
+            send(response, 200, { ...refreshed, viewerSessionActive: false, replayUploadAvailable: false,
+              ...protocolV1Status() });
+          } catch {
+            const cached = lastSnapshots.get(activeProfileCode);
+            if (cached) send(response, 200, { ...cached, viewerSessionActive: false, replayUploadAvailable: false,
+              stale: true, staleReason: protocolV1Status().protocolV1State === 'REVOKED'
+                ? 'protocol_v1_revoked' : 'protocol_v1_disconnected', ...protocolV1Status() });
+            else send(response, 502, { error: 'protocol_v1_snapshot_unavailable', ...protocolV1Status() });
+          }
+          return;
+        }
+        const cached = lastSnapshots.get(activeProfileCode);
+        if (cached) {
+          send(response, 200, { ...cached, viewerSessionActive: false, replayUploadAvailable: false, stale: true,
+            staleReason: directStatus.protocolV1State === 'REVOKED' ? 'protocol_v1_revoked' : 'protocol_v1_disconnected',
+            ...directStatus });
+          return;
+        }
+        send(response, 502, { error: 'protocol_v1_disconnected', ...directStatus });
+        return;
+      }
       lastSnapshot = lastSnapshots.get(activeProfileCode) || null;
       if (!session && lastSnapshot) { send(response, 200, { ...lastSnapshot, viewerSessionActive: false, stale: true, staleReason: 'viewer_not_connected' }); return; }
       if (!session) { send(response, 401, { error: 'viewer_sign_in_required' }); return; }
@@ -940,7 +1122,10 @@ export async function startParticipantViewer({ gatewayUrl = null, eventCode = nu
     close: async () => {
       if (closed) return;
       closed = true;
-      await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
-      await diagnosticsLogWriter?.close?.();
+      try { await closeProtocolV1Client(); }
+      finally {
+        await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+        await diagnosticsLogWriter?.close?.();
+      }
     } });
 }

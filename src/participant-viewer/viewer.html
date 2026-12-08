@@ -79,6 +79,21 @@
         <label for="viewer-code">One-use code from your tournament administrator</label><input id="viewer-code" autocomplete="off" spellcheck="false" maxlength="64" aria-describedby="status">
         <button type="submit">Connect to tournament</button>
       </form>
+      <details id="protocol-v1-reader" hidden>
+        <summary>Connect with the opt-in protocol-v1 Reader</summary>
+        <p class="hint">This read-only connection uses a private, one-use pairing object from your organizer. It is used in memory, cleared after pairing, and is not saved by this viewer.</p>
+        <form id="protocol-v1-pair-form">
+          <label for="protocol-v1-pairing-data">One-use pairing object (JSON)</label>
+          <textarea id="protocol-v1-pairing-data" rows="4" maxlength="1000" autocomplete="off" spellcheck="false"
+            aria-describedby="protocol-v1-pair-status"
+            placeholder='{"eventId":"...","participantId":"...","code":"...","challenge":"..."}'></textarea>
+          <div class="actions">
+            <button id="protocol-v1-pair" type="submit">Pair read-only Reader</button>
+            <button id="protocol-v1-disconnect" class="quiet" type="button" hidden>Disconnect Reader</button>
+          </div>
+        </form>
+        <p id="protocol-v1-pair-status" class="status" role="status" aria-live="polite">Direct connection is opt-in. The existing signed-update and HTTP Reader paths remain available.</p>
+      </details>
       <p class="hint">Tournament results cannot be edited here. If your organizer enabled a live gateway, results refresh automatically while connected; otherwise, import signed updates from Discord. Evidence submission and participant messaging appear only when enabled for this event.</p>
       <section id="signed-update-import" class="card" hidden aria-labelledby="signed-update-import-title">
         <h2 id="signed-update-import-title">Import a signed tournament update</h2>

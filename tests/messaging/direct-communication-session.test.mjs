@@ -124,6 +124,7 @@ function createHandler({ transport = new FakeTransport(), timers = new FakeTimer
     ...options,
   });
   const context = {
+    identity: { deviceId: 'dev_123456789012', eventId: 'event_01', participantId: 'participant_01' },
     authorizeMessage(envelope) {
       authorized.push(envelope);
       return { allowed: true };

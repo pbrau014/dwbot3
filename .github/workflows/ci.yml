@@ -60,6 +60,7 @@ jobs:
             tests/messaging/direct-communication-server.test.mjs \
             tests/messaging/direct-communication-session.test.mjs \
             tests/messaging/track3-message-handler.test.mjs \
+            tests/e2e/dwbot3-reader-e2e.test.mjs \
             tests/direct-communication-foundation.test.js \
             tests/participant-read-only-gateway.test.js \
             tests/participant-tunnel-control.test.js \

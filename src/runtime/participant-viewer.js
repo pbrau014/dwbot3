@@ -27,7 +27,8 @@ let diagnosticsLogWriter;
 try {
   diagnosticsLogWriter = await createRotatingLogWriter({ directory: assertLocalDataPath(resolveParticipantDiagnosticsLogDirectory()), fileName: PARTICIPANT_DIAGNOSTICS_LOG_NAME, maxBytes: PARTICIPANT_DIAGNOSTICS_MAX_BYTES, fileCount: PARTICIPANT_DIAGNOSTICS_FILE_COUNT });
   app = await startParticipantViewerWithReplay({ preferredPort: port, config, initialSignedUpdateEnvelope,
-    eventProfileStore, diagnosticsLogWriter, dataDirectory, discordHistoryPath: path.join(path.dirname(configPath), 'discord-history.json') });
+    eventProfileStore, diagnosticsLogWriter, dataDirectory, discordHistoryPath: path.join(path.dirname(configPath), 'discord-history.json'),
+    protocolV1Enabled: process.env.DWBOT_PARTICIPANT_PROTOCOL_V1_ENABLED === '1' });
   const reader = app;
   const clearActivePort = await recordActiveLoopbackPort(dataDirectory, 'reader', Number(new URL(reader.origin).port));
   app = { ...reader, close: async () => { try { await reader.close(); } finally { await clearActivePort(); } } };
@@ -53,6 +54,7 @@ catch {
 }
 console.log('DWBOT Participant Viewer is running on this computer at ' + app.url);
 console.log('The viewer is read-only. It refreshes through an organizer-configured gateway or imports signed update files or text from Discord.');
+if (process.env.DWBOT_PARTICIPANT_PROTOCOL_V1_ENABLED === '1') console.log('The opt-in protocol-v1 Reader connection is enabled for profiles with a pinned snapshot key.');
 console.log('Press Ctrl+C to close the viewer and clear its in-memory session.');
 let stopping = false;
 async function stop() {

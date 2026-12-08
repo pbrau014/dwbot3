@@ -195,6 +195,11 @@ export async function startDirectCommunicationServer({
     getStatus: () => Object.freeze({ enabled: server.listening, host: HOST, port: address.port }),
     getSessionStatus: () => sessionHandler?.getStatus() ||
       Object.freeze({ configured: false, state: 'custom_handler' }),
+    revokeDevice({ actor, deviceId } = {}) {
+      const revoked = registry.revokeDevice({ actor, deviceId });
+      if (revoked) sessionHandler?.revokeDevice(deviceId);
+      return revoked;
+    },
     activateKillSwitch: closeServer,
     close: closeServer,
   });

@@ -25,7 +25,7 @@ def test_canonical_workspace_remote_and_approval_lock() -> None:
     assert "GATE_3_IMPLEMENTATION_AUTHORIZED" in {approval["gate"] for approval in state["human_approvals"]}
 
 
-def test_current_stage_is_user_executed_with_gate_five_passed() -> None:
+def test_current_stage_is_user_executed_with_gates_four_and_five_passed() -> None:
     state = json.loads(STATE_PATH.read_text(encoding="utf-8"))
     assert state["current_state"] == "STATE_5"
     assert state["permission_mode"] == "USER_EXECUTED"

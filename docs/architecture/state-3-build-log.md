@@ -1,12 +1,12 @@
 # STATE 3 - Implementation build log
 
-- Current pipeline state: `STATE_4`
-- Permission: `TEST_AND_SCRIPT_GEN`
+- Current pipeline state: `STATE_5`
+- Permission: `USER_EXECUTED`
 - Branch: `feature/dwbot3-direct-comms`
 - HEAD before this implementation batch: `0416ec5f6185a7a72f3222197c3d2837f84195b9`
-- Current HEAD: `66276b58d6a9890836476c169c3b71c4d07f8b24`
+- Current HEAD: `f127b577eec88b47ab674a7020814bcfcd798f68`
 - Working tree: contains the pre-existing verification/script changes and this authorized follow-up; no commit or push
-- Gate 4: `PASSED`; hosted CI and external/live acceptance remain unverified
+- Gate 4: `PASSED`; Gate 5: `PASSED` based on the operator's explicit approval recorded in `pipeline-state.json`. Hosted CI and deferred resilience drills remain unverified.
 
 ## Final adapter and UI continuation
 
@@ -128,3 +128,15 @@
 - `src/runtime/http-server.js` wires the handler only when both direct communications and the separate `directCommunicationApplicationHandlerEnabled` option / `DWBOT_DIRECT_COMMUNICATION_APPLICATION_HANDLER_ENABLED=1` are explicitly set. The administrator kill-switch route closes the server and blocks further handler dispatch. Default startup remains fail-closed.
 - Deterministic coverage includes signed snapshot authorization, unknown-type rejection, before/during kill-switch cutoff, schema-valid response delivery over loopback WebSocket, default-off/explicit opt-in runtime wiring, and correlated session response sending.
 - Verification for this follow-up: focused Node **172 passed, 0 failed, 1 skipped of 173**; strict JSON Schema **12 passed, 0 failed**; full Python **34 passed, 0 failed**; STATE_4 validator and `git diff --check` passed. No commit, push, PowerShell execution, host mutation, or live provider action occurred.
+
+## Authorized revocation and Reader protocol-v1 follow-up
+
+- The user authorized a temporary STATE_3 implementation window for immediate active-WebSocket revocation and opt-in Reader protocol-v1 wiring. The pipeline is now back at `STATE_4` / `TEST_AND_SCRIPT_GEN`; Gate 4 remains `PASSED` and Gate 5 remains `PENDING`.
+- `src/application/direct-communication-session.js` retains the authenticated device identity on the session handle and closes sessions for a revoked device with RFC6455 code `1008`. `src/runtime/direct-communication-server.js` exposes the registry revocation plus active-session teardown, and the administrator route in `src/runtime/http-server.js` uses that operation.
+- `src/participant-viewer/protocol-v1-reader-client.js` implements the Node-side Reader adapter: single-use invite proof-of-possession enrollment, ephemeral device key and session token, correlated heartbeat, strict response envelope checks, and pinned Ed25519 signed-snapshot verification. Pairing data is cleared after enrollment; disconnect/revocation closes the client and no automatic reconnect is attempted.
+- `src/participant-viewer/server.js`, `src/participant-viewer/viewer.html`, and `src/participant-viewer/viewer.js` add a launch-token-protected pairing/disconnect API and an opt-in pairing form. Direct mode is disabled by default and is enabled for the local Reader only with `DWBOT_PARTICIPANT_PROTOCOL_V1_ENABLED=1`; existing signed-update and HTTP snapshot paths remain available when direct mode is disabled or disconnected.
+- `src/runtime/participant-viewer-host.js` forwards the opt-in flag. `.github/workflows/ci.yml` now includes the loopback Reader E2E selector in its focused offline Node run.
+- E2E coverage exercises unauthenticated rejection, viewer pairing/enrollment, correlated heartbeat, schema-valid signed snapshot delivery, HTTP cached-snapshot fallback, immediate code-1008 revocation, and kill-switch teardown. Session unit fixtures now include the authenticated identity required by the production session contract.
+- Verification: safe focused Track 1–3 Node subset **128 passed, 0 failed, 0 skipped** (5.878 s); loopback Reader E2E **3 passed, 0 failed**; strict protocol JSON Schema **12 passed, 0 failed**; full Python suite **34 passed, 0 failed**; STATE_4 pipeline validator, ten-file Node syntax check, and `git diff --check` passed. Node.js `v26.13.1`; Python `3.15.2`.
+- The configured full focused Node selector was also attempted before the session fixture correction: **176 tests, 124 passed, 51 failed, 1 skipped**. The failures were the missing test identity in the session fixture and the repository's `assertLocalDataPath` rejecting file-backed organizer/persistence tests when their temporary directories were constrained to `.tmp-test-db` inside this OneDrive checkout. After fixing the session fixture, the in-boundary subset passed; organizer and persistence file-backed selectors were not rerun because their required path would violate the canonical-workspace lock.
+- Pester was not executed in this follow-up; the previously recorded result remains operator-reported **6 passed, 0 failed**. No PowerShell script, host mutation, external route, package installation, commit, or push was performed.
