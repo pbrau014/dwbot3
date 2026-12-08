@@ -1,19 +1,19 @@
 ﻿<?xml version="1.0" encoding="utf-8" standalone="no"?>
-<test-results xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="nunit_schema_2.5.xsd" name="Pester" total="6" errors="0" failures="0" not-run="0" inconclusive="0" ignored="0" skipped="0" invalid="0" date="2026-12-07" time="23:13:25">
+<test-results xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="nunit_schema_2.5.xsd" name="Pester" total="6" errors="0" failures="0" not-run="0" inconclusive="0" ignored="0" skipped="0" invalid="0" date="2026-12-08" time="00:11:14">
   <environment clr-version="4.0.30319.42000" user-domain="BOO_THE_BIRD" cwd="C:\Users\boo_t\OneDrive\Documents\GitHub\dwbot3" platform="Microsoft Windows 11 Home|C:\WINDOWS|\Device\Harddisk0\Partition3" machine-name="BOO_THE_BIRD" nunit-version="2.5.8.0" os-version="10.0.26300" user="boo_t" />
   <culture-info current-culture="en-US" current-uiculture="en-US" />
-  <test-suite type="TestFixture" name="Pester" executed="True" result="Success" success="True" time="1.0309" asserts="0" description="Pester">
+  <test-suite type="TestFixture" name="Pester" executed="True" result="Success" success="True" time="0.3461" asserts="0" description="Pester">
     <results>
-      <test-suite type="TestFixture" name="C:\Users\boo_t\OneDrive\Documents\GitHub\dwbot3\tests\windows-env.Tests.ps1" executed="True" result="Success" success="True" time="1.0309" asserts="0" description="C:\Users\boo_t\OneDrive\Documents\GitHub\dwbot3\tests\windows-env.Tests.ps1">
+      <test-suite type="TestFixture" name="C:\Users\boo_t\OneDrive\Documents\GitHub\dwbot3\tests\windows-env.Tests.ps1" executed="True" result="Success" success="True" time="0.3461" asserts="0" description="C:\Users\boo_t\OneDrive\Documents\GitHub\dwbot3\tests\windows-env.Tests.ps1">
         <results>
-          <test-suite type="TestFixture" name="DWbot3 read-only Windows environment diagnostics" executed="True" result="Success" success="True" time="0.4999" asserts="0" description="DWbot3 read-only Windows environment diagnostics">
+          <test-suite type="TestFixture" name="DWbot3 read-only Windows environment diagnostics" executed="True" result="Success" success="True" time="0.2888" asserts="0" description="DWbot3 read-only Windows environment diagnostics">
             <results>
-              <test-case description="runs on Windows 10 or later" name="DWbot3 read-only Windows environment diagnostics.runs on Windows 10 or later" time="0.1316" asserts="0" success="True" result="Success" executed="True" />
-              <test-case description="runs under PowerShell 5.1 or later" name="DWbot3 read-only Windows environment diagnostics.runs under PowerShell 5.1 or later" time="0.0082" asserts="0" success="True" result="Success" executed="True" />
-              <test-case description="can resolve the pinned Node.js runtime" name="DWbot3 read-only Windows environment diagnostics.can resolve the pinned Node.js runtime" time="0.0639" asserts="0" success="True" result="Success" executed="True" />
-              <test-case description="can resolve and invoke Python" name="DWbot3 read-only Windows environment diagnostics.can resolve and invoke Python" time="0.0297" asserts="0" success="True" result="Success" executed="True" />
-              <test-case description="resolves the local DWbot3 repository and validates origin when configured" name="DWbot3 read-only Windows environment diagnostics.resolves the local DWbot3 repository and validates origin when configured" time="0.1567" asserts="0" success="True" result="Success" executed="True" />
-              <test-case description="keeps the system temporary directory outside the repository and OneDrive root" name="DWbot3 read-only Windows environment diagnostics.keeps the system temporary directory outside the repository and OneDrive root" time="0.0568" asserts="0" success="True" result="Success" executed="True" />
+              <test-case description="runs on Windows 10 or later" name="DWbot3 read-only Windows environment diagnostics.runs on Windows 10 or later" time="0.0091" asserts="0" success="True" result="Success" executed="True" />
+              <test-case description="runs under PowerShell 5.1 or later" name="DWbot3 read-only Windows environment diagnostics.runs under PowerShell 5.1 or later" time="0.0095" asserts="0" success="True" result="Success" executed="True" />
+              <test-case description="can resolve the pinned Node.js runtime" name="DWbot3 read-only Windows environment diagnostics.can resolve the pinned Node.js runtime" time="0.0347" asserts="0" success="True" result="Success" executed="True" />
+              <test-case description="can resolve and invoke Python" name="DWbot3 read-only Windows environment diagnostics.can resolve and invoke Python" time="0.031" asserts="0" success="True" result="Success" executed="True" />
+              <test-case description="resolves the local DWbot3 repository and validates origin when configured" name="DWbot3 read-only Windows environment diagnostics.resolves the local DWbot3 repository and validates origin when configured" time="0.1839" asserts="0" success="True" result="Success" executed="True" />
+              <test-case description="keeps the system temporary directory outside the repository and OneDrive root" name="DWbot3 read-only Windows environment diagnostics.keeps the system temporary directory outside the repository and OneDrive root" time="0.0096" asserts="0" success="True" result="Success" executed="True" />
             </results>
           </test-suite>
         </results>
