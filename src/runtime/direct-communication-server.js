@@ -103,7 +103,19 @@ export async function startDirectCommunicationServer({
     let url;
     try { url = new URL(request.url || '/', 'http://127.0.0.1'); }
     catch { sendJson(response, 400, { error: 'invalid_request' }); return; }
-    if (request.method !== 'POST' || url.pathname !== ENROLLMENT_PATH || url.search || url.hash) {
+    if (request.method === 'GET' && url.pathname === '/v1/enrollment-status' && !url.search && !url.hash) {
+      const bearer = typeof request.headers.authorization === 'string'
+        ? /^Bearer ([A-Za-z0-9_-]{40,64})$/.exec(request.headers.authorization) : null;
+      if (!bearer) { sendJson(response, 401, { error: 'authentication_failed' }); return; }
+      try {
+        const status = registry.getEnrollmentStatus?.(bearer[1], { includeRotation: true });
+        if (!status) { sendJson(response, 401, { error: 'authentication_failed' }); return; }
+        sendJson(response, 200, status);
+      } catch { sendJson(response, 503, { error: 'authorization_status_unavailable' }); }
+      return;
+    }
+    const rotationRequest = request.method === 'POST' && url.pathname === '/v1/rotate';
+    if (request.method !== 'POST' || (!rotationRequest && url.pathname !== ENROLLMENT_PATH) || url.search || url.hash) {
       sendJson(response, 404, { error: 'not_found' });
       return;
     }
@@ -133,6 +145,21 @@ export async function startDirectCommunicationServer({
     }
     try {
       const body = await readJsonBody(request);
+      if (rotationRequest) {
+        const bearer = typeof request.headers.authorization === 'string'
+          ? /^Bearer ([A-Za-z0-9_-]{40,64})$/.exec(request.headers.authorization) : null;
+        const fields = ['publicKeyPem', 'oldProof', 'newProof'];
+        if (!body || typeof body !== 'object' || Array.isArray(body) ||
+            Object.keys(body).length !== fields.length || !fields.every((key) => Object.hasOwn(body, key))) {
+          throw Object.assign(new Error('Rotation request is invalid.'), { status: 400 });
+        }
+        if (!bearer || typeof registry.rotateOwnDeviceKey !== 'function') throw new Error('Device authentication failed.');
+        const rotated = registry.rotateOwnDeviceKey({ sessionToken: bearer[1], ...body });
+        sessionHandler?.revokeDevice(rotated.deviceId, 'credential_rotated');
+        failures.delete(clientKey);
+        sendJson(response, 200, rotated);
+        return;
+      }
       if (!body || typeof body !== 'object' || Array.isArray(body) ||
           Object.keys(body).some((key) => !['code', 'publicKeyPem', 'proof'].includes(key)) ||
           !['code', 'publicKeyPem', 'proof'].every((key) => Object.hasOwn(body, key))) {
@@ -195,6 +222,12 @@ export async function startDirectCommunicationServer({
     getStatus: () => Object.freeze({ enabled: server.listening, host: HOST, port: address.port }),
     getSessionStatus: () => sessionHandler?.getStatus() ||
       Object.freeze({ configured: false, state: 'custom_handler' }),
+    changeDeviceAuthorization({ actor, deviceId, action } = {}) {
+      const result = registry.changeDeviceAuthorization({ actor, deviceId, action });
+      if (result?.authorizationState === 'suspended') sessionHandler?.revokeDevice(deviceId, 'device_suspended');
+      if (result?.authorizationState === 'revoked') sessionHandler?.revokeDevice(deviceId);
+      return result;
+    },
     revokeDevice({ actor, deviceId } = {}) {
       const revoked = registry.revokeDevice({ actor, deviceId });
       if (revoked) sessionHandler?.revokeDevice(deviceId);
@@ -202,7 +235,7 @@ export async function startDirectCommunicationServer({
     },
     rotateDeviceKey(rotation) {
       const result = registry.rotateDeviceKey(rotation);
-      sessionHandler?.revokeDevice(rotation.deviceId);
+      sessionHandler?.revokeDevice(rotation.deviceId, 'credential_rotated');
       return result;
     },
     activateKillSwitch: closeServer,

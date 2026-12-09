@@ -22,7 +22,7 @@ const ORIGIN = 'https://reader.example.invalid';
 const ADMIN = Object.freeze({ identity: 'synthetic-admin', role: 'administrator' });
 const MIGRATION_URL = new URL('../../src/persistence/migrations/0093_direct_comms_inbox_outbox.sql', import.meta.url);
 const SCHEMA_URL = new URL('../../schemas/protocol-v1.schema.json', import.meta.url);
-const migration = await readFile(MIGRATION_URL, 'utf8');
+const migration = (await readFile(MIGRATION_URL, 'utf8')) + '\n' + await readFile(new URL('../../src/persistence/migrations/0094_direct_comms_device_authorization.sql', import.meta.url), 'utf8');
 const schema = JSON.parse(await readFile(SCHEMA_URL, 'utf8'));
 const ajv = new Ajv2020({ allErrors: true, strict: true });
 addFormats(ajv);
@@ -123,7 +123,7 @@ function closesWithin(promise, timeoutMs) {
   ]).finally(() => clearTimeout(timer));
 }
 
-async function createFixture() {
+async function createFixture({ requireApproval = false, readerOptions = {} } = {}) {
   const database = new DatabaseSync(':memory:');
   database.exec('PRAGMA foreign_keys = ON');
   database.exec(migration);
@@ -141,6 +141,7 @@ async function createFixture() {
   const signedSnapshot = await signer.sign(snapshot());
   const registry = createDeviceEnrollmentRegistry({
     database,
+    requireApproval,
     clock: () => START,
     authorizeAdmin: (actor) => actor?.identity === ADMIN.identity && actor?.role === 'administrator',
   });
@@ -211,6 +212,7 @@ async function createFixture() {
       WebSocketImpl: LoopbackWebSocket,
       clock: () => START,
       heartbeatIntervalMs: 27_000,
+      ...readerOptions,
     });
     return latestReaderClient;
   }
@@ -249,6 +251,60 @@ async function createFixture() {
     },
   };
 }
+
+test('Reader awaits approval, reconnects after suspension and interruption, rotates and stops on revocation', async () => {
+  let heartbeatTick;
+  const fixture = await createFixture({ requireApproval: true, readerOptions: {
+    setRetryTimeoutFn: (fn, delay) => setTimeout(fn, Math.min(delay, 20)),
+    setIntervalFn: (fn) => { heartbeatTick = fn; return 1; },
+    clearIntervalFn: () => { heartbeatTick = null; },
+  } });
+  let reader;
+  async function waitUntil(predicate) {
+    const deadline = Date.now() + 5000;
+    while (!predicate()) {
+      if (Date.now() >= deadline) throw new Error('Reader lifecycle transition timed out.');
+      await new Promise(resolve => setTimeout(resolve, 10));
+    }
+  }
+  try {
+    reader = fixture.createReaderClient();
+    await reader.connect();
+    assert.equal(reader.getStatus().state, 'PENDING_APPROVAL');
+    const deviceId = reader.getStatus().deviceId;
+    assert.equal(fixture.server.getSessionStatus().activeSessionCount, 0);
+    await assert.rejects(reader.sendHeartbeatPing());
+    const change = (action) => fixture.server.changeDeviceAuthorization({ actor: ADMIN, deviceId, action });
+    change('approve');
+    await waitUntil(() => reader.getStatus().state === 'CONNECTED');
+    await reader.sendHeartbeatPing();
+    const originalSocket = fixture.readerSocket();
+    change('suspend');
+    await waitUntil(() => reader.getStatus().state === 'SUSPENDED');
+    assert.equal(fixture.server.getSessionStatus().activeSessionCount, 0);
+    await assert.rejects(reader.requestSnapshot());
+    change('reinstate');
+    await waitUntil(() => reader.getStatus().state === 'CONNECTED' && fixture.readerSocket() !== originalSocket);
+    await reader.sendHeartbeatPing();
+    const interruptedSocket = fixture.readerSocket();
+    interruptedSocket.terminate();
+    await waitUntil(() => reader.getStatus().state === 'CONNECTED' && fixture.readerSocket() !== interruptedSocket);
+    assert.equal(reader.getStatus().deviceId, deviceId);
+    await reader.sendHeartbeatPing();
+    const oldFingerprint = fixture.registry.listDevices({ actor: ADMIN })[0].keyFingerprint;
+    const preRotationSocket = fixture.readerSocket();
+    fixture.registry.prepareKeyRotation({ actor: ADMIN, deviceId });
+    assert.equal(typeof heartbeatTick, 'function');
+    heartbeatTick();
+    await waitUntil(() => reader.getStatus().state === 'CONNECTED' && fixture.readerSocket() !== preRotationSocket);
+    assert.notEqual(fixture.registry.listDevices({ actor: ADMIN })[0].keyFingerprint, oldFingerprint);
+    await reader.sendHeartbeatPing();
+    assert.equal(fixture.server.revokeDevice({ actor: ADMIN, deviceId }), true);
+    await waitUntil(() => reader.getStatus().state === 'REVOKED');
+    await assert.rejects(reader.requestSnapshot(), { code: 'protocol_v1_revoked' });
+    assert.equal(fixture.server.getSessionStatus().activeSessionCount, 0);
+  } finally { await fixture.close(reader); }
+});
 
 test('Reader completes fail-closed enrollment, heartbeat, and verified signed-snapshot flow over loopback RFC6455', async () => {
   const fixture = await createFixture();

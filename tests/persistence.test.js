@@ -31,7 +31,7 @@ function makeDirectCommunicationMigrationPending(database) {
     DROP TABLE direct_comms_inbox;
     DROP TABLE direct_comms_outbox;
   `);
-  database.db.prepare('DELETE FROM schema_migrations WHERE migration_id = ?').run('0093');
+  database.db.prepare("DELETE FROM schema_migrations WHERE migration_id IN ('0093', '0094')").run();
 }
 
 test('forced process exit rolls back pending SQLite writes and retains committed writes', { timeout: 20000 }, async () => {
