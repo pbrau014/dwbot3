@@ -2,11 +2,12 @@ import { createHash, timingSafeEqual } from 'node:crypto';
 
 const ALL_CREDENTIALS = Object.freeze([
   Object.freeze({ name: 'discord-bot-token', label: 'DWBOT Discord bot token', purpose: 'Connect the event-owner bot to Discord. Only the host installation stores this credential.', required: true }),
+  Object.freeze({ name: 'cloudflare-tunnel-token', label: 'Cloudflare named Tunnel token (optional)', purpose: 'Stored only in Windows Credential Manager for an explicitly started named Tunnel. Not required for Tailscale or direct HTTPS.', required: false }),
   Object.freeze({ name: 'discord-replay-intake-webhook-url', label: 'Private replay intake webhook', purpose: 'Required only when the organizer enables replay forwarding through the private Discord intake channel.', required: false }),
 ]);
 // The replay webhook remains implemented for a future route, but is not exposed
 // by the active Discord-command plus signed-reader pilot setup.
-const VISIBLE_CREDENTIALS = Object.freeze(ALL_CREDENTIALS.filter((credential) => credential.name === 'discord-bot-token'));
+const VISIBLE_CREDENTIALS = Object.freeze(ALL_CREDENTIALS.filter((credential) => ['discord-bot-token', 'cloudflare-tunnel-token'].includes(credential.name)));
 const CREDENTIAL_BY_NAME = new Map(ALL_CREDENTIALS.map((credential) => [credential.name, credential]));
 const DISCORD_VERIFICATION_RECORD = 'dwbot-discord-token-verification';
 

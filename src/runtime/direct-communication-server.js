@@ -200,6 +200,11 @@ export async function startDirectCommunicationServer({
       if (revoked) sessionHandler?.revokeDevice(deviceId);
       return revoked;
     },
+    rotateDeviceKey(rotation) {
+      const result = registry.rotateDeviceKey(rotation);
+      sessionHandler?.revokeDevice(rotation.deviceId);
+      return result;
+    },
     activateKillSwitch: closeServer,
     close: closeServer,
   });

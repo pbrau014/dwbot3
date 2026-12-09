@@ -32,6 +32,12 @@ jobs:
           node-version: '26.13.1'
           package-manager-cache: false
 
+      - name: Set up Python for synthetic bridge integration
+        id: test-python
+        uses: actions/setup-python@v7.1.0
+        with:
+          python-version: '3.13'
+
       - name: Install root application dependencies from the lockfile
         id: root-dependencies
         run: npm ci --ignore-scripts --no-audit --no-fund
@@ -58,7 +64,9 @@ jobs:
           "TMPDIR=$isolated" >> $env:GITHUB_ENV
 
       - name: Run full Node.js regression and Track 1-3 integration suites
-        if: ${{ !cancelled() && steps.root-dependencies.outcome == 'success' && (runner.os != 'Windows' || steps.windows-temp.outcome == 'success') }}
+        if: ${{ !cancelled() && steps.root-dependencies.outcome == 'success' && steps.test-python.outcome == 'success' && (runner.os != 'Windows' || steps.windows-temp.outcome == 'success') }}
+        env:
+          DWBOT_TEST_PYTHON_EXECUTABLE: ${{ steps.test-python.outputs.python-path }}
         run: node --test --test-concurrency=1 --test-reporter=tap "tests/*.test.js" "tests/networking/*.test.mjs" "tests/messaging/*.test.mjs" "tests/e2e/*.test.mjs"
 
       - name: Remove isolated Windows test temp directory

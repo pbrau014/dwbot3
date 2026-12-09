@@ -10,7 +10,9 @@ const bundledPython = fileURLToPath(new URL('../packaging/windows/dist/applicati
 
 test('clearly synthetic python.log fixture maps supported fields without mislabeling Ship XP as Base XP', async () => {
   const logBytes = await fs.readFile(fixturePath);
-  const parser = createPythonLogCandidateParser({ pythonExecutable: bundledPython });
+  const pythonExecutable = process.env.DWBOT_TEST_PYTHON_EXECUTABLE || bundledPython;
+  assert.ok(path.isAbsolute(pythonExecutable), 'The integration test requires an absolute Python executable path.');
+  const parser = createPythonLogCandidateParser({ pythonExecutable });
   const parsed = await parser.parse({ logBytes, expectedArenaId: '987654321', sourcePath: 'python.log' });
   assert.equal(parsed.status, 'matched');
   assert.equal(parsed.matchCount, 1);
