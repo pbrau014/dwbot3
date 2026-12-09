@@ -35,7 +35,7 @@ test('administrator can download a private diagnostics-only ZIP and check releas
     const update = await release.json();
     assert.equal(update.state, 'update_available');
     assert.equal(update.latestVersion, '0.2.0');
-    assert.equal(update.releasesUrl, 'https://github.com/pbrau014/dwbot2/releases');
+    assert.equal(update.releasesUrl, 'https://github.com/pbrau014/dwbot3/releases');
     assert.equal(getUpdateRequestCount(), 1);
     const download = await fetch(app.origin + '/api/admin/support-bundle', { headers });
     assert.equal(download.status, 200);

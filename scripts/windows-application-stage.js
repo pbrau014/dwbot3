@@ -13,6 +13,10 @@ const CONFIG_FILES = Object.freeze([
 ]);
 
 const HELD_READER_PACKAGES = new Set(['tesseract.js', 'tesseract.js-core']);
+const HELD_READER_TRANSITIVE_PACKAGES = new Set([
+  'bmp-js', 'idb-keyval', 'is-url', 'node-fetch', 'opencollective-postinstall',
+  'regenerator-runtime', 'wasm-feature-detect', 'zlibjs', 'whatwg-url', 'tr46', 'webidl-conversions',
+]);
 
 const FORBIDDEN_FILE = /(^|\/)(?:\.env(?:\..*)?|backups?|screenshots?|private|secrets?)(?:\/|$)|(?:^|\/)(?:python\.log|[^/]*\.wowsreplay|[^/]*\.sqlite3?(?:-wal|-shm)?|[^/]*\.db|[^/]*\.bak|[^/]*\.(?:pem|key|pfx|p12))$/i;
 
@@ -91,12 +95,41 @@ async function applyProductionRuntimeGuards(stageRoot) {
 }
 
 async function copyRuntimeDependencies(source, destination) {
+  const lock = JSON.parse(await readFile(path.join(path.dirname(source), 'package-lock.json'), 'utf8'));
+  if (lock.lockfileVersion !== 3 || !lock.packages?.['']) throw new Error('A complete application dependency lock is required.');
+  const excluded = new Set([...HELD_READER_PACKAGES, ...HELD_READER_TRANSITIVE_PACKAGES]);
+  const rootInfo = await lstat(source);
+  if (!rootInfo.isDirectory() || rootInfo.isSymbolicLink()) throw new Error('Runtime dependencies must reside in a regular node_modules directory.');
   await mkdir(destination, { recursive: true });
-  for (const entry of await readdir(source, { withFileTypes: true })) {
-    // npm's root .bin directory contains development command shims, not runtime dependencies.
-    if (entry.name === '.bin' || entry.name === '.cache' || entry.name === '__pycache__') continue;
-    if (HELD_READER_PACKAGES.has(entry.name)) continue;
-    await copyRegularTree(path.join(source, entry.name), path.join(destination, entry.name), entry.name);
+  for (const [relative, metadata] of Object.entries(lock.packages)) {
+    const name = relative === '' ? '' : relative.slice('node_modules/'.length);
+    if (relative && !/^node_modules\/(?:@[A-Za-z0-9._-]+\/)?[A-Za-z0-9._-]+$/.test(relative)) throw new Error('Review the changed dependency layout before staging: '+relative);
+    if (metadata.dev === true || excluded.has(name)) continue;
+    for (const field of ['dependencies', 'optionalDependencies', 'peerDependencies']) {
+      for (const dependency of Object.keys(metadata[field] || {})) {
+        if (!relative && HELD_READER_PACKAGES.has(dependency)) continue;
+        if (excluded.has(dependency)) throw new Error('Retained dependency requires held OCR dependency: '+dependency);
+      }
+    }
+    if (!relative) continue;
+    const packagePath = path.join(source, ...name.split('/'));
+    const info = await lstat(packagePath).catch(error => {
+      if (error.code === 'ENOENT' && metadata.optional === true) return null;
+      throw error;
+    });
+    if (!info) continue;
+    if (!info.isDirectory() || info.isSymbolicLink()) throw new Error('Runtime package must be a regular directory: '+name);
+    if (name.startsWith('@')) {
+      const scopeInfo = await lstat(path.dirname(packagePath));
+      if (!scopeInfo.isDirectory() || scopeInfo.isSymbolicLink()) throw new Error('Runtime package scope must be a regular directory: '+name);
+    }
+    const packageJson = path.join(packagePath, 'package.json');
+    await requireRegularFile(packageJson, name+' manifest');
+    const installed = JSON.parse(await readFile(packageJson, 'utf8'));
+    if (installed.name !== name || installed.version !== metadata.version || typeof metadata.license !== 'string' || !metadata.license.trim()) {
+      throw new Error('Runtime package identity or license provenance differs from lock: '+name);
+    }
+    await copyRegularTree(packagePath, path.join(destination, ...name.split('/')), name);
   }
 }
 
@@ -201,22 +234,23 @@ export async function stageWindowsApplication({ projectRoot, runtimeRoot, output
     for (const name of CONFIG_FILES) await copyFile(project, temporary, `config/${name}`);
     await copyRegularTree(path.join(runtime, 'node'), path.join(temporary, 'node'));
     await copyRegularTree(path.join(runtime, 'python'), path.join(temporary, 'python'));
+    await rm(path.join(temporary, 'python', 'Lib', 'site-packages', 'bin', 'wowsreplay.exe'), { force: true });
     await copyFile(runtime, temporary, 'runtime-stage-manifest.json');
 
-    const launcher = '@echo off\r\nsetlocal\r\ncd /d "%~dp0"\r\nif not defined DWBOT_DATA_DIR set "DWBOT_DATA_DIR=%LOCALAPPDATA%\\DWBOT\\data"\r\nif not defined DWBOT_LOG_DIRECTORY set "DWBOT_LOG_DIRECTORY=%DWBOT_DATA_DIR%\\logs"\r\nif not exist "%DWBOT_DATA_DIR%" mkdir "%DWBOT_DATA_DIR%" >nul 2>&1\r\npowershell.exe -NoLogo -NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File "%~dp0launch-dwbot.ps1"\r\n';
+    const launcher = '@echo off\r\nsetlocal\r\ncd /d "%~dp0"\r\nif not defined DWBOT_DATA_DIR set "DWBOT_DATA_DIR=%LOCALAPPDATA%\\DWBOT3\\data"\r\nif not defined DWBOT_LOG_DIRECTORY set "DWBOT_LOG_DIRECTORY=%DWBOT_DATA_DIR%\\logs"\r\npowershell.exe -NoLogo -NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File "%~dp0launch-dwbot.ps1"\r\n';
     await writeFile(path.join(temporary, 'run-dwbot.cmd'), launcher, 'utf8');
     const hiddenLauncher = [
       "$ErrorActionPreference = 'Stop'",
       '$root = $PSScriptRoot',
       "$node = Join-Path $root 'node\\node.exe'",
       "$entry = Join-Path $root 'src\\runtime\\start.js'",
-      "$dataRoot = if ($env:DWBOT_DATA_DIR) { $env:DWBOT_DATA_DIR } else { Join-Path $env:LOCALAPPDATA 'DWBOT\\data' }",
+      "$dataRoot = if ($env:DWBOT_DATA_DIR) { $env:DWBOT_DATA_DIR } else { Join-Path $env:LOCALAPPDATA 'DWBOT3\\data' }",
       "$logRoot = Join-Path $dataRoot 'logs'",
       "$locationHelper = Join-Path $root 'scripts\\launch-location.ps1'",
       'if (Test-Path -LiteralPath $locationHelper -PathType Leaf) { . $locationHelper }',
       "if ((Get-Command Test-DwbotTemporaryLaunchPath -ErrorAction SilentlyContinue) -and (Test-DwbotTemporaryLaunchPath -ApplicationRoot $root -TemporaryRoot ([IO.Path]::GetTempPath()))) {",
       "  Add-Type -AssemblyName System.Windows.Forms",
-      "  $warning = 'Windows reports that DWBOT is running from a temporary folder. This can happen when the app is opened directly from a ZIP preview. Extract the complete ZIP to a folder you control and launch it there; temporary files can be removed by Windows. Your event data remains in %LOCALAPPDATA%\\DWBOT\\data. Continue from this temporary copy?'",
+      "  $warning = 'Windows reports that DWBOT is running from a temporary folder. This can happen when the app is opened directly from a ZIP preview. Extract the complete ZIP to a folder you control and launch it there; temporary files can be removed by Windows. Your event data remains in %LOCALAPPDATA%\\DWBOT3\\data. Continue from this temporary copy?'",
       "  $choice = [System.Windows.Forms.MessageBox]::Show($warning, 'DWBOT — Temporary launch location', [System.Windows.Forms.MessageBoxButtons]::YesNo, [System.Windows.Forms.MessageBoxIcon]::Warning, [System.Windows.Forms.MessageBoxDefaultButton]::Button2)",
       "  if ($choice -ne [System.Windows.Forms.DialogResult]::Yes) { exit 2 }",
       '}',
@@ -225,7 +259,7 @@ export async function stageWindowsApplication({ projectRoot, runtimeRoot, output
       "  [void][System.Windows.Forms.MessageBox]::Show('DWBOT runtime files are missing. Extract the complete ZIP or reinstall DWBOT, then try again.', 'DWBOT could not start', [System.Windows.Forms.MessageBoxButtons]::OK, [System.Windows.Forms.MessageBoxIcon]::Error)",
       '  exit 2',
       '}',
-      'New-Item -ItemType Directory -Path $logRoot -Force | Out-Null',
+      // The Node entrypoint validates storage before creating any directories or logs.
       `$process = Start-Process -FilePath $node -ArgumentList @('"' + $entry + '"') -WorkingDirectory $root -WindowStyle Hidden -PassThru`,
       "if (-not $process) { throw 'Windows could not start DWBOT.' }",
       'if ($process.WaitForExit(5000) -and $process.ExitCode -ne 0) {',
@@ -246,7 +280,7 @@ export async function stageWindowsApplication({ projectRoot, runtimeRoot, output
       'The exact-build ship catalog is intentionally absent while redistribution rights are unresolved. DWBOT starts with replay ship mapping marked as requiring local game data; it must not accept or score unverified ship metadata.',
       'All screenshot recognition, OCR providers, local OCR reader packages, and OCR model assets are on indefinite hold. Screenshots may be retained only as supporting evidence; `python.log` is the only intended automatic score-field source.',
       'No `.env` file or provider/Discord credential is included. Online-provider support remains dormant while the image/OCR hold is active.',
-      'Runtime data defaults to `%LOCALAPPDATA%\\DWBOT\\data`, separate from this program folder.',
+      'Runtime data defaults to `%LOCALAPPDATA%\\DWBOT3\\data`, separate from this program folder.',
       '',
     ].join('\n');
     await writeFile(path.join(temporary, 'APPLICATION-STAGE.md'), stageReadme, 'utf8');

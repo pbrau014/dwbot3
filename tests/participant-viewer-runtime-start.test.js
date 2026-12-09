@@ -8,7 +8,7 @@ import { startParticipantViewerWithReplay } from '../src/runtime/participant-vie
 
 test('runtime starts the Reader on loopback with its durable replay outbox under user data', async (t) => {
   const root = await mkdtemp(path.join(os.tmpdir(), 'dwbot-reader-runtime-'));
-  const dataDirectory = path.join(root, 'LocalAppData', 'dwbot2', 'ParticipantViewer');
+  const dataDirectory = path.join(root, 'LocalAppData', 'DWBOT3', 'ParticipantViewer');
   let forwardedOptions;
   let app;
   t.after(async () => {

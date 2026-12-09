@@ -30,7 +30,7 @@ function resolveDefaultDestinations({ env = process.env, home = os.homedir() } =
   return [
     { kind: 'Desktop', directory: path.join(profile, 'Desktop') },
     { kind: 'Documents', directory: path.join(profile, 'Documents') },
-    { kind: 'LocalAppData', directory: path.join(localAppData, 'DWBOT', 'Exports') },
+    { kind: 'LocalAppData', directory: path.join(localAppData, 'DWBOT3', 'Exports') },
   ];
 }
 

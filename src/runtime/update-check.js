@@ -1,5 +1,5 @@
-const RELEASES_ENDPOINT = 'https://api.github.com/repos/pbrau014/dwbot2/releases/latest';
-const RELEASES_PAGE = 'https://github.com/pbrau014/dwbot2/releases';
+const RELEASES_ENDPOINT = 'https://api.github.com/repos/pbrau014/dwbot3/releases/latest';
+const RELEASES_PAGE = 'https://github.com/pbrau014/dwbot3/releases';
 const CACHE_MS = 6 * 60 * 60 * 1000;
 const TIMEOUT_MS = 3000;
 
@@ -68,7 +68,7 @@ export function createUpdateCheckService({ currentVersion, channel = 'stable', f
       try {
         const response = await fetchImpl(channel === 'beta' ? RELEASES_ENDPOINT.replace('/latest', '?per_page=30') : RELEASES_ENDPOINT, {
           method: 'GET', redirect: 'error', signal: controller.signal,
-          headers: { accept: 'application/vnd.github+json', 'user-agent': 'DWBOT-update-check' },
+          headers: { accept: 'application/vnd.github+json', 'user-agent': 'DWBOT3-update-check' },
         });
         if (!response.ok) throw new Error('release_lookup_failed');
         const payload = await readRelease(response);

@@ -10,11 +10,23 @@ function makeSyntheticDirectory() {
   return fs.mkdtempSync(path.join(os.tmpdir(), 'dwbot-acl-unit-'));
 }
 
+// The mocked Windows commands receive Windows-normalized paths. On a POSIX
+// runner translate only this real, isolated fixture directory at the FS boundary.
+function mockWindowsDirectoryInventory(t, root) {
+  if (process.platform === 'win32') return;
+  const windowsRoot = path.win32.normalize(root);
+  const lstat = fs.lstatSync.bind(fs);
+  const readdir = fs.readdirSync.bind(fs);
+  t.mock.method(fs, 'lstatSync', (target, ...args) => lstat(target === windowsRoot ? root : target, ...args));
+  t.mock.method(fs, 'readdirSync', (target, ...args) => readdir(target === windowsRoot ? root : target, ...args));
+}
+
 const windowsAclIntegrationSkip = process.platform !== 'win32'
   || os.tmpdir().toLowerCase().includes('\\ac\\#!sandbox');
 
-test('Windows data permission setup obtains the current SID and uses fixed ACL tools', () => {
+test('Windows data permission setup obtains the current SID and uses fixed ACL tools', (t) => {
   const root = makeSyntheticDirectory();
+  mockWindowsDirectoryInventory(t, root);
   const calls = [];
   let checks = 0;
   try {
@@ -38,7 +50,7 @@ test('Windows data permission setup obtains the current SID and uses fixed ACL t
     assert.deepEqual(Object.keys(calls[1].options.env), ['SystemRoot']);
     assert.equal(calls[1].options.env.SystemRoot, 'C:\\Windows');
     assert.equal(calls[1].options.shell, false);
-    assert.equal(calls[1].args[0], root);
+    assert.equal(calls[1].args[0], path.win32.normalize(root));
     assert.ok(calls[1].args.includes('/reset'));
     assert.ok(calls[2].args.includes('/inheritance:r'));
     assert.ok(calls[3].args.includes('/grant:r'));
@@ -48,8 +60,9 @@ test('Windows data permission setup obtains the current SID and uses fixed ACL t
   }
 });
 
-test('already restricted Windows data trees are accepted without resetting their ACLs', () => {
+test('already restricted Windows data trees are accepted without resetting their ACLs', (t) => {
   const root = makeSyntheticDirectory();
+  mockWindowsDirectoryInventory(t, root);
   const calls = [];
   try {
     const result = secureWindowsDataDirectory(root, {
@@ -75,8 +88,9 @@ test('already restricted Windows data trees are accepted without resetting their
   }
 });
 
-test('Windows data ACL setup fails closed when the final ACL check still finds extra access', () => {
+test('Windows data ACL setup fails closed when the final ACL check still finds extra access', (t) => {
   const root = makeSyntheticDirectory();
+  mockWindowsDirectoryInventory(t, root);
   const calls = [];
   let checks = 0;
   try {
@@ -108,9 +122,10 @@ test('non-Windows platforms report that Windows ACLs were not applied', () => {
   assert.equal(calls, 0);
 });
 
-test('invalid Windows paths and ACL command failures fail closed', () => {
+test('invalid Windows paths and ACL command failures fail closed', (t) => {
   assert.throws(() => secureWindowsDataDirectory('', { platform: 'win32' }), /absolute/i);
   const root = makeSyntheticDirectory();
+  mockWindowsDirectoryInventory(t, root);
   try {
     assert.throws(() => secureWindowsDataDirectory(root, {
       platform: 'win32',
@@ -165,7 +180,7 @@ test('backup files receive an explicit ACL for only the current Windows account'
     assert.equal(calls.length, 7);
     assert.equal(calls.filter((call) => call.file.endsWith('whoami.exe')).length, 1);
     for (const filePath of [first, second]) {
-      const fileCalls = calls.filter((call) => call.file.endsWith('icacls.exe') && call.args[0] === filePath);
+      const fileCalls = calls.filter((call) => call.file.endsWith('icacls.exe') && call.args[0] === path.win32.normalize(filePath));
       assert.equal(fileCalls.length, 3);
       assert.ok(fileCalls[0].args.includes('/reset'));
       assert.ok(fileCalls[1].args.includes('/inheritance:r'));

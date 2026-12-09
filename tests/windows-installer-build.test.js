@@ -36,7 +36,7 @@ async function makeStage(dir) {
   }
   await fs.writeFile(path.join(dir, 'application-stage-manifest.json'), JSON.stringify({
     schemaVersion: 1, packageKind: 'windows-application-stage', fullInstallerBuilt: false,
-    signed: false, runtimes: { node: '26.13.1', python: '3.15.2' },
+    signed: false, runtimes: { node: '26.15.0', python: '3.15.2' },
     shipCatalogState: 'unavailable', databaseSchemaMigrationVersion: await latestSchemaMigrationVersion(),
     scoring: { formulaVersion: 'synthetic-formula-v1', governanceVersion: 'synthetic-governance-v1', policySha256: 'a'.repeat(64) },
     sourceRevision: { commitId: 'abc123', worktreeDirty: true, sourceKind: 'local-git-worktree' },

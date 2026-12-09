@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, readdir, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createHash, generateKeyPairSync } from 'node:crypto';
@@ -11,11 +13,26 @@ const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '
 
 test('Windows package export runs the reviewed builder and removes its temporary export files', async (t) => {
   if (process.platform !== 'win32') { t.skip('Windows PowerShell packaging is Windows-only.'); return; }
-  const tempRoot = path.join(projectRoot, '.dwbot-test-tmp');
-  await mkdir(tempRoot, { recursive: true });
-  const dataDir = await mkdtemp(path.join(tempRoot, 'pvp-'));
+  const dataDir = await mkdtemp(path.join(os.tmpdir(), 'dwbot-participant-export-'));
   try {
-    const runtimeRoot = path.join(projectRoot, 'packaging', 'windows', 'dist', 'application-stage-r103', 'node');
+    const distRoot = path.join(projectRoot, 'packaging', 'windows', 'dist');
+    const canonicalRuntime = path.join(distRoot, 'node-runtime');
+    const runtimeRoot = process.env.DWBOT_TEST_PARTICIPANT_RUNTIME_ROOT ||
+      (existsSync(path.join(canonicalRuntime, 'dwbot-node-runtime-manifest.json'))
+        ? canonicalRuntime : path.join(distRoot, 'application-stage-r103', 'node'));
+    assert.ok(path.isAbsolute(runtimeRoot), 'test runtime directory must be absolute');
+    const lock = JSON.parse(await readFile(path.join(projectRoot, 'packaging', 'windows', 'runtime-lock.json'), 'utf8'));
+    const manifest = JSON.parse(await readFile(path.join(runtimeRoot, 'dwbot-node-runtime-manifest.json'), 'utf8'));
+    assert.equal(lock.runtime.version, '26.15.0');
+    assert.equal(manifest.runtime.version, lock.runtime.version);
+    assert.equal(manifest.runtime.officialShasumsSignatureIndependentlyVerified, true);
+    assert.equal(manifest.runtime.shasumsVerification.signerFingerprint, lock.runtime.independentCandidateVerification.signerFingerprint);
+    assert.equal(manifest.runtime.shasumsVerification.verifiedChecksumsSha256, lock.runtime.independentCandidateVerification.verifiedChecksumsSha256);
+    assert.equal(manifest.runtime.shasumsVerification.signedChecksumsSha256, lock.runtime.independentCandidateVerification.signedChecksumsSha256);
+    assert.equal(manifest.runtime.platform, 'win32');
+    assert.equal(manifest.runtime.architecture, 'x64');
+    assert.equal(manifest.runtime.nodeExeSha256, lock.runtime.nodeExeSha256);
+    assert.equal(createHash('sha256').update(await readFile(path.join(runtimeRoot, 'node.exe'))).digest('hex'), lock.runtime.nodeExeSha256);
     const build = createParticipantViewerPackageBuilder({ projectRoot, dataDir, runtimeRoot });
     const keys = generateKeyPairSync('ed25519');
     const snapshotPublicKeyPem = keys.publicKey.export({ type: 'spki', format: 'pem' }).toString();

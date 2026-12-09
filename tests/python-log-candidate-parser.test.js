@@ -220,5 +220,5 @@ test('defaults supplemental log parsing to the adjacent bundled Python runtime',
     if (previous === undefined) delete process.env.DWBOT_REPLAY_PYTHON_EXECUTABLE;
     else process.env.DWBOT_REPLAY_PYTHON_EXECUTABLE = previous;
   }
-  assert.equal(observed.executable, path.join(path.resolve(path.dirname(SCRIPT), '..', '..', '..'), 'python', 'python.exe'));
+  assert.equal(observed.executable, path.join(path.resolve(path.dirname(SCRIPT), '..', '..', '..'), 'python', process.platform === 'win32' ? 'python.exe' : 'python'));
 });

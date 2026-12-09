@@ -1,11 +1,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import os from 'node:os';
+import path from 'node:path';
 import { createHash, generateKeyPairSync } from 'node:crypto';
 import { loadParticipantViewerPackageConfig, resolveParticipantViewerConfigPath } from '../src/participant-viewer/package-config.js';
 
 test('participant package configuration resolves from the package root, independent of working directory', () => {
-  assert.equal(resolveParticipantViewerConfigPath({ runtimeDirectory: 'C:/bundle/src/runtime' }), 'C:\\bundle\\participant-config.json');
-  assert.equal(resolveParticipantViewerConfigPath({ runtimeDirectory: 'C:/bundle/src/runtime', override: 'C:/custom/config.json' }), 'C:\\custom\\config.json');
+  const bundle = path.join(os.tmpdir(), 'synthetic-bundle');
+  const runtimeDirectory = path.join(bundle, 'src', 'runtime');
+  const override = path.join(os.tmpdir(), 'custom', 'config.json');
+  assert.equal(resolveParticipantViewerConfigPath({ runtimeDirectory }), path.join(bundle, 'participant-config.json'));
+  assert.equal(resolveParticipantViewerConfigPath({ runtimeDirectory, override }), override);
   assert.throws(() => resolveParticipantViewerConfigPath({ runtimeDirectory: '' }), /runtime directory/);
 });
 
@@ -28,6 +33,11 @@ test('participant package refuses bot tokens and unknown configuration fields', 
   await assert.rejects(loadParticipantViewerPackageConfig({
     configPath: 'participant-config.json', readConfig: async () => JSON.stringify({ feedUrl: 'https://feed.example/v1', eventCode: 'PILOT_1', botToken: 'never-allowed' }), env: {},
   }), /unsupported fields/);
+  assert.deepEqual(await loadParticipantViewerPackageConfig({ configPath: 'participant-config.json',
+    readConfig: async () => '{"standalone":true}', env: { DWBOT_PARTICIPANT_GATEWAY_URL: 'https://untrusted.example' } }),
+  { gatewayUrl: null, eventCode: null });
+  await assert.rejects(loadParticipantViewerPackageConfig({ configPath: 'participant-config.json',
+    readConfig: async () => '{"standalone":true,"gatewayUrl":"https://untrusted.example"}', env: {} }), /must not contain/);
 });
 
 test('participant package preserves launcher event code and ignores legacy feed settings', async () => {

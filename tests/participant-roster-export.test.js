@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import os from 'node:os';
+import path from 'node:path';
 import { createParticipantRosterExportService } from '../src/application/participant-roster-export.js';
 
 const eventDetails = {
@@ -8,10 +10,11 @@ const eventDetails = {
     rosterAssignment: 'Captain', teamAssignment: 'Blue', eventRole: 'captain', joinedAt: '2026-12-01T12:00:00.000Z' }],
 };
 const actor = { identity: 'synthetic-admin', role: 'administrator' };
+const profile = path.join(os.tmpdir(), 'synthetic-profile');
 const candidates = [
-  { kind: 'Desktop', directory: 'C:\\Profile\\Desktop' },
-  { kind: 'Documents', directory: 'C:\\Profile\\Documents' },
-  { kind: 'LocalAppData', directory: 'C:\\Profile\\AppData\\Local\\DWBOT\\Exports' },
+  { kind: 'Desktop', directory: path.join(profile, 'Desktop') },
+  { kind: 'Documents', directory: path.join(profile, 'Documents') },
+  { kind: 'LocalAppData', directory: path.join(profile, 'AppData', 'Local', 'DWBOT3', 'Exports') },
 ];
 
 test('participant roster CSV export falls back from protected folders and neutralizes spreadsheet formulas', async () => {
@@ -31,7 +34,7 @@ test('participant roster CSV export falls back from protected folders and neutra
   const result = await service.exportRoster({ eventId: 'event-1', format: 'csv', actor });
   assert.equal(result.destination, 'LocalAppData');
   assert.equal(attempted.length, 3);
-  assert.equal(saved.filePath, candidates[2].directory + '\\' + result.fileName);
+  assert.equal(saved.filePath, path.join(candidates[2].directory, result.fileName));
   assert.equal(saved.bytes.subarray(0, 3).toString('hex'), 'efbbbf');
   const csv = saved.bytes.subarray(3).toString('utf8');
   assert.ok(csv.includes(unicodeName));

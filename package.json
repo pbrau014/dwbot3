@@ -5,7 +5,7 @@
   "type": "module",
   "description": "Local DWBOT; python.log is the only permitted automatic score-field candidate source, while replay parsing and screenshots are evidence-only and OCR is held.",
   "engines": {
-    "node": "26.13.1"
+    "node": "26.15.0"
   },
   "scripts": {
     "start": "node src/runtime/start.js",

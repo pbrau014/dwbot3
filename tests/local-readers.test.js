@@ -68,14 +68,16 @@ test('Tesseract.js reader receives exact original bytes and retains text, blocks
   }
 });
 
-test('Tesseract.js refuses missing local assets without downloading a worker or language model', async () => {
+test('Tesseract.js refuses missing local assets without downloading a worker or language model', async (t) => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'dwbot-missing-local-assets-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
   let engineLoaded = false;
   const reader = createTesseractJsReader({
     version: 'synthetic-7',
     engineLoader: async () => { engineLoaded = true; return {}; },
   });
   const result = await reader.recognize(makeInput(), {
-    settings: { workerOptions: { langPath: 'C:/missing/tessdata', corePath: 'C:/missing/core', workerPath: 'C:/missing/worker.js' } },
+    settings: { workerOptions: { langPath: path.join(root, 'tessdata'), corePath: path.join(root, 'core'), workerPath: path.join(root, 'worker.js') } },
   });
   assert.equal(result.status, 'unavailable');
   assert.equal(result.version, 'synthetic-7');

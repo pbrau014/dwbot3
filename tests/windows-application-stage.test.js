@@ -64,7 +64,14 @@ async function fixture() {
   await put('config/general-tournament-rule-catalog.v1.json', '{}');
   await put('config/tournament-questionnaire.v1.json', '{}');
   await put('package.json', JSON.stringify({ name: 'dwbot-local-client' }));
-  await put('package-lock.json', JSON.stringify({ lockfileVersion: 3 }));
+  await put('package-lock.json', JSON.stringify({ lockfileVersion: 3, packages: {
+    '': { dependencies: { 'safe-runtime': '1.0.0', 'tesseract.js': '6.0.1' } },
+    'node_modules/safe-runtime': { version: '1.0.0', license: 'MIT' },
+    'node_modules/tesseract.js': { version: '6.0.1', dependencies: { 'bmp-js': '^0.1.0' } },
+    'node_modules/tesseract.js-core': { version: '6.0.0' },
+    'node_modules/bmp-js': { version: '0.1.0' },
+    'node_modules/ajv': { version: '8.20.0', dev: true },
+  } }));
   await put('LICENSE', 'Synthetic license\n');
   await put('PRIVACY.md', 'Synthetic privacy notice\n');
   await put('RELEASE_NOTES.md', 'Synthetic release notes\n');
@@ -73,6 +80,9 @@ async function fixture() {
   await put('node_modules/tesseract.js-core/index.js', 'export {};');
   await put('node_modules/.bin/dev-only.ps1', '# development command shim');
   await put('node_modules/safe-runtime/index.js', 'export {};');
+  await put('node_modules/safe-runtime/package.json', JSON.stringify({ name: 'safe-runtime', version: '1.0.0', license: 'MIT' }));
+  await put('node_modules/bmp-js/index.js', 'export {};');
+  await put('node_modules/ajv/index.js', 'export {};');
   await put('data/private/participant.sqlite', 'must-not-copy');
   await put('.env', 'SECRET=must-not-copy');
   await put('scripts/launch-location.ps1', await readFile(path.resolve('scripts/launch-location.ps1')));
@@ -134,6 +144,8 @@ test('stages a hash-manifested Windows app without held OCR assets and excludes 
     assert.equal(paths.has('node_modules/tesseract.js-core/index.js'), false);
     assert.equal([...paths].some((name) => name.startsWith('node_modules/.bin/')), false);
     assert.equal(paths.has('node_modules/safe-runtime/index.js'), true);
+    assert.equal(paths.has('node_modules/bmp-js/index.js'), false);
+    assert.equal(paths.has('node_modules/ajv/index.js'), false);
     assert.equal([...paths].some((name) => /(^|\/)(?:models\/tesseract|map-mode-ocr|local-readers)/i.test(name)), false);
     assert.equal([...paths].some((name) => /(^|\/)(data|backups?|screenshots?)(\/|$)|\.sqlite?$|\.env$/i.test(name)), false);
     await assert.rejects(readFile(path.join(f.output, 'data/private/participant.sqlite')));

@@ -21,6 +21,20 @@ if (-not (Test-Path -LiteralPath $requirementsFile -PathType Leaf)) {
   throw 'Pinned replay parser requirements file is missing.'
 }
 $requirementsFile = [IO.Path]::GetFullPath($requirementsFile)
+$runtimeLockPath = Join-Path $projectRoot 'packaging\windows\runtime-lock.json'
+$runtimeLock = [IO.File]::ReadAllText($runtimeLockPath) | ConvertFrom-Json
+$requirementsHash = (Get-FileHash -LiteralPath $requirementsFile -Algorithm SHA256).Hash.ToLowerInvariant()
+if ($requirementsHash -cne [string]$runtimeLock.replayParser.requirementsSha256) {
+  throw 'Replay parser requirements do not match runtime-lock.json.'
+}
+$expectedWheelHashes = [Collections.Generic.Dictionary[string,string]]::new([StringComparer]::Ordinal)
+foreach ($entry in @($runtimeLock.replayParser.wheels)) {
+  if ([string]$entry.file -cnotmatch '^[A-Za-z0-9_.-]+\.whl$' -or [string]$entry.sha256 -cnotmatch '^[a-f0-9]{64}$' -or $expectedWheelHashes.ContainsKey([string]$entry.file)) {
+    throw 'Runtime lock contains an invalid or duplicate wheel record.'
+  }
+  $expectedWheelHashes.Add([string]$entry.file, [string]$entry.sha256)
+}
+if ($expectedWheelHashes.Count -ne $expectedPackages.Count) { throw 'Runtime lock must identify every pinned replay parser wheel.' }
 $outputPath = [IO.Path]::GetFullPath($OutputDirectory)
 $outputParent = Split-Path -Parent $outputPath
 if (-not $outputParent -or $outputPath -eq [IO.Path]::GetPathRoot($outputPath)) {
@@ -82,11 +96,16 @@ try {
   & $bootstrap -3.15 -m pip download --disable-pip-version-check --no-input --only-binary=:all: --index-url https://pypi.org/simple --dest $wheelDirectory -r $requirementsFile
   if ($LASTEXITCODE -ne 0) { throw 'Pinned replay parser wheels could not be downloaded from PyPI.' }
   $wheels = @(Get-ChildItem -LiteralPath $wheelDirectory -Filter '*.whl' -File)
-  if ($wheels.Count -ne $expectedPackages.Count) { throw 'The wheel set does not match the four pinned runtime packages.' }
+  if ($wheels.Count -ne $expectedWheelHashes.Count) { throw 'The downloaded wheel set does not match runtime-lock.json.' }
+  foreach ($wheel in $wheels) {
+    if (-not $expectedWheelHashes.ContainsKey($wheel.Name)) { throw "Unapproved replay parser wheel: $($wheel.Name)" }
+    $wheelHash = (Get-FileHash -LiteralPath $wheel.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+    if ($wheelHash -cne $expectedWheelHashes[$wheel.Name]) { throw "Replay parser wheel hash mismatch: $($wheel.Name)" }
+  }
 
   $sitePackages = Join-Path $stageRuntime 'Lib\site-packages'
   New-Item -ItemType Directory -Path $sitePackages | Out-Null
-  & $bootstrap -3.15 -m pip install --disable-pip-version-check --no-input --no-deps --no-compile --target $sitePackages @($wheels.FullName)
+  & $bootstrap -3.15 -m pip install --disable-pip-version-check --no-input --no-index --no-deps --no-compile --target $sitePackages @($wheels.FullName)
   if ($LASTEXITCODE -ne 0) { throw 'Pinned replay parser wheels could not be staged into the isolated runtime.' }
 
   $pythonExe = Join-Path $stageRuntime 'python.exe'

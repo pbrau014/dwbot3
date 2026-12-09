@@ -31,8 +31,8 @@ public static class DwbotCredentialNative {
             blob = Marshal.AllocHGlobal(Math.Max(bytes.Length, 1));
             Marshal.Copy(bytes, 0, blob, bytes.Length);
             Credential credential = new Credential { Type = 1, TargetName = target,
-                Comment = "DWBOT local application credential", CredentialBlobSize = (uint)bytes.Length,
-                CredentialBlob = blob, Persist = 2, UserName = "DWBOT" };
+                Comment = "DWBOT3 local application credential", CredentialBlobSize = (uint)bytes.Length,
+                CredentialBlob = blob, Persist = 2, UserName = "DWBOT3" };
             bool ok = CredWrite(ref credential, 0); error = ok ? 0 : Marshal.GetLastWin32Error(); return ok;
         } finally {
             if (blob != IntPtr.Zero) {
@@ -76,7 +76,7 @@ $nativeReady = $false
 try {
     $request = [Console]::In.ReadToEnd() | ConvertFrom-Json -ErrorAction Stop
       if ($request.key -notin @('discord-bot-token', 'dwbot-discord-token-verification', 'ocr-space-api-key', 'azure-document-intelligence-key', 'participant-feed-publisher-token', 'participant-operation-relay-token', 'discord-replay-intake-webhook-url', 'participant-snapshot-signing-private-key', 'cloudflare-tunnel-token') -and $request.key -cnotmatch '^participant-snapshot-sequence-[A-Z0-9][A-Z0-9_-]{0,39}$') { throw 'invalid_request' }
-    $target = 'DWBOT/DWBOT.Local/' + $request.key
+    $target = 'DWBOT3/DWBOT3.Local/' + $request.key
     $null = Add-Type -TypeDefinition $nativeSource -Language CSharp
     $nativeReady = $true
     switch ($request.action) {
