@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash, generateKeyPairSync } from 'node:crypto';
+import { execFileSync } from 'node:child_process';
 import { cp, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -21,6 +22,7 @@ async function fixture() {
     await cp(path.join(projectRoot, relative), destination, { recursive: true });
   };
   for (const relative of [
+    'package-lock.json', 'node_modules/ws',
     'src/config/runtime-feature-state.js',
     'src/persistence/local-data-path.js',
     'src/application/direct-communication-foundation.js',
@@ -72,6 +74,14 @@ test('builds a self-contained participant viewer bundle with only non-secret eve
     assert.ok((await readFile(path.join(f.outputPath, 'Start-DWBOT-Participant.cmd'), 'utf8')).includes('node\\node.exe'));
     assert.equal(JSON.parse(await readFile(path.join(f.outputPath, 'package.json'), 'utf8')).type, 'module');
     const paths = new Set(result.manifest.files.map((entry) => entry.path));
+    for (const file of ['node_modules/ws/package.json', 'node_modules/ws/LICENSE', 'node_modules/ws/wrapper.mjs', 'node_modules/ws/lib/websocket.js']) assert.ok(paths.has(file), file);
+    const locked = JSON.parse(await readFile(path.join(f.root, 'package-lock.json'), 'utf8')).packages['node_modules/ws'];
+    assert.equal(JSON.parse(await readFile(path.join(f.outputPath, 'node_modules/ws/package.json'), 'utf8')).version, locked.version);
+    // Import the actual packaged Reader module from the isolated bundle, without
+    // launching a browser, starting a listener, or resolving the checkout's dependencies.
+    execFileSync(process.execPath, ['--input-type=module', '--eval', "await import('./src/participant-viewer/server.js')"], {
+      cwd: f.outputPath, env: { ...process.env, NODE_PATH: '', NODE_OPTIONS: '' }, timeout: 15_000, windowsHide: true,
+    });
     for (const required of ['node/node.exe', 'participant-config.json', 'participant-event-profile.json', 'src/runtime/participant-viewer.js', 'src/runtime/participant-viewer-host.js', 'src/runtime/rotating-log-writer.js', 'src/participant-viewer/data-migration.js', 'src/participant-viewer/stable-origin-port.js', 'src/participant-viewer/diagnostics-log.js', 'src/participant-viewer/browser-diagnostics.js', 'src/participant-viewer/evidence-tab-sync.js', 'src/participant-viewer/public-standings.js', 'src/participant-viewer/viewer.html', 'src/participant-viewer/session-recovery.js', 'src/participant-viewer/log-score-extract.js']) assert.ok(paths.has(required), required);
     assert.equal([...paths].some((item) => /(?:discord|credential|database|admin|\.env|one-use)/i.test(item)), false);
     for (const resource of [

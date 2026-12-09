@@ -72,6 +72,34 @@ async function copyRegularTree(source, destination, relative = '') {
   await cp(source, destination, { errorOnExist: true, force: false });
 }
 
+// The Reader imports ws even when protocol-v1 is disabled. Package only its
+// reviewed runtime files; never copy the owner's entire dependency directory.
+async function copyReaderWebSocketDependency(project, destination) {
+  const lockPath = path.join(project, 'package-lock.json');
+  await regularFile(lockPath, 'application dependency lock');
+  const lock = JSON.parse(await readFile(lockPath, 'utf8'));
+  const pinned = lock.packages?.['node_modules/ws'];
+  if (typeof pinned?.version !== 'string' || !/^\d+\.\d+\.\d+$/.test(pinned.version) ||
+      typeof pinned.integrity !== 'string' || !/^sha512-[A-Za-z0-9+/]+={0,2}$/.test(pinned.integrity)) {
+    throw new Error('Participant package requires the locked WebSocket runtime dependency.');
+  }
+  const modules = path.join(project, 'node_modules');
+  const source = path.join(modules, 'ws');
+  for (const directory of [modules, source]) {
+    const info = await lstat(directory);
+    if (!info.isDirectory() || info.isSymbolicLink()) throw new Error('Participant WebSocket runtime must use regular local directories.');
+  }
+  const packagePath = path.join(source, 'package.json');
+  await regularFile(packagePath, 'WebSocket dependency manifest');
+  const metadata = JSON.parse(await readFile(packagePath, 'utf8'));
+  if (metadata.name !== 'ws' || metadata.version !== pinned.version) {
+    throw new Error('Participant WebSocket dependency does not match package-lock.json.');
+  }
+  for (const name of ['package.json', 'LICENSE', 'index.js', 'wrapper.mjs', 'browser.js', 'lib']) {
+    await copyRegularTree(path.join(source, name), path.join(destination, 'node_modules', 'ws', name), 'node_modules/ws/' + name);
+  }
+}
+
 async function inventory(root) {
   const files = [];
   async function visit(directory, prefix = '') {
@@ -141,6 +169,7 @@ export async function buildParticipantViewerPackage({ projectRoot, nodeExePath, 
   let moved = false;
   try {
     await mkdir(temporary);
+    await copyReaderWebSocketDependency(project, temporary);
     for (const relative of await sourceClosure(project)) {
       const destination = path.join(temporary, ...relative.split('/'));
       await mkdir(path.dirname(destination), { recursive: true });
