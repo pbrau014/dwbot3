@@ -27,7 +27,13 @@ test('support bundle ZIP contains only bounded, allow-listed diagnostics and red
       persistence: { databaseSizeBytes: 4096, freeBytes: 100000, writeQueue: { pendingOperations: 1, failedOperations: 0 },
         backup: { state: 'scheduled', backupExists: true, retainedBundleCount: 5, lastFailureMessage: 'private path C:\\secret' } },
     } }),
-    getParticipantViewerEvents: async () => [{ timestamp: '2026-12-01T12:34:00.000Z', event: 'page_error', errorName: 'TypeError', message: 'do not include me' }],
+    getParticipantViewerEvents: async () => [
+      { timestamp: '2026-11-24T12:34:55.999Z', event: 'page_error', errorName: 'TypeError' },
+      { timestamp: '2026-12-01T12:35:56.001Z', event: 'page_error', errorName: 'TypeError' },
+      { timestamp: '2026-12-01T12:34:00.000Z', event: 'unrecognized_event' },
+      { timestamp: '2026-12-01T12:34:00.000Z', event: 'page_error', errorName: 'PrivateError' },
+      { timestamp: '2026-12-01T12:34:00.000Z', event: 'page_error', errorName: 'TypeError', message: 'do not include me' },
+    ],
   });
   const bundle = await service.create();
   assert.equal(bundle.fileName, 'DWBOT-Support-20261201T123456Z.zip');

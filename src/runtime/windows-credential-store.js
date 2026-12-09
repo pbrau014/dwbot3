@@ -35,7 +35,7 @@ function assertSecret(secret) {
 }
 function createPowerShellPath(systemRoot) {
   const root = typeof systemRoot === 'string' && systemRoot.trim() ? systemRoot : 'C:\\Windows';
-  return path.join(root, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+  return path.win32.join(root, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
 }
 function runPowerShellRequest({ payload, spawnProcess, helperPath, systemRoot, timeoutMs }) {
   return new Promise((resolve, reject) => {

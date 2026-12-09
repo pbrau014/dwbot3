@@ -62,12 +62,12 @@ export function sanitizeSupportDiagnostics(input = {}) {
   const gateway = health.discordGateway && typeof health.discordGateway === 'object' ? health.discordGateway : {};
   const sleepGuard = health.activeSessionSleepGuard && typeof health.activeSessionSleepGuard === 'object' ? health.activeSessionSleepGuard : {};
   const sessionLifecycle = health.sessionLifecycle && typeof health.sessionLifecycle === 'object' ? health.sessionLifecycle : {};
-  const participantViewerEvents = sanitizeParticipantDiagnosticEvents(Array.isArray(input.participantViewerEvents) ? input.participantViewerEvents : []);
+  const checkedDate = input.createdAt instanceof Date ? input.createdAt : new Date(input.createdAt);
+  if (!Number.isFinite(checkedDate.getTime())) throw new Error('Support bundle timestamp is invalid.');
+  const participantViewerEvents = sanitizeParticipantDiagnosticEvents(Array.isArray(input.participantViewerEvents) ? input.participantViewerEvents : [], { now: checkedDate.getTime() });
   const participantViewerEventsState = input.participantViewerEventsState === 'unavailable'
     ? 'unavailable' : participantViewerEvents.length > 0 ? 'included' : 'empty';
   const directCommunication = sanitizeDirectCommunicationDiagnostics(input.directCommunication);
-  const checkedDate = input.createdAt instanceof Date ? input.createdAt : new Date(input.createdAt);
-  if (!Number.isFinite(checkedDate.getTime())) throw new Error('Support bundle timestamp is invalid.');
   return Object.freeze({
     schemaVersion: 3,
     createdAt: checkedDate.toISOString(),
@@ -126,7 +126,7 @@ export function createSupportBundleService({ getDiagnostics, getParticipantViewe
     try {
       const collected = await getParticipantViewerEvents();
       if (!Array.isArray(collected)) throw new TypeError('Reader diagnostics did not return a list.');
-      participantViewerEvents = sanitizeParticipantDiagnosticEvents(collected);
+      participantViewerEvents = sanitizeParticipantDiagnosticEvents(collected, { now: now.getTime() });
       participantViewerEventsState = participantViewerEvents.length ? 'included' : 'empty';
     } catch {}
     const diagnostics = sanitizeSupportDiagnostics({ ...(await getDiagnostics()), participantViewerEvents,

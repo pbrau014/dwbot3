@@ -14,12 +14,21 @@ import { createDeviceEnrollmentRegistry } from '../src/application/direct-commun
 
 async function withServer(fn, actor = { identity: 'synthetic-admin', role: 'administrator' }, extraOptions = {}) {
   const dataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'dwbot-organizer-api-'));
-  // This API fixture exercises setup persistence and HTTP behavior, not NTFS ACL enforcement.
-  const opened = openDatabase({ dataDir, secureDataDirectory: () => ({ applied: true }) });
-  const actorOption = actor === null ? {} : { resolveLocalActor: typeof actor === 'function' ? actor : async () => actor };
-  const app = await startLocalServer({ dataDir, opened, ...actorOption, ...extraOptions });
-  try { await fn({ app, opened }); }
-  finally { await app.close(); opened.close(); await fs.rm(dataDir, { recursive: true, force: true }); }
+  let opened;
+  let app;
+  try {
+    // This API fixture exercises setup persistence and HTTP behavior, not NTFS ACL enforcement.
+    opened = openDatabase({ dataDir, secureDataDirectory: () => ({ applied: true }) });
+    const actorOption = actor === null ? {} : { resolveLocalActor: typeof actor === 'function' ? actor : async () => actor };
+    app = await startLocalServer({ dataDir, opened, ...actorOption, ...extraOptions });
+    await fn({ app, opened });
+  } finally {
+    try { await app?.close(); }
+    finally {
+      try { opened?.close(); }
+      finally { await fs.rm(dataDir, { recursive: true, force: true }); }
+    }
+  }
 }
 
 async function establishSession(app) {
