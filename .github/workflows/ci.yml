@@ -39,7 +39,6 @@ jobs:
         uses: actions/setup-python@v7.1.0
         with:
           python-version: '3.13'
-          cache: false
 
       - name: Install Python test dependencies
         run: python -m pip install --disable-pip-version-check -r tests/contracts/python/requirements-test.txt
@@ -94,7 +93,6 @@ jobs:
         uses: actions/setup-python@v7.1.0
         with:
           python-version: '3.13'
-          cache: false
 
       - name: Install Pester 5 on the disposable hosted runner
         shell: pwsh
