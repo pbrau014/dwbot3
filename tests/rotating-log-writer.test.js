@@ -50,6 +50,18 @@ test('rolling logs reject unsafe filenames, directories, and size limits', async
   await assert.rejects(createRotatingLogWriter({ directory: os.tmpdir(), fileName: 'startup.log', maxBytes: 1 }), /configuration is invalid/);
 });
 
+test('rolling logs refuse hard-linked files before opening or rotating them', async () => {
+  await withDirectory(async (directory) => {
+    const original = path.join(directory, 'protected-original');
+    const file = path.join(directory, 'startup.log');
+    await fs.writeFile(original, 'protected contents');
+    await fs.link(original, file);
+    await assert.rejects(createRotatingLogWriter({ directory, fileName: 'startup.log' }), /private regular file/);
+    assert.equal(await fs.readFile(original, 'utf8'), 'protected contents');
+    assert.equal((await fs.stat(original)).nlink, 2);
+  });
+});
+
 test('rotation blocked by the filesystem reports the write failure and closes the stream', async () => {
   await withDirectory(async (directory) => {
     const logger = await createRotatingLogWriter({ directory, fileName: 'startup.log', maxBytes: 1024, fileCount: 2 });

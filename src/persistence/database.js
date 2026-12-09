@@ -5,7 +5,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
-import { assertLocalDataPath } from './local-data-path.js';
+import { assertLocalDataPath, assertPrivateDataFile } from './local-data-path.js';
 import { getCurrentTraceId } from '../context/trace-context.js';
 import { fileURLToPath } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
@@ -188,12 +188,15 @@ export function openDatabase(options = {}) {
   const env = options.env || process.env;
   const simulationMode = env.DWBOT_SIMULATION_MODE === '1';
   if (simulationMode) assertSyntheticTestDataDirectory({ env, dataDirectory: dataDir });
-  const databaseDirectory = path.join(dataDir, 'db');
-  const artifactsPath = path.join(dataDir, 'artifacts');
+  const databaseDirectory = assertLocalDataPath(path.join(dataDir, 'db'), env);
+  const artifactsPath = assertLocalDataPath(path.join(dataDir, 'artifacts'), env);
+  const databasePath = path.join(databaseDirectory, 'dwbot.sqlite3');
+  for (const suffix of ['', '-wal', '-shm', '-journal']) {
+    assertPrivateDataFile(databasePath + suffix, env);
+  }
   fs.mkdirSync(databaseDirectory, { recursive: true, mode: 0o700 });
   fs.mkdirSync(artifactsPath, { recursive: true, mode: 0o700 });
   const permissionResult = (options.secureDataDirectory ?? secureWindowsDataDirectory)(dataDir, options.permissionsOptions);
-  const databasePath = path.join(databaseDirectory, 'dwbot.sqlite3');
   const db = new DatabaseSync(databasePath, { timeout: SQLITE_BUSY_TIMEOUT_MS });
   const writeQueue = createWriteQueue();
   try {

@@ -227,6 +227,7 @@ test('pending authorization persists and suspension, reinstatement, rotation and
     assert.equal(createRegistry(options).getEnrollmentStatus(token).authorizationState, 'suspended');
     assert.equal(change('reinstate').authorizationState, 'approved');
     assert.equal(staleRegistry.authenticate(token).deviceId, deviceId);
+    assert.equal(staleRegistry.authorizeMessage({ sessionToken: token, envelope: envelope(deviceId, { sequence: 5 }) }).allowed, true);
     const nextKeys = makeKeyPair();
     const pem = nextKeys.publicKey.export({ type: 'spki', format: 'pem' });
     assert.throws(() => registry.rotateOwnDeviceKey({ sessionToken: token, publicKeyPem: pem }), /challenge/);
@@ -237,6 +238,9 @@ test('pending authorization persists and suspension, reinstatement, rotation and
       oldProof: signText(keys.privateKey, signedText), newProof: signText(nextKeys.privateKey, signedText) });
     assert.equal(staleRegistry.authenticate(token), null);
     assert.equal(registry.authenticate(rotated.sessionToken).deviceId, deviceId);
+    const firstAfterRotation = envelope(deviceId, { sequence: 0 });
+    assert.equal(staleRegistry.authorizeMessage({ sessionToken: rotated.sessionToken, envelope: firstAfterRotation }).allowed, true);
+    assert.equal(registry.authorizeMessage({ sessionToken: rotated.sessionToken, envelope: firstAfterRotation }).allowed, false);
     assert.equal(registry.getEnrollmentStatus(rotated.sessionToken, { includeRotation: true }).rotationChallenge, undefined);
     assert.equal(change('revoke').authorizationState, 'revoked');
     assert.equal(createRegistry(options).authenticate(rotated.sessionToken), null);

@@ -351,7 +351,7 @@ export function createDeviceEnrollmentRegistry({
     try { checked = validateProtocolEnvelope(envelope); }
     catch { return Object.freeze({ allowed: false, reason: 'invalid_envelope' }); }
     const device = devices.get(identity.deviceId);
-    if (!device) return Object.freeze({ allowed: false, reason: 'authentication_failed' });
+    if (!database && !device) return Object.freeze({ allowed: false, reason: 'authentication_failed' });
     const timestamp = now();
     const createdAt = Date.parse(checked.createdAt);
     const expiresAt = Date.parse(checked.expiresAt);
@@ -363,8 +363,10 @@ export function createDeviceEnrollmentRegistry({
         expiresAt - createdAt > MAX_MESSAGE_TTL_MS) {
       return Object.freeze({ allowed: false, reason: 'message_expired_or_clock_skewed' });
     }
-    if (!Number.isSafeInteger(checked.sequence) || checked.sequence <= device.lastSequence ||
-        device.seenMessageIds.has(checked.messageId)) {
+    // A persistent registry must use the current SQLite sequence and replay
+    // records, not a snapshot cached before another registry rotated the key.
+    if (!Number.isSafeInteger(checked.sequence) || (!database && (checked.sequence <= device.lastSequence ||
+        device.seenMessageIds.has(checked.messageId)))) {
       return Object.freeze({ allowed: false, reason: 'replay_or_sequence_regression' });
     }
     if (database) {
@@ -388,9 +390,11 @@ export function createDeviceEnrollmentRegistry({
       });
       if (!accepted) return Object.freeze({ allowed: false, reason: 'replay_or_sequence_regression' });
     }
-    device.lastSequence = checked.sequence;
-    device.seenMessageIds.add(checked.messageId);
-    if (device.seenMessageIds.size > 10_000) device.seenMessageIds.delete(device.seenMessageIds.values().next().value);
+    if (device) {
+      device.lastSequence = checked.sequence;
+      device.seenMessageIds.add(checked.messageId);
+      if (device.seenMessageIds.size > 10_000) device.seenMessageIds.delete(device.seenMessageIds.values().next().value);
+    }
     return Object.freeze({ allowed: true, identity });
   }
 
@@ -578,11 +582,17 @@ export function attachAuthenticatedWebSocketUpgradeGate({
       String(request.headers?.upgrade || '').toLowerCase() === 'websocket' &&
       String(request.headers?.connection || '').toLowerCase().split(/\s*,\s*/).includes('upgrade') &&
       request.headers?.['sec-websocket-version'] === '13' && decodedKey.length === 16;
-    const authorization = validHandshake && registry.authorizeUpgrade({
-      authorization: request.headers?.authorization,
-      origin: request.headers?.origin,
-      expectedOrigin,
-    });
+    let authorization;
+    try {
+      authorization = validHandshake && registry.authorizeUpgrade({
+        authorization: request.headers?.authorization,
+        origin: request.headers?.origin,
+        expectedOrigin,
+      });
+    } catch {
+      reject(socket);
+      return;
+    }
     if (!authorization?.allowed || !bearer) { reject(socket); return; }
     const connectionContext = Object.freeze({
       identity: authorization.identity,

@@ -306,6 +306,22 @@ test('Reader awaits approval, reconnects after suspension and interruption, rota
   } finally { await fixture.close(reader); }
 });
 
+test('expired Reader credentials cannot send a new request before the next heartbeat', async () => {
+  let now = START;
+  const fixture = await createFixture({ readerOptions: { clock: () => now } });
+  let reader;
+  try {
+    reader = fixture.createReaderClient();
+    await reader.connect();
+    await reader.sendHeartbeatPing();
+    const dispatched = fixture.messageDispatchCount();
+    now += 24 * 60 * 60 * 1000 + 1;
+    await assert.rejects(reader.requestSnapshot(), { code: 'protocol_v1_session_expired' });
+    assert.equal(reader.getStatus().state, 'EXPIRED');
+    assert.equal(fixture.messageDispatchCount(), dispatched);
+  } finally { await fixture.close(reader); }
+});
+
 test('Reader completes fail-closed enrollment, heartbeat, and verified signed-snapshot flow over loopback RFC6455', async () => {
   const fixture = await createFixture();
   let reader;

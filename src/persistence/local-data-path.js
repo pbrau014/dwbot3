@@ -14,6 +14,14 @@ function physicalPath(candidate) {
   try { return fs.realpathSync.native(candidate); }
   catch (error) {
     if (error.code !== 'ENOENT' || path.dirname(candidate) === candidate) throw error;
+    // realpath can report ENOENT for a dangling link, not just a missing file.
+    // Never treat an existing link as a harmless future path.
+    try {
+      fs.lstatSync(candidate);
+      throw new Error('DWBot3 storage contains an unresolved filesystem link.');
+    } catch (inspectionError) {
+      if (inspectionError.code !== 'ENOENT') throw inspectionError;
+    }
     return path.join(physicalPath(path.dirname(candidate)), path.basename(candidate));
   }
 }
@@ -37,6 +45,21 @@ export function assertIndependentDataPath(dataDir, env = process.env) {
     if (overlaps(resolved, root) || overlaps(physical, physicalPath(root))) {
       throw new Error('DWBot3 storage must be separate from existing DWBot and DWBot2 storage.');
     }
+  }
+  return resolved;
+}
+
+// Mutable files must not alias another application's files through a hard link,
+// even when their containing directory has an independent path.
+export function assertPrivateDataFile(filePath, env = process.env) {
+  const resolved = assertIndependentDataPath(filePath, env);
+  try {
+    const info = fs.lstatSync(resolved);
+    if (!info.isFile() || info.isSymbolicLink() || info.nlink !== 1) {
+      throw new Error('DWBot3 mutable storage requires a private regular file.');
+    }
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error;
   }
   return resolved;
 }
