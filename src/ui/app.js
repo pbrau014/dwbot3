@@ -1025,6 +1025,7 @@ async function refreshDirectCommunicationControls() {
         revoke.className = 'button secondary';
         revoke.textContent = 'Revoke';
         revoke.addEventListener('click', async () => {
+          if (!window.confirm('Permanently revoke this device and close its active connections? It will require a new enrollment.')) return;
           revoke.disabled = true;
           try {
             await requestJson(`/api/admin/direct-comms/devices/${encodeURIComponent(device.deviceId)}/revoke`, {
@@ -1998,14 +1999,16 @@ async function prepareParticipantTunnelCommands() {
     byId('copy-participant-tunnel-stop').disabled = false;
     byId('participant-tunnel-public-exposure-confirm-row').hidden = !dwbotControlled;
     byId('start-participant-tunnel').hidden = !dwbotControlled;
-    byId('stop-participant-tunnel').hidden = !dwbotControlled;
+    byId('stop-participant-tunnel').hidden = !dwbotControlled && result.control?.startedByThisProcess !== true;
     byId('cloudflared-local-check').hidden = result.provider !== 'cloudflare_tunnel';
     byId('tailscale-local-check').hidden = result.provider !== 'tailscale_funnel';
     participantTunnelStartedByThisProcess = result.control?.startedByThisProcess === true;
     byId('stop-participant-tunnel').disabled = !participantTunnelStartedByThisProcess;
     byId('participant-tunnel-public-exposure-confirm').checked = false;
-    byId('start-participant-tunnel').disabled = participantTunnelStartedByThisProcess;
-    status.textContent = dwbotControlled
+    byId('start-participant-tunnel').disabled = true;
+    status.textContent = dwbotControlled && result.provider === 'cloudflare_tunnel'
+      ? `Named Tunnel ${result.tunnelId}: save the HTTPS address first, store its token using Protected credentials, and confirm that your existing Cloudflare ingress targets the intended loopback service. DWBOT has not started the connector or verified the route.`
+      : dwbotControlled
       ? `Prepared for the isolated local gateway on port ${result.port}. DWBOT did not contact the provider or run either command. Review the public-exposure implications before copying.`
       : `Cloudflare command prepared for tunnel ${result.tunnelId}. Run it yourself from the Windows account configured for this named tunnel, keep that terminal open, and stop it there with Ctrl+C. DWBOT did not contact Cloudflare or run the command.`;
     status.dataset.state = 'success';
@@ -2082,7 +2085,7 @@ async function startParticipantTunnel() {
   let started = false;
   resetParticipantGatewayExternalCheckControls();
   startButton.disabled = true;
-  status.textContent = 'DWBOT is requesting the explicitly approved Tailscale command…';
+  status.textContent = 'DWBOT is requesting the explicitly approved tunnel start…';
   try {
     const result = await requestJson('/api/setup/participant-gateway/tunnel/start', {
       method: 'POST', body: JSON.stringify({ acknowledgePublicExposure: true }),
@@ -2092,7 +2095,7 @@ async function startParticipantTunnel() {
     byId('stop-participant-tunnel').disabled = false;
     if (result.publicUrl) byId('participant-gateway-public-url').value = result.publicUrl;
     status.textContent = result.publicUrl
-      ? `Tailscale accepted the start command for the isolated gateway on port ${result.gatewayPort}. ${result.addressSaved ? 'DWBOT saved the returned public address locally.' : 'The returned public address could not be saved automatically; use the address field and Save connection address.'} Route reachability is still unverified; run the separate check and confirm from an external participant network.`
+      ? `The provider accepted the start request for the isolated gateway on port ${result.gatewayPort}. ${result.addressSaved ? 'DWBOT saved the returned public address locally.' : 'The returned public address could not be saved automatically; use the address field and Save connection address.'} Route reachability is still unverified; run the separate check and confirm from an external participant network.`
       : `Tailscale accepted the start command for the isolated gateway on port ${result.gatewayPort}, but its public address was not included in the command output. Run “tailscale funnel status” on the owner machine, enter the HTTPS address, save it, and run the separate check.`;
     status.dataset.state = 'success';
   } catch (error) {
@@ -2112,7 +2115,7 @@ async function stopParticipantTunnel() {
     await requestJson('/api/setup/participant-gateway/tunnel/stop', { method: 'POST', body: '{}' });
     participantTunnelStartedByThisProcess = false;
     byId('start-participant-tunnel').disabled = !sessionToken || !byId('participant-tunnel-public-exposure-confirm').checked;
-    status.textContent = 'DWBOT asked Tailscale to stop the Funnel route it started in this process. Route verification is cleared.';
+    status.textContent = 'DWBOT stopped the tunnel it started in this process. Route verification is cleared.';
     status.dataset.state = 'success';
   } catch (error) {
     status.textContent = userFacingError(error?.message, 'DWBOT could not stop the tunnel. Review the displayed stop command and verify what it would affect before using it manually.');

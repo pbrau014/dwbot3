@@ -242,6 +242,7 @@ export function createDirectCommunicationSessionHandler({
           if (advance.changed) await onAck(advance.record);
         } else {
           const responses = await onMessage(envelope, identity);
+          if (closed) return;
           if (Array.isArray(responses) || (responses !== null && typeof responses === 'object')) {
             if (typeof transport.send !== 'function') throw new Error('response_transport_unavailable');
             const outgoing = Array.isArray(responses) ? responses : [responses];
@@ -257,6 +258,7 @@ export function createDirectCommunicationSessionHandler({
               validatedResponses.push(checked);
             }
             for (const response of validatedResponses) {
+              if (closed) return;
               await transport.send(socket, response);
             }
           }

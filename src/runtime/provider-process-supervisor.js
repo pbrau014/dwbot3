@@ -140,6 +140,7 @@ export function createProviderProcessSupervisor({
     const isExpectedExecutable = typeof executable === 'string' && isAbsolute(executable, platform) &&
       path.win32.basename(executable).toLowerCase() === expectedName;
     if (!isExpectedExecutable) return Object.freeze({ state: 'provider_unavailable' });
+    if (killSwitch) return Object.freeze({ state: 'kill_switch_active' });
 
     let child;
     try {

@@ -10,10 +10,11 @@ test('loads only allowlisted provider credentials into a temporary in-memory run
       return name === 'ocr-space-api-key' ? 'synthetic-ocr-key' : null;
     } },
   });
-  assert.deepEqual(reads.sort(), ['azure-document-intelligence-key', 'ocr-space-api-key']);
+  assert.deepEqual(reads.sort(), ['azure-document-intelligence-key', 'cloudflare-tunnel-token', 'ocr-space-api-key']);
   assert.equal(runtime.status, 'partially_configured');
   assert.equal(runtime.credentialStore.hasCredential('ocr-space'), true);
   assert.equal(runtime.credentialStore.hasCredential('azure-document-intelligence'), false);
+  assert.equal(runtime.credentialStore.hasCredential('cloudflare-tunnel'), false);
   assert.equal(runtime.credentialStore.hasCredential('unknown-provider'), false);
   assert.equal(JSON.stringify({ status: runtime.status }).includes('synthetic-ocr-key'), false);
   runtime.clear();

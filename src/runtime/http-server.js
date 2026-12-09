@@ -61,6 +61,7 @@ import { createTrack3MessageHandler } from '../application/track3-message-handle
 import { createParticipantGatewayRouteReadiness } from '../application/participant-gateway-route-readiness.js';
 import { buildParticipantTunnelCommandGuidance } from '../application/participant-tunnel-command-guidance.js';
 import { createParticipantTunnelControl } from '../application/participant-tunnel-control.js';
+import { createManagedCloudflareTunnel } from './cloudflare-managed-tunnel.js';
 import { createTailscaleFunnelCommandRunner } from './tailscale-funnel-command-runner.js';
 import { createTailscaleAvailabilityChecker } from './tailscale-availability-checker.js';
 import { createCloudflaredAvailabilityChecker } from './cloudflared-availability-checker.js';
@@ -1013,6 +1014,12 @@ export async function startLocalServer(options = {}) {
     }
     apiServices.participantTunnelControl ||= createParticipantTunnelControl({
       runCommand: options.tailscaleCommandRunner || createTailscaleFunnelCommandRunner(),
+      cloudflareLifecycle: !simulationMode && runtimeEnv.DWBOT_TEST_MODE !== '1' ? createManagedCloudflareTunnel({
+        store: options.credentialStore,
+        environment: runtimeEnv,
+        getGatewayStatus: () => participantGatewayServer?.address?.address === '127.0.0.1'
+          ? participantGatewayServer.getStatus() : { state: 'unavailable' },
+      }) : null,
     });
     const keepMostRecent = 5;
     backupControls = createBackupControls({ opened, applicationVersion, keepMostRecent });
@@ -1030,13 +1037,14 @@ export async function startLocalServer(options = {}) {
     await backupScheduler.start();
     apiServices.supportBundle ||= createSupportBundleService({
       getDiagnostics: () => {
-        const tunnelStarted = apiServices.participantTunnelControl?.getStatus?.().startedByThisProcess === true;
+        const tunnelStatus = apiServices.participantTunnelControl?.getStatus?.();
+        const tunnelStarted = tunnelStatus?.startedByThisProcess === true;
         const directCommunicationStarted = apiServices.directCommunicationServer?.getStatus?.().enabled === true;
         return {
           applicationVersion,
           directCommunication: {
             connectionState: directCommunicationStarted ? 'CONFIGURED' : 'DISABLED',
-            provider: tunnelStarted ? 'tailscale_funnel' : 'none',
+            provider: tunnelStarted ? (tunnelStatus.activeProvider || 'tailscale_funnel') : 'none',
             reason: directCommunicationStarted || tunnelStarted ? 'route_unverified' : 'operator_action_required',
           },
           health: {
@@ -1241,7 +1249,12 @@ export async function startLocalServer(options = {}) {
             return;
           }
           directCommunicationKillSwitch.active = true;
-          await communicationServer.activateKillSwitch();
+          const cleanup = await Promise.allSettled([
+            Promise.resolve().then(() => communicationServer.activateKillSwitch()),
+            Promise.resolve().then(() => apiServices.participantTunnelControl?.cleanup?.()),
+          ]);
+          apiServices.participantGatewayRouteReadiness?.invalidate?.();
+          if (cleanup.some((outcome) => outcome.status === 'rejected')) throw new Error('Communication cleanup failed.');
           sendJson(response, 200, {
             activated: true,
             server: communicationServer.getStatus?.() || { enabled: false, state: 'stopped' },
@@ -1320,10 +1333,14 @@ export async function startLocalServer(options = {}) {
               sendJson(response, 400, { error: 'invalid_direct_communication_rotation_request' });
               return;
             }
-            const rotated = registry.rotateDeviceKey({
-              actor: access.actor, deviceId, publicKeyPem: body.publicKeyPem,
-              oldProof: body.oldProof, newProof: body.newProof,
-            });
+            const communicationServer = apiServices.directCommunicationServer;
+            if (communicationServer && typeof communicationServer.rotateDeviceKey !== 'function') {
+              sendJson(response, 503, { error: 'direct_communication_rotation_unavailable' });
+              return;
+            }
+            const rotation = { actor: access.actor, deviceId, publicKeyPem: body.publicKeyPem,
+              oldProof: body.oldProof, newProof: body.newProof };
+            const rotated = communicationServer ? communicationServer.rotateDeviceKey(rotation) : registry.rotateDeviceKey(rotation);
             sendJson(response, 200, rotated);
             return;
           }
@@ -2022,7 +2039,10 @@ export async function startLocalServer(options = {}) {
             sendJson(response, 409, { error: guidance.status }); return;
           }
           if (guidance.status !== 'available') { sendJson(response, 503, { error: 'gateway_port_unavailable' }); return; }
-          sendJson(response, 200, { ...guidance, control: apiServices.participantTunnelControl.getStatus() });
+          const control = apiServices.participantTunnelControl.getStatus();
+          const activationMode = selectedProvider === 'cloudflare_tunnel' && control.cloudflareManagedAvailable
+            ? 'dwbot_controlled' : guidance.activationMode;
+          sendJson(response, 200, { ...guidance, activationMode, control });
         } catch {
           sendJson(response, 503, { error: 'tunnel_command_guidance_unavailable' });
         }
@@ -2147,8 +2167,15 @@ export async function startLocalServer(options = {}) {
           const setupComplete = answers.participant_connection_mode?.choiceId === 'managed_tunnel' &&
             answers.tunnel_privacy_and_cost_acknowledgement === true &&
             answers.tunnel_provider_setup_progress?.choiceId === 'operator_steps_complete';
+          if (simulationMode || runtimeEnv.DWBOT_TEST_MODE === '1' && provider === 'cloudflare_tunnel') {
+            sendJson(response, 409, { error: 'disabled_in_simulation' }); return;
+          }
+          const routeHost = apiServices.participantGatewayRouteReadiness?.getStatus?.()?.routeHost;
           const result = await apiServices.participantTunnelControl.start({
             provider, port: participantGatewayServer?.getStatus?.().port, setupComplete, acknowledgePublicExposure: true,
+            tunnelId: answers.cloudflare_tunnel_id,
+            publicEndpoint: routeHost ? `https://${routeHost}` : null,
+            cwd: opened.dataDir,
           });
           if (result.state !== 'start_requested') {
             const status = result.state === 'provider_not_supported' ? 409 : result.state === 'start_failed' ? 503 : 409;
@@ -2168,7 +2195,7 @@ export async function startLocalServer(options = {}) {
             } catch { addressSaved = false; }
           }
           await apiServices.adminAuditHistory.append({ actor: access.actor, action: 'participant.gateway_tunnel.start',
-            targetType: 'participant_gateway', targetId: 'owner_gateway', after: { provider: 'tailscale_funnel', gatewayPort: participantGatewayServer.getStatus().port,
+            targetType: 'participant_gateway', targetId: 'owner_gateway', after: { provider, gatewayPort: participantGatewayServer.getStatus().port,
               routeHost: publicUrl ? new URL(publicUrl).host.toLowerCase() : null, addressSaved, state: 'start_requested' } });
           sendJson(response, 200, { state: 'start_requested', routeState: 'pending', gatewayPort: participantGatewayServer.getStatus().port, publicUrl, addressSaved });
         } catch {
@@ -2187,13 +2214,14 @@ export async function startLocalServer(options = {}) {
         try {
           const body = await readJsonBody(request, 1024);
           if (!hasOnlyKeys(body, [], [])) { sendJson(response, 400, { error: 'invalid_tunnel_stop_request' }); return; }
-          const result = await apiServices.participantTunnelControl.stop({ provider: 'tailscale_funnel' });
+          const provider = apiServices.participantTunnelControl.getStatus().activeProvider || 'tailscale_funnel';
+          const result = await apiServices.participantTunnelControl.stop({ provider });
           if (result.state !== 'stop_requested') {
             sendJson(response, result.state === 'not_started_by_this_process' ? 409 : 503, { error: result.state }); return;
           }
           apiServices.participantGatewayRouteReadiness?.invalidate?.();
           await apiServices.adminAuditHistory.append({ actor: access.actor, action: 'participant.gateway_tunnel.stop',
-            targetType: 'participant_gateway', targetId: 'owner_gateway', after: { provider: 'tailscale_funnel', state: 'stop_requested' } });
+            targetType: 'participant_gateway', targetId: 'owner_gateway', after: { provider, state: 'stop_requested' } });
           sendJson(response, 200, { state: 'stop_requested', routeState: 'pending' });
         } catch {
           sendJson(response, 503, { error: 'tunnel_stop_unavailable' });
@@ -3782,6 +3810,7 @@ if (publicationTargetMatch && request.method === 'GET') {
           publicationPumpPromise,
           publicationRuntime,
           participantGatewayServer,
+          participantTunnelControl: apiServices.participantTunnelControl,
           directCommunicationServer,
           participantReplayHistoryClient,
           backupScheduler,
@@ -3804,6 +3833,7 @@ if (publicationTargetMatch && request.method === 'GET') {
         publicationPumpPromise,
         publicationRuntime,
         participantGatewayServer,
+        participantTunnelControl: apiServices.participantTunnelControl,
         directCommunicationServer,
         participantReplayHistoryClient,
         backupScheduler,
@@ -3828,6 +3858,7 @@ async function closeLocalServerResources({
   publicationRuntime,
   activeSessionSleepGuard,
   participantGatewayServer,
+  participantTunnelControl,
   directCommunicationServer,
   participantReplayHistoryClient,
   backupScheduler,
@@ -3851,6 +3882,7 @@ async function closeLocalServerResources({
   await attempt('Active session sleep guard cleanup', () => activeSessionSleepGuard?.stop());
   await attempt('Publication worker completion', () => publicationPumpPromise);
   await attempt('Publication runtime cleanup', () => publicationRuntime?.close());
+  await attempt('Owned participant tunnel cleanup', () => participantTunnelControl?.cleanup?.());
   await attempt('Participant gateway cleanup', () => participantGatewayServer?.close?.());
   await attempt('Direct communication server cleanup', () => directCommunicationServer?.close?.());
   await attempt('Replay reconciliation client cleanup', () => participantReplayHistoryClient?.clear());

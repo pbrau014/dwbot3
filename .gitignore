@@ -36,6 +36,7 @@ __pycache__/
 *.pfx
 *.pem
 *token*
+!/src/runtime/discord-bot-token-validator.js
 secrets/
 .pytest_cache/
 *.tmp

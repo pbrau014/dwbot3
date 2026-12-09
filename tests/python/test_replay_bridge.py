@@ -36,39 +36,6 @@ class ReplayIdentityTests(unittest.TestCase):
         result = bridge.battle_results_json({'players': {'123456': {'stats': {}}}})
         self.assertEqual(result['players'][0]['accountDbId'], '123456')
 
-    def test_exact_build_decoder_preserves_negative_training_entities_without_participant_identity(self):
-        schema = bridge.exact_schema_for_build('13533378')
-        public_names = schema['CLIENT_PUBLIC_RESULTS']
-        players = {}
-        for entity_id in (-268369920, 123456):
-            values = [None] * len(public_names)
-            values[public_names.index('account_db_id')] = entity_id
-            values[public_names.index('damage')] = 10
-            players[str(entity_id)] = values
-        private_names = schema['PLAYER_PRIVATE_RESULTS']
-        private = [None] * len(private_names)
-        for field, schema_key in (('init_economics', 'INIT_ECONOMICS'), ('common_economics', 'COMMON_ECONOMICS'), ('subtotal_economics', 'SUBTOTAL_ECONOMICS')):
-            private[private_names.index(field)] = [None] * len(schema[schema_key])
-        common = [None] * len(schema['COMMON_RESULTS'])
-        result = decode_battle_results({'playersPublicInfo': players, 'privateDataList': private, 'commonList': common, 'accountDBID': 123456}, schema, '13533378')
-        bot = next(player for player in result['players'] if player['entityId'] == '-268369920')
-        self.assertIsNone(bot['accountDbId'])
-        self.assertEqual(bot['stats']['damage'], 10)
-        self.assertEqual(len(result['players']), 2)
-
-    def test_exact_build_decoder_rejects_player_key_field_mismatch(self):
-        schema = bridge.exact_schema_for_build('13533378')
-        public_names = schema['CLIENT_PUBLIC_RESULTS']
-        values = [None] * len(public_names)
-        values[public_names.index('account_db_id')] = 987654
-        private_names = schema['PLAYER_PRIVATE_RESULTS']
-        private = [None] * len(private_names)
-        for field, schema_key in (('init_economics', 'INIT_ECONOMICS'), ('common_economics', 'COMMON_ECONOMICS'), ('subtotal_economics', 'SUBTOTAL_ECONOMICS')):
-            private[private_names.index(field)] = [None] * len(schema[schema_key])
-        common = [None] * len(schema['COMMON_RESULTS'])
-        with self.assertRaisesRegex(ValueError, 'entity key and player field disagree'):
-            decode_battle_results({'playersPublicInfo': {'123456': values}, 'privateDataList': private, 'commonList': common, 'accountDBID': 123456}, schema, '13533378')
-
 
 class RibbonSlotPresenceTests(unittest.TestCase):
     def test_explicit_zero_positive_and_missing_slots_are_distinct(self):
@@ -101,8 +68,56 @@ class RibbonSlotPresenceTests(unittest.TestCase):
         self.assertEqual(len(ribbons), 60)
         self.assertTrue(all(value is None for value in ribbons.values()))
 
-    def test_exact_build_decoder_retains_raw_ribbon_slot_states(self):
-        schema = bridge.exact_schema_for_build("13533378")
+
+class SyntheticDecoderTests(unittest.TestCase):
+    def decoder_schema(self):
+        # Independently generated field names; not a copy of any game build.
+        # The public array is long enough to exercise the documented ribbon slots.
+        return {
+            'VERSION': {'BUILD': 'synthetic-decoder'},
+            'CLIENT_PUBLIC_RESULTS': ['account_db_id', 'damage'] + [f'synthetic_field_{i}' for i in range(2, 541)],
+            'PLAYER_PRIVATE_RESULTS': ['init_economics', 'common_economics', 'subtotal_economics'],
+            'INIT_ECONOMICS': ['synthetic_initial'],
+            'COMMON_ECONOMICS': ['synthetic_common'],
+            'SUBTOTAL_ECONOMICS': ['synthetic_subtotal'],
+            'COMMON_RESULTS': ['synthetic_result'],
+        }
+
+    def test_decoder_preserves_negative_training_entities_without_participant_identity(self):
+        schema = self.decoder_schema()
+        public_names = schema['CLIENT_PUBLIC_RESULTS']
+        players = {}
+        for entity_id in (-268369920, 123456):
+            values = [None] * len(public_names)
+            values[public_names.index('account_db_id')] = entity_id
+            values[public_names.index('damage')] = 10
+            players[str(entity_id)] = values
+        private_names = schema['PLAYER_PRIVATE_RESULTS']
+        private = [None] * len(private_names)
+        for field, schema_key in (('init_economics', 'INIT_ECONOMICS'), ('common_economics', 'COMMON_ECONOMICS'), ('subtotal_economics', 'SUBTOTAL_ECONOMICS')):
+            private[private_names.index(field)] = [None] * len(schema[schema_key])
+        common = [None] * len(schema['COMMON_RESULTS'])
+        result = decode_battle_results({'playersPublicInfo': players, 'privateDataList': private, 'commonList': common, 'accountDBID': 123456}, schema, schema['VERSION']['BUILD'])
+        bot = next(player for player in result['players'] if player['entityId'] == '-268369920')
+        self.assertIsNone(bot['accountDbId'])
+        self.assertEqual(bot['stats']['damage'], 10)
+        self.assertEqual(len(result['players']), 2)
+
+    def test_decoder_rejects_player_key_field_mismatch(self):
+        schema = self.decoder_schema()
+        public_names = schema['CLIENT_PUBLIC_RESULTS']
+        values = [None] * len(public_names)
+        values[public_names.index('account_db_id')] = 987654
+        private_names = schema['PLAYER_PRIVATE_RESULTS']
+        private = [None] * len(private_names)
+        for field, schema_key in (('init_economics', 'INIT_ECONOMICS'), ('common_economics', 'COMMON_ECONOMICS'), ('subtotal_economics', 'SUBTOTAL_ECONOMICS')):
+            private[private_names.index(field)] = [None] * len(schema[schema_key])
+        common = [None] * len(schema['COMMON_RESULTS'])
+        with self.assertRaisesRegex(ValueError, 'entity key and player field disagree'):
+            decode_battle_results({'playersPublicInfo': {'123456': values}, 'privateDataList': private, 'commonList': common, 'accountDBID': 123456}, schema, schema['VERSION']['BUILD'])
+
+    def test_decoder_retains_raw_ribbon_slot_states(self):
+        schema = self.decoder_schema()
         fields = schema["CLIENT_PUBLIC_RESULTS"]
         raw_player = [None] * len(fields)
         raw_player[fields.index("account_db_id")] = 123456
@@ -113,11 +128,27 @@ class RibbonSlotPresenceTests(unittest.TestCase):
         for field, schema_key in (("init_economics", "INIT_ECONOMICS"), ("common_economics", "COMMON_ECONOMICS"), ("subtotal_economics", "SUBTOTAL_ECONOMICS")):
             private[private_fields.index(field)] = [None] * len(schema[schema_key])
         common = [None] * len(schema["COMMON_RESULTS"])
-        decoded = decode_battle_results({"playersPublicInfo": {"123456": raw_player}, "privateDataList": private, "commonList": common, "accountDBID": 123456}, schema, "13533378")
+        decoded = decode_battle_results({"playersPublicInfo": {"123456": raw_player}, "privateDataList": private, "commonList": common, "accountDBID": 123456}, schema, schema["VERSION"]["BUILD"])
         ribbons = decoded["players"][0]["ribbonCounts"]
         self.assertEqual(ribbons["0"], 0)
         self.assertIsNone(ribbons["1"])
         self.assertEqual(ribbons["2"], 2)
+
+
+class ExactBuildDecoderTests(SyntheticDecoderTests):
+    @classmethod
+    def setUpClass(cls):
+        reference_dir = bridge_path.parents[3] / 'data' / 'reference' / 'game-data' / '13533378'
+        if not reference_dir.exists():
+            raise unittest.SkipTest('Authorized exact-build 13533378 reference directory is absent; synthetic decoder tests still run.')
+        # Missing files, bad hashes, or invalid provenance in an existing directory are failures.
+        cls.reference_schema = bridge.exact_schema_for_build('13533378')
+        if cls.reference_schema is None:
+            raise AssertionError('Pinned exact-build schema is unavailable')
+
+    def decoder_schema(self):
+        return self.reference_schema
+
 
 if __name__ == '__main__':
     unittest.main()

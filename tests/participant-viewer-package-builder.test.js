@@ -23,6 +23,7 @@ async function fixture() {
   for (const relative of [
     'src/config/runtime-feature-state.js',
     'src/persistence/local-data-path.js',
+    'src/application/direct-communication-foundation.js',
     'src/runtime/participant-viewer.js', 'src/runtime/participant-viewer-host.js', 'src/runtime/launcher.js', 'src/runtime/rotating-log-writer.js', 'src/persistence/atomic-file.js',
     'src/participant-viewer/replay-upload-outbox.js',
     'src/participant-viewer', 'src/domain/field-candidate-parser.js', 'src/domain/image-contract.js',
