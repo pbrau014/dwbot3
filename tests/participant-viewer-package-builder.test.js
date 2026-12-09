@@ -39,7 +39,7 @@ async function fixture() {
   const nodeBytes = Buffer.from('synthetic-node-runtime');
   await writeFile(nodeExePath, nodeBytes);
   const nodeRuntimeManifestPath = path.join(runtimeRoot, 'dwbot-node-runtime-manifest.json');
-  await writeFile(nodeRuntimeManifestPath, JSON.stringify({ runtime: { version: '26.13.1', platform: 'win32', architecture: 'x64', nodeExeSha256: createHash('sha256').update(nodeBytes).digest('hex') } }));
+  await writeFile(nodeRuntimeManifestPath, JSON.stringify({ runtime: { version: '26.15.0', platform: 'win32', architecture: 'x64', nodeExeSha256: createHash('sha256').update(nodeBytes).digest('hex') } }));
   return { root, packageRoot, outputPath, nodeExePath, nodeRuntimeManifestPath };
 }
 
@@ -164,7 +164,7 @@ test('rejects a runtime whose bytes do not match its pinned manifest and leaves 
   assert.equal(typeof buildParticipantViewerPackage, 'function', 'participant viewer package builder must exist');
   const f = await fixture();
   try {
-    await writeFile(f.nodeRuntimeManifestPath, JSON.stringify({ runtime: { version: '26.13.1', platform: 'win32', architecture: 'x64', nodeExeSha256: '0'.repeat(64) } }));
+    await writeFile(f.nodeRuntimeManifestPath, JSON.stringify({ runtime: { version: '26.15.0', platform: 'win32', architecture: 'x64', nodeExeSha256: '0'.repeat(64) } }));
     await assert.rejects(buildParticipantViewerPackage({ projectRoot: f.root, nodeExePath: f.nodeExePath, nodeRuntimeManifestPath: f.nodeRuntimeManifestPath,
       outputPath: f.outputPath, gatewayUrl: 'https://gateway.example/v1', eventCode: 'PILOT_1' }), /hash-verified/);
     await assert.rejects(readdir(f.outputPath));

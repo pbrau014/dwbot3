@@ -121,7 +121,7 @@ async function inventory(root) {
   return files.sort((left, right) => left.path.localeCompare(right.path));
 }
 
-export async function buildParticipantViewerPackage({ projectRoot, nodeExePath, nodeRuntimeManifestPath, outputPath, outputRoot, runtimeRoot, gatewayUrl, eventCode, displayName = eventCode, snapshotPublicKeyPem = null, snapshotKeyId = null, initialSnapshotEnvelope = null, builtAt = new Date() } = {}) {
+export async function buildParticipantViewerPackage({ projectRoot, nodeExePath, nodeRuntimeManifestPath, outputPath, outputRoot, runtimeRoot, gatewayUrl, eventCode, displayName = eventCode, snapshotPublicKeyPem = null, snapshotKeyId = null, initialSnapshotEnvelope = null, standalone = false, expectedStageManifestSha256 = null, builtAt = new Date() } = {}) {
   if (!projectRoot || !nodeExePath || !nodeRuntimeManifestPath || !outputPath) throw new Error('Project, verified Node runtime, and participant package output paths are required.');
   const project = path.resolve(projectRoot);
   const distRoot = path.resolve(project, 'packaging', 'windows', 'dist');
@@ -142,14 +142,61 @@ export async function buildParticipantViewerPackage({ projectRoot, nodeExePath, 
   try { runtimeManifest = JSON.parse(await readFile(runtimeManifestPath, 'utf8')); } catch { throw new Error('Node runtime manifest must contain valid JSON.'); }
   const nodeHash = createHash('sha256').update(await readFile(nodePath)).digest('hex');
   const runtime = runtimeManifest.runtime;
-  if (!runtime || runtime.platform !== 'win32' || runtime.architecture !== 'x64' || runtime.version !== '26.13.1' ||
+  if (!runtime || runtime.platform !== 'win32' || runtime.architecture !== 'x64' || runtime.version !== '26.15.0' ||
       typeof runtime.nodeExeSha256 !== 'string' || runtime.nodeExeSha256.toLowerCase() !== nodeHash || nodeInfo.size === 0 || runtimeInfo.size === 0) {
     throw new Error('Participant package Node runtime does not match the pinned, hash-verified Windows x64 runtime.');
   }
+  let standaloneStage = null;
+  if (!standalone && expectedStageManifestSha256 !== null) throw new Error('A source stage pin requires standalone mode.');
+  if (standalone) {
+    if (typeof expectedStageManifestSha256 !== 'string' || !/^[a-f0-9]{64}$/.test(expectedStageManifestSha256)) throw new Error('Standalone Reader requires an independently supplied stage manifest hash.');
+    if (!outputRoot || destinationRoot === project || isInside(project, destinationRoot) || isInside(destinationRoot, project)) throw new Error('Standalone Reader output must be separate from the source stage.');
+    if (gatewayUrl || eventCode || displayName || snapshotPublicKeyPem || snapshotKeyId || initialSnapshotEnvelope) throw new Error('Standalone Reader must not contain event configuration or trust material.');
+    if (nodePath !== path.join(project, 'node', 'node.exe') || runtimeManifestPath !== path.join(project, 'node', 'dwbot-node-runtime-manifest.json')) throw new Error('Standalone Reader requires the staged Node runtime.');
+    const stageManifestPath = path.join(project, 'application-stage-manifest.json');
+    await regularFile(stageManifestPath, 'application stage manifest');
+    const stageBytes = await readFile(stageManifestPath);
+    if (createHash('sha256').update(stageBytes).digest('hex') !== expectedStageManifestSha256) throw new Error('Standalone stage manifest hash mismatch.');
+    standaloneStage = JSON.parse(stageBytes.toString('utf8'));
+    if (standaloneStage.packageKind !== 'windows-application-stage' || standaloneStage.fullInstallerBuilt !== false ||
+        standaloneStage.productionBuildGuards?.syntheticTestModeEnabled !== false ||
+        !/^[a-f0-9]{40,64}$/.test(standaloneStage.sourceRevision?.commitId || '') || standaloneStage.sourceRevision.worktreeDirty !== false ||
+        !Array.isArray(standaloneStage.files)) throw new Error('Standalone Reader requires a clean production-guarded application stage.');
+    const lockPath = path.join(project, 'packaging', 'windows', 'runtime-lock.json');
+    await regularFile(lockPath, 'runtime lock');
+    const lock = JSON.parse(await readFile(lockPath, 'utf8'));
+    if (lock.runtime?.nodeExeSha256 !== nodeHash || lock.runtime.version !== runtime.version ||
+        lock.runtime.platform !== 'win32' || lock.runtime.architecture !== 'x64' ||
+        !/^[A-F0-9]{40,64}$/.test(lock.runtime.independentCandidateVerification?.signerFingerprint || '') ||
+        !/^[a-f0-9]{64}$/.test(lock.runtime.independentCandidateVerification?.signedChecksumsSha256 || '') ||
+        !/^[a-f0-9]{64}$/.test(lock.runtime.independentCandidateVerification?.verifiedChecksumsSha256 || '') ||
+        !/^[a-f0-9]{40}$/.test(lock.runtime.releaseSigningKeyring?.commit || '') ||
+        !/^[a-f0-9]{40}$/.test(lock.runtime.releaseSigningKeyring?.gitBlobSha1 || '') ||
+        runtime.officialShasumsSignatureIndependentlyVerified !== true ||
+        runtime.sha256 !== lock.runtime.archiveSha256FromOfficialSignedShasums ||
+        runtime.shasumsVerification?.signerFingerprint !== lock.runtime.independentCandidateVerification?.signerFingerprint ||
+        runtime.shasumsVerification?.signedChecksumsSha256 !== lock.runtime.independentCandidateVerification?.signedChecksumsSha256 ||
+        runtime.shasumsVerification?.verifiedChecksumsSha256 !== lock.runtime.independentCandidateVerification?.verifiedChecksumsSha256 ||
+        runtime.shasumsVerification?.keyringCommit !== lock.runtime.releaseSigningKeyring?.commit ||
+        runtime.shasumsVerification?.keyringGitBlobSha1 !== lock.runtime.releaseSigningKeyring?.gitBlobSha1 ||
+        !/^[a-f0-9]{64}$/.test(runtime.shasumsVerification?.keyringSha256 || '')) throw new Error('Standalone Node runtime does not match the committed runtime lock.');
+    const expected = new Map();
+    for (const record of standaloneStage.files) {
+      if (typeof record.path !== 'string' || /[\\:\u0000-\u001f]/.test(record.path) || record.path.startsWith('/') || record.path.split('/').some(part => !part || part === '.' || part === '..') || expected.has(record.path.toLowerCase()) || !/^[a-f0-9]{64}$/.test(record.sha256) || !Number.isSafeInteger(record.bytes) || record.bytes < 0) throw new Error('Invalid standalone stage inventory.');
+      expected.set(record.path.toLowerCase(), record);
+    }
+    const required = ['packaging/windows/runtime-lock.json', 'package-lock.json', 'node/node.exe', 'node/dwbot-node-runtime-manifest.json', 'node/LICENSE', 'LICENSE'];
+    for (const relative of required) {
+      const record = expected.get(relative.toLowerCase());
+      const file = path.join(project, ...relative.split('/'));
+      const info = await regularFile(file, relative);
+      if (record?.path !== relative || info.size !== record.bytes || createHash('sha256').update(await readFile(file)).digest('hex') !== record.sha256) throw new Error('Standalone stage inventory mismatch: '+relative);
+    }
+  }
   const safeGatewayUrl = validateGatewayUrl(gatewayUrl);
-  const safeEventCode = validateEventCode(eventCode);
-  if (typeof displayName !== 'string' || !displayName.trim() || displayName.length > 80 || /[<>\u0000-\u001f]/.test(displayName)) throw new Error('Participant event display name is invalid.');
-  const safeDisplayName = displayName.trim();
+  const safeEventCode = standalone ? null : validateEventCode(eventCode);
+  if (!standalone && (typeof displayName !== 'string' || !displayName.trim() || displayName.length > 80 || /[<>\u0000-\u001f]/.test(displayName))) throw new Error('Participant event display name is invalid.');
+  const safeDisplayName = standalone ? null : displayName.trim();
   let trustedPublicKey = null;
   if ((snapshotPublicKeyPem === null) !== (snapshotKeyId === null)) throw new Error('Signed-update public key and key ID must be supplied together.');
   if (snapshotPublicKeyPem !== null) {
@@ -157,7 +204,7 @@ export async function buildParticipantViewerPackage({ projectRoot, nodeExePath, 
     const actualKeyId = createHash('sha256').update(trustedPublicKey.export({ type: 'spki', format: 'der' })).digest('hex').slice(0, 24);
     if (trustedPublicKey.asymmetricKeyType !== 'ed25519' || actualKeyId !== snapshotKeyId) throw new Error('Signed-update public key ID does not match the key.');
   }
-  if (!safeGatewayUrl && !trustedPublicKey) throw new Error('A participant package needs either the owner-local gateway HTTPS route or a pinned signed-update public key.');
+  if (!standalone && !safeGatewayUrl && !trustedPublicKey) throw new Error('A participant package needs either the owner-local gateway HTTPS route or a pinned signed-update public key.');
   if (initialSnapshotEnvelope !== null) {
     if (!trustedPublicKey) throw new Error('An initial signed snapshot requires the matching pinned public key.');
     verifySignedPublicSnapshot(initialSnapshotEnvelope, { publicKey: trustedPublicKey, expectedEventCode: safeEventCode, expectedKeyId: snapshotKeyId });
@@ -181,6 +228,21 @@ export async function buildParticipantViewerPackage({ projectRoot, nodeExePath, 
       await mkdir(path.dirname(destination), { recursive: true });
       await cp(path.join(project, ...relative.split('/')), destination, { errorOnExist: true, force: false });
     }
+    await copyRegularTree(path.join(project, 'src', 'participant-viewer', 'resources'), path.join(temporary, 'src', 'participant-viewer', 'resources'), 'resources');
+    if (standalone) {
+      const sourceRecords = new Map(standaloneStage.files.map(record => [record.path, record]));
+      for (const prefix of ['src', 'node_modules']) {
+        for (const record of await inventory(path.join(temporary, prefix))) {
+          const expected = sourceRecords.get(prefix+'/'+record.path);
+          if (!expected || expected.bytes !== record.bytes || expected.sha256 !== record.sha256) throw new Error('Standalone Reader source differs from staged inventory: '+prefix+'/'+record.path);
+        }
+      }
+      for (const relative of ['LICENSE', 'node/LICENSE']) {
+        const destination = path.join(temporary, ...relative.split('/'));
+        await mkdir(path.dirname(destination), { recursive: true });
+        await cp(path.join(project, ...relative.split('/')), destination, { errorOnExist: true, force: false });
+      }
+    }
     const viewerDirectory = path.join(temporary, 'src', 'participant-viewer');
     const viewerPath = path.join(viewerDirectory, 'viewer.html');
     const template = await readFile(viewerPath, 'utf8');
@@ -189,7 +251,9 @@ export async function buildParticipantViewerPackage({ projectRoot, nodeExePath, 
     const stylesheet = (await readFile(path.join(viewerDirectory, 'viewer.css'), 'utf8')).replace(/\r\n?/g, '\n');
     await writeFile(viewerPath, template.replace(stylesheetLink, () => `<style id="reader-package-style">${stylesheet}</style>`), 'utf8');
     await copyRegularTree(nodePath, path.join(temporary, 'node', 'node.exe'), 'node/node.exe');
-    await copyRegularTree(path.join(project, 'src', 'participant-viewer', 'resources'), path.join(temporary, 'src', 'participant-viewer', 'resources'), 'resources');
+    if (standalone) {
+      await writeFile(path.join(temporary, 'participant-config.json'), '{"standalone":true}\n', { flag: 'wx' });
+    } else {
     await writeFile(path.join(temporary, 'participant-config.json'), `${JSON.stringify({ gatewayUrl: safeGatewayUrl, eventCode: safeEventCode,
       ...(trustedPublicKey ? { snapshotPublicKeyPem: trustedPublicKey.export({ type: 'spki', format: 'pem' }).toString(), snapshotKeyId } : {}) }, null, 2)}\n`, { flag: 'wx' });
     const eventProfile = { schemaVersion: 1, eventCode: safeEventCode, displayName: safeDisplayName, gatewayUrl: safeGatewayUrl,
@@ -197,9 +261,16 @@ export async function buildParticipantViewerPackage({ projectRoot, nodeExePath, 
       manifestVersion: 1, ...(initialSnapshotEnvelope ? { initialSnapshot: initialSnapshotEnvelope } : {}) };
     await writeFile(path.join(temporary, 'participant-event-profile.json'), `${JSON.stringify(eventProfile, null, 2)}\n`, { flag: 'wx' });
     if (initialSnapshotEnvelope) await writeFile(path.join(temporary, 'initial-signed-update.json'), `${JSON.stringify(initialSnapshotEnvelope, null, 2)}\n`, { flag: 'wx' });
+    }
     await writeFile(path.join(temporary, 'package.json'), `${JSON.stringify({ name: 'dwbot-participant-viewer', version: PACKAGE_VERSION, private: true, type: 'module' }, null, 2)}\n`, { flag: 'wx' });
     await writeFile(path.join(temporary, 'Start-DWBOT-Participant.cmd'), '@echo off\r\nsetlocal\r\ncd /d "%~dp0"\r\n"%~dp0node\\node.exe" "%~dp0src\\runtime\\participant-viewer.js"\r\n', { flag: 'wx' });
-    const readme = [
+    const readme = standalone ? [
+      'DWBOT Participant Reader', '',
+      'Extract the complete ZIP to a folder you control and run Start-DWBOT-Participant.cmd.',
+      'Under Your tournaments, import the event profile provided by your Tournament Administrator and confirm its trusted public key.',
+      'Import newer signed tournament updates through the existing Reader controls. Your saved tournaments remain in your local Reader library.',
+      'No event, organizer credentials, or private signing key is included.', ''
+    ].join('\r\n') : [
       'DWBOT Participant Viewer',
       '',
       '1. Unzip this folder to a location you control.',
@@ -223,6 +294,14 @@ export async function buildParticipantViewerPackage({ projectRoot, nodeExePath, 
     ].join('\r\n');
     await writeFile(path.join(temporary, 'README.txt'), readme, { flag: 'wx' });
     const files = await inventory(temporary);
+    if (standalone) {
+      const expected = new Map(standaloneStage.files.map(record => [record.path, record]));
+      for (const relative of ['node/node.exe', 'node/LICENSE', 'LICENSE']) {
+        const copied = files.find(record => record.path === relative);
+        const original = expected.get(relative);
+        if (!copied || copied.bytes !== original.bytes || copied.sha256 !== original.sha256) throw new Error('Standalone Reader copied file differs from staged inventory: '+relative);
+      }
+    }
     const sourceHash = createHash('sha256').update(files.filter((file) => file.path.startsWith('src/')).map((file) => `${file.path}\0${file.sha256}\n`).join('')).digest('hex');
     const manifest = {
       schemaVersion: 1,
@@ -237,6 +316,7 @@ export async function buildParticipantViewerPackage({ projectRoot, nodeExePath, 
       signedUpdateKeyId: snapshotKeyId,
       initialSnapshotIncluded: Boolean(initialSnapshotEnvelope),
       sourceBundleSha256: sourceHash,
+      ...(standalone ? { standalone: true, sourceRevision: standaloneStage.sourceRevision, productionQualified: false, productionRelease: false, nodeRuntimeBytesPreserved: true, sourceStageManifestSha256: expectedStageManifestSha256 } : {}),
       botTokenIncluded: false,
       oneUseAccessCodeIncluded: false,
       privateSigningKeyIncluded: false,
@@ -263,9 +343,11 @@ async function main(argv) {
   const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
   const dist = path.join(projectRoot, 'packaging', 'windows', 'dist');
   const nodeRuntimePath = path.join(dist, 'node-runtime');
-  let outputName = ''; let gatewayUrl = null; let eventCode = ''; let displayName = ''; let outputRoot = ''; let runtimeRoot = ''; let snapshotPublicKeyPem = null; let snapshotKeyId = null; let initialSnapshotPath = null;
+  let outputName = ''; let gatewayUrl = null; let eventCode = ''; let displayName = ''; let outputRoot = ''; let runtimeRoot = ''; let snapshotPublicKeyPem = null; let snapshotKeyId = null; let initialSnapshotPath = null; let standalone = false; let expectedStageManifestSha256 = null;
   for (let index = 0; index < argv.length; index += 1) {
-    if (argv[index] === '--output' && argv[index + 1]) outputName = argv[++index];
+    if (argv[index] === '--standalone') standalone = true;
+    else if (argv[index] === '--stage-manifest-sha256' && argv[index + 1]) expectedStageManifestSha256 = argv[++index];
+    else if (argv[index] === '--output' && argv[index + 1]) outputName = argv[++index];
     else if (argv[index] === '--gateway-url' && argv[index + 1]) gatewayUrl = argv[++index];
     else if (argv[index] === '--event-code' && argv[index + 1]) eventCode = argv[++index];
     else if (argv[index] === '--display-name' && argv[index + 1]) displayName = argv[++index];
@@ -276,7 +358,7 @@ async function main(argv) {
     else if (argv[index] === '--initial-snapshot-path' && argv[index + 1]) initialSnapshotPath = argv[++index];
     else throw new Error('Usage: node scripts/participant-viewer-package.js --gateway-url <https-url> --event-code <event-code> --output <participant-viewer-name>');
   }
-  if (!outputName || !eventCode) throw new Error('Usage: node scripts/participant-viewer-package.js [--gateway-url <https-url>] --event-code <event-code> --output <participant-viewer-name> [--snapshot-public-key-pem <pem> --snapshot-key-id <id>]');
+  if (!outputName || (!standalone && !eventCode)) throw new Error('Usage: node scripts/participant-viewer-package.js [--gateway-url <https-url>] --event-code <event-code> --output <participant-viewer-name> [--snapshot-public-key-pem <pem> --snapshot-key-id <id>]');
   let initialSnapshotEnvelope = null;
   if (initialSnapshotPath) {
     initialSnapshotPath = path.resolve(initialSnapshotPath);
@@ -287,7 +369,7 @@ async function main(argv) {
   const result = await buildParticipantViewerPackage({ projectRoot,
     nodeRuntimeManifestPath: path.join(runtimeRoot || nodeRuntimePath, 'dwbot-node-runtime-manifest.json'),
     nodeExePath: path.join(runtimeRoot || nodeRuntimePath, 'node.exe'),
-    outputPath: path.join(outputRoot || dist, outputName), outputRoot: outputRoot || dist, runtimeRoot: runtimeRoot || nodeRuntimePath, gatewayUrl, eventCode,
+    outputPath: path.join(outputRoot || dist, outputName), outputRoot: outputRoot || dist, runtimeRoot: runtimeRoot || nodeRuntimePath, gatewayUrl, eventCode, standalone, expectedStageManifestSha256,
     ...(displayName ? { displayName } : {}),
     snapshotPublicKeyPem, snapshotKeyId, initialSnapshotEnvelope });
   process.stdout.write(`Participant viewer package staged: ${result.outputPath}\nFiles: ${result.fileCount}; one-use code included: no; bot token included: no.\n`);

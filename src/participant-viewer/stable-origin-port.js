@@ -5,8 +5,10 @@ import path from 'node:path';
 import { writeFileAtomically } from '../persistence/atomic-file.js';
 
 const CONFIG_FILE = 'participant-viewer-origin.json';
-const MIN_PORT = 32_000;
-const MAX_PORT = 41_999;
+// A distinct browser origin range from DWBot2 (32,000–41,999).
+const MIN_PORT = 20_000;
+const MAX_PORT = 29_999;
+const FALLBACK_PORT = 30_000;
 const MAX_PORT_ATTEMPTS = 16;
 
 export async function recordActiveLoopbackPort(directory, component, port) {
@@ -25,7 +27,7 @@ export async function recordActiveLoopbackPort(directory, component, port) {
 }
 
 export async function bindParticipantViewerWithFallback(preferredPort, start) {
-  for (const port of new Set([preferredPort, ...Array.from({ length: 11 }, (_, index) => 49152 + index)])) {
+  for (const port of new Set([preferredPort, ...Array.from({ length: 11 }, (_, index) => FALLBACK_PORT + index)])) {
     try {
       return await start(port);
     } catch (error) {

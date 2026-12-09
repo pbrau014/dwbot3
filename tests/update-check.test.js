@@ -9,8 +9,8 @@ test('update check reports a newer stable release and uses only the fixed DWBOT 
   const result = await service.check();
   assert.equal(result.state, 'update_available');
   assert.equal(result.latestVersion, '0.2.0');
-  assert.equal(result.releasesUrl, 'https://github.com/pbrau014/dwbot2/releases');
-  assert.equal(request.url, 'https://api.github.com/repos/pbrau014/dwbot2/releases/latest');
+  assert.equal(result.releasesUrl, 'https://github.com/pbrau014/dwbot3/releases');
+  assert.equal(request.url, 'https://api.github.com/repos/pbrau014/dwbot3/releases/latest');
   assert.equal(request.options.method, 'GET');
   assert.equal(request.options.redirect, 'error');
   assert.equal(result.checkedAt, '2026-12-01T12:00:00.000Z');

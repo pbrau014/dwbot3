@@ -1,23 +1,46 @@
 {
   "lockVersion": 2,
-  "status": "Node.js 26.13.1 Windows x64 and CPython 3.15.2 replay runtime packages are built and hash-verified; the full Windows installer remains unbuilt.",
+  "status": "Node.js 26.15.0 Windows x64 candidate independently signature- and hash-verified in read-only DWBot2 CI; fresh Windows runtime assembly and regression verification pending. CPython 3.15.2 pins unchanged.",
   "runtime": {
     "name": "Node.js",
-    "version": "26.13.1",
+    "version": "26.15.0",
     "releaseChannel": "LTS",
     "platform": "win32",
     "architecture": "x64",
-    "packageUrl": "https://nodejs.org/dist/v26.13.1/node-v26.13.1-win-x64.zip",
-    "sha256FromOfficialSignedShasums": "e2edda75bfb089654705cf65a13b58933bfd5f57148e8ebda916f58a2474f1f7",
-    "officialShasumsSignatureIndependentlyVerified": false,
-    "locallyDownloaded": true,
+    "packageUrl": "https://nodejs.org/dist/v26.15.0/node-v26.15.0-win-x64.zip",
+    "sha256FromOfficialSignedShasums": "879421a4c4fc4c77a55c8e12ac1e1dadb3c4d4a52292d89d86a853468ba97f53",
+    "officialShasumsSignatureIndependentlyVerified": true,
+    "releaseSigningKeyring": {
+      "repository": "nodejs/release-keys",
+      "commit": "481637f813e912c4aa3622d7964ab426c97b8e8d",
+      "path": "gpg/pubring.kbx",
+      "gitBlobSha1": "f42ff8dcad7213a059a7b797e110f3532fdf7ea9",
+      "bytes": 95960
+    },
+    "locallyDownloaded": false,
     "distribution": "official Windows x64 binary ZIP",
-    "archiveSha256FromOfficialSignedShasums": "e2edda75bfb089654705cf65a13b58933bfd5f57148e8ebda916f58a2474f1f7",
-    "archiveBytes": 41166246,
-    "runtimeArtifactBuilt": true,
+    "archiveSha256FromOfficialSignedShasums": "879421a4c4fc4c77a55c8e12ac1e1dadb3c4d4a52292d89d86a853468ba97f53",
+    "archiveBytes": 41178511,
+    "runtimeArtifactBuilt": false,
     "runtimeArtifactPath": "packaging/windows/dist/node-runtime",
-    "nodeExeSha256": "f5109dc868ec38703ad8f305e0aceece717cb60d4889873f434017af4e96cccb",
-    "installerMsiSha256FromOfficialSignedShasums": "0398ced8446e119478c724d1aa37c5afd6aa1a76fceab12787eb9714c5ed8b45"
+    "nodeExeSha256": "0f5adbd4ce3862a1e2105a32f0eeef8343ce57292547ca2e41b2f82ffb86dc73",
+    "installerMsiSha256FromOfficialSignedShasums": "602cbdabc96eee5791ce5240c335d93932787ce746d35a48016ac16ddd734ca4",
+    "standaloneNodeExeSha256FromOfficialSignedShasums": "833569f1bb586ea2e7547383f02b5f1fc3fb70fd9204399c40625603c3794588",
+    "independentCandidateVerification": {
+      "referenceRepository": "pbrau014/dwbot2",
+      "workflowRunId": 48359454353,
+      "jobId": 148501641349,
+      "sourceRevision": "8d437b7a73d79896f6a54891eb0a9209828ac270",
+      "signerFingerprint": "5BE8A3F6C8A5C01D106C0AD820B1A390B168D356",
+      "verifiedChecksumsSha256": "0a5106b8a9598fabcc280d53757553ed0f5168f26b61b93a08ccb74f32a67d38",
+      "signedChecksumsSha256": "9702ee5c631ac24f73543aae03a6a774f74df34b9758f8111a1d43b0381d5aa5",
+      "sourceArchiveSha256": "8f9969be7f77b5814ac1981cd1f1c1b5bb1dce45f48f9d7632670f41611c648c",
+      "zipNodeExeBytes": 99943752,
+      "standaloneNodeExeBytes": 99895112,
+      "windowsLicenseSha256": "cbc91dba25c546898544155e1c0fce897f00e3f1df0afc795b8da891d38f92d9",
+      "sourceSqliteVersion": "3.54.1",
+      "windowsExecutableRun": false
+    }
   },
   "sqlite": {
     "library": "node:sqlite",
@@ -83,17 +106,42 @@
       "pycryptodome==4.4.0",
       "wows-replay-parser==0.1.4"
     ],
+    "wheels": [
+      {
+        "file": "construct-2.10.70-py3-none-any.whl",
+        "sha256": "c80be81ef595a1a821ec69dc16099550ed22197615f4320b57cc9ce2a672cb30"
+      },
+      {
+        "file": "lxml-6.1.3-cp315-cp315-win_amd64.whl",
+        "sha256": "33cadd956b667997e4de1635fce9541f2e8ede2038fcde8cf55aa14d571d1bad"
+      },
+      {
+        "file": "pycryptodome-4.4.0-cp39-abi3-win_amd64.whl",
+        "sha256": "c5571df4f386ff4cdc0d5d0d040af9c0bdfc59ad587bf224063d873e07acbe61"
+      },
+      {
+        "file": "wows_replay_parser-0.1.4-py3-none-any.whl",
+        "sha256": "2f2bcd009a7c8eb41a6f95177f89c48dd43764fc11626323b3203afb4ea5227a"
+      }
+    ],
     "exactBattleResultsSchema": {
       "build": "13533378",
       "sourceLicenseStatus": "no license declared in source repository; do not redistribute without permission or a clear license"
     }
   },
+  "upstreamNativeInventory": {
+    "schemaVersion": 1,
+    "canonicalFormat": "ordinal-path-tab-decimal-size-tab-lowercase-sha256-lf-utf8",
+    "fileCount": 99,
+    "sha256": "b482722deae5caf34b715d826147dbed77524413f1c3cb909c4aeb34edaa497c",
+    "excludedGeneratedLauncher": "python/Lib/site-packages/bin/wowsreplay.exe"
+  },
   "source": {
-    "runtimeRelease": "https://nodejs.org/en/blog/release/v26.13.1/",
+    "runtimeRelease": "https://nodejs.org/en/blog/release/v26.15.0/",
     "runtimeSupport": "https://nodejs.org/en/about/previous-releases",
-    "sqliteApi": "https://nodejs.org/docs/v26.13.1/api/sqlite.html",
+    "sqliteApi": "https://nodejs.org/docs/v26.15.0/api/sqlite.html",
     "sqliteReleaseHistory": "https://www.sqlite.org/changes.html",
     "nativeInventoryCommand": "node -p \"JSON.stringify({node:process.version,sqlite:process.versions.sqlite})\""
   },
-  "recordedAt": "2026-11-11"
+  "recordedAt": "2026-12-09"
 }

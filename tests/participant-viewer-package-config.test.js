@@ -33,6 +33,11 @@ test('participant package refuses bot tokens and unknown configuration fields', 
   await assert.rejects(loadParticipantViewerPackageConfig({
     configPath: 'participant-config.json', readConfig: async () => JSON.stringify({ feedUrl: 'https://feed.example/v1', eventCode: 'PILOT_1', botToken: 'never-allowed' }), env: {},
   }), /unsupported fields/);
+  assert.deepEqual(await loadParticipantViewerPackageConfig({ configPath: 'participant-config.json',
+    readConfig: async () => '{"standalone":true}', env: { DWBOT_PARTICIPANT_GATEWAY_URL: 'https://untrusted.example' } }),
+  { gatewayUrl: null, eventCode: null });
+  await assert.rejects(loadParticipantViewerPackageConfig({ configPath: 'participant-config.json',
+    readConfig: async () => '{"standalone":true,"gatewayUrl":"https://untrusted.example"}', env: {} }), /must not contain/);
 });
 
 test('participant package preserves launcher event code and ignores legacy feed settings', async () => {

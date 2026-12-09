@@ -29,7 +29,7 @@ jobs:
       - name: Set up Node.js project pin
         uses: actions/setup-node@v7.2.0
         with:
-          node-version: '26.13.1'
+          node-version: '26.15.0'
           package-manager-cache: false
 
       - name: Set up Python for synthetic bridge integration
@@ -60,8 +60,9 @@ jobs:
           # DWBot2 already publishes these exact reference bytes. Do not use a moving
           # branch, execute workbook macros, or regenerate a reference from the scorer.
           origin = "https://raw.githubusercontent.com/pbrau014/dwbot2/dc62c35d08a644adda2c74436f77aa320b07aebe/"
+          reader_origin = "https://raw.githubusercontent.com/pbrau014/dwbot2/7eab1885f594d5c018526ccf867788ca62a0d076/"
           assets = {
-              "models/reader-runtime-candidates-2026-11-11.json": (14496, "9c580d93706dda51c1b4845dec30969c47689863cb1a96f030e766e1c2ffb2f6"),
+              "models/reader-runtime-candidates-2026-11-11.json": (14537, "d9f8c9eaef87819ce693e588d15fe1e0f5d488e29b5533701aefe4cef93924cd"),
               "data/reference/scoring/yolo_tourney_workbook_merged_race-corrected_2026-11-09.html": (66395, "80b34574add58be810213b0b820bdddcca02beadd215f2f0a73578c3756bb676"),
               "data/reference/scoring/test27xlsm_race-corrected_2026-11-09.xlsm": (1054797, "d3322510600d0fceeda28172eb54a56702e9ae437706a2da2930a4f5b518ec70"),
               "docs/sources/CORRECTED-WORKBOOK-FORMULA-INVENTORY.json": (295986, "49b576e2090e68b403993145d5dc9b8544774871e7dfd280b6d630dec794059b"),
@@ -76,7 +77,8 @@ jobs:
                       raise RuntimeError(f"Unexpected existing reference asset: {name}")
                   data = target.read_bytes()
               else:
-                  with urlopen(origin + name, timeout=90) as response:
+                  source_origin = reader_origin if name == "models/reader-runtime-candidates-2026-11-11.json" else origin
+                  with urlopen(source_origin + name, timeout=90) as response:
                       data = response.read(size + 1)
               if len(data) != size or hashlib.sha256(data).hexdigest() != expected:
                   raise RuntimeError(f"Pinned reference asset verification failed: {name}")
@@ -104,48 +106,14 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          $lock = Get-Content -LiteralPath 'packaging/windows/runtime-lock.json' -Raw | ConvertFrom-Json
-          $runtime = $lock.runtime
-          if ($runtime.version -cne '26.13.1' -or $runtime.platform -cne 'win32' -or $runtime.architecture -cne 'x64' -or
-              $runtime.packageUrl -cne 'https://nodejs.org/dist/v26.13.1/node-v26.13.1-win-x64.zip' -or
-              $runtime.archiveSha256FromOfficialSignedShasums -notmatch '^[a-f0-9]{64}$' -or $runtime.nodeExeSha256 -notmatch '^[a-f0-9]{64}$') {
-            throw 'Unexpected Windows Node.js runtime lock.'
-          }
           $work = Join-Path $env:DWBOT_CI_TEMP_ROOT 'participant-runtime'
-          New-Item -ItemType Directory -Path $work -ErrorAction Stop | Out-Null
-          $archive = Join-Path $work 'node.zip'
-          Invoke-WebRequest -Uri $runtime.packageUrl -OutFile $archive -MaximumRetryCount 2 -RetryIntervalSec 2
-          $archiveHash = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant()
-          if ((Get-Item -LiteralPath $archive).Length -ne $runtime.archiveBytes -or
-              $archiveHash -cne $runtime.archiveSha256FromOfficialSignedShasums) {
-            throw 'Pinned Node.js archive size or hash mismatch.'
+          & ./scripts/prepare-signpath-runtimes.ps1 -NodeOnly -OutputDirectory $work
+          $runtimeRoot = Join-Path $work 'node-runtime'
+          $manifest = Get-Content -LiteralPath (Join-Path $runtimeRoot 'dwbot-node-runtime-manifest.json') -Raw | ConvertFrom-Json
+          if ($manifest.runtime.version -cne '26.15.0' -or $manifest.runtime.officialShasumsSignatureIndependentlyVerified -ne $true -or -not $manifest.runtime.shasumsVerification) {
+            throw 'Authenticated Windows runtime manifest is missing or invalid.'
           }
-          $extracted = Join-Path $work 'extracted'
-          Expand-Archive -LiteralPath $archive -DestinationPath $extracted
-          $runtimeRoot = Join-Path $extracted 'node-v26.13.1-win-x64'
-          $nodeExe = Join-Path $runtimeRoot 'node.exe'
-          $nodeHash = (Get-FileHash -LiteralPath $nodeExe -Algorithm SHA256).Hash.ToLowerInvariant()
-          if ($nodeHash -cne $runtime.nodeExeSha256) { throw 'Pinned Node.exe hash mismatch.' }
-          $probe = & $nodeExe -p 'JSON.stringify({version:process.versions.node,platform:process.platform,architecture:process.arch})'
-          if ($LASTEXITCODE -ne 0) { throw 'Verified Node.exe failed its version probe.' }
-          $probe = $probe | ConvertFrom-Json
-          if ($probe.version -cne $runtime.version -or $probe.platform -cne $runtime.platform -or $probe.architecture -cne $runtime.architecture) {
-            throw 'Verified Node.exe runtime identity mismatch.'
-          }
-          $manifest = [ordered]@{
-            runtime = [ordered]@{
-              version = [string]$runtime.version
-              platform = [string]$runtime.platform
-              architecture = [string]$runtime.architecture
-              sha256 = $archiveHash
-              nodeExeSha256 = $nodeHash
-              officialShasumsSignatureIndependentlyVerified = [bool]$runtime.officialShasumsSignatureIndependentlyVerified
-            }
-            sqlite = [ordered]@{ engineVersion = [string]$lock.sqlite.engineVersion }
-          }
-          [IO.File]::WriteAllText((Join-Path $runtimeRoot 'dwbot-node-runtime-manifest.json'), (($manifest | ConvertTo-Json -Depth 6) + "`n"), [Text.UTF8Encoding]::new($false))
           "DWBOT_TEST_PARTICIPANT_RUNTIME_ROOT=$runtimeRoot" >> $env:GITHUB_ENV
-          Write-Output 'Pinned Windows Node.js archive and executable independently match the existing runtime lock.'
 
       - name: Run full Node.js regression and Track 1-3 integration suites
         if: ${{ !cancelled() && steps.root-dependencies.outcome == 'success' && steps.test-python.outcome == 'success' && (runner.os != 'Windows' || steps.windows-temp.outcome == 'success') }}
@@ -201,7 +169,7 @@ jobs:
       - name: Set up Node.js project pin
         uses: actions/setup-node@v7.2.0
         with:
-          node-version: '26.13.1'
+          node-version: '26.15.0'
           package-manager-cache: false
 
       - name: Set up Python

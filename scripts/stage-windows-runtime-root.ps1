@@ -1,7 +1,8 @@
 [CmdletBinding()]
 param(
   [Parameter(Mandatory=$true)]
-  [string]$OutputDirectory
+  [string]$OutputDirectory,
+  [switch]$RequireVerifiedNodeShasums
 )
 
 $ErrorActionPreference = 'Stop'
@@ -44,9 +45,23 @@ if ($nodeExeHash -ne $lock.runtime.nodeExeSha256 -or $nodeExeHash -ne $nodeManif
 }
 if ($nodeManifest.runtime.sha256 -ne $lock.runtime.archiveSha256FromOfficialSignedShasums -or
     $nodeManifest.runtime.version -ne $lock.runtime.version -or
-    $nodeManifest.sqlite.engineVersion -ne $lock.sqlite.engineVersion -or
-    $nodeManifest.runtime.officialShasumsSignatureIndependentlyVerified -ne $lock.runtime.officialShasumsSignatureIndependentlyVerified) {
+    $nodeManifest.sqlite.engineVersion -ne $lock.sqlite.engineVersion) {
   throw 'Node runtime manifest does not match runtime-lock.json.'
+}
+$nodeVerified=$nodeManifest.runtime.officialShasumsSignatureIndependentlyVerified
+if ($nodeVerified -isnot [bool]) { throw 'Node checksum signature verification status must be Boolean.' }
+if (($RequireVerifiedNodeShasums -or $lock.runtime.officialShasumsSignatureIndependentlyVerified -eq $true) -and -not $nodeVerified) { throw 'This build requires verification of the official Node release checksum signature.' }
+if ($nodeVerified) {
+  $proof=$nodeManifest.runtime.shasumsVerification
+  $keyring=$lock.runtime.releaseSigningKeyring
+  $candidate=$lock.runtime.independentCandidateVerification
+  if (-not $proof -or -not $keyring -or $keyring.commit -cnotmatch '^[a-f0-9]{40}$' -or $keyring.gitBlobSha1 -cnotmatch '^[a-f0-9]{40}$' -or
+      $proof.keyringCommit -cne $keyring.commit -or $proof.keyringGitBlobSha1 -cne $keyring.gitBlobSha1 -or
+      $proof.keyringSha256 -cnotmatch '^[a-f0-9]{64}$' -or $proof.signedChecksumsSha256 -cnotmatch '^[a-f0-9]{64}$' -or
+      $proof.verifiedChecksumsSha256 -cnotmatch '^[a-f0-9]{64}$' -or $proof.signerFingerprint -cnotmatch '^[A-F0-9]{40,64}$' -or
+      $proof.signerFingerprint -cne $candidate.signerFingerprint -or $proof.signedChecksumsSha256 -cne $candidate.signedChecksumsSha256 -or
+      $proof.verifiedChecksumsSha256 -cne $candidate.verifiedChecksumsSha256 -or
+      (Get-FileHash -LiteralPath (Join-Path $nodeSource 'LICENSE') -Algorithm SHA256).Hash.ToLowerInvariant() -cne $candidate.windowsLicenseSha256) { throw 'Node release checksum signature evidence is missing or inconsistent.' }
 }
 if ($pythonExeHash -ne $lock.replayParser.python.pythonExeSha256 -or
     $pythonManifestHash -ne $lock.replayParser.python.runtimeManifestSha256 -or
@@ -155,7 +170,8 @@ try {
       executablePath = 'node/node.exe'
       archiveSha256 = $lock.runtime.archiveSha256FromOfficialSignedShasums
       executableSha256 = $copiedNodeHash
-      officialShasumsSignatureIndependentlyVerified = $lock.runtime.officialShasumsSignatureIndependentlyVerified
+      officialShasumsSignatureIndependentlyVerified = $nodeVerified
+      shasumsVerification = $(if ($nodeVerified) { $nodeManifest.runtime.shasumsVerification } else { $null })
       includedNoticeFiles = @('node/LICENSE', 'node/README.md', 'node/CHANGELOG.md')
     }
     python = [ordered]@{

@@ -45,6 +45,9 @@ test('participant archive verifier accepts an intact bundle and rejects changed 
     await writeFile(path.join(stage, 'README.txt'), 'tampered stage\n');
     assert.throws(runVerifier, /stage.*(hash|match)|expected/i);
     await writeFile(path.join(stage, 'README.txt'), entries[0].bytes);
+    await writeFile(path.join(stage, 'participant-package-manifest.json'), JSON.stringify({ ...manifest, changed: true }));
+    assert.throws(runVerifier, /archive entry (length|hash)/i);
+    await writeFile(path.join(stage, 'participant-package-manifest.json'), JSON.stringify(manifest));
     await writeFile(archive, Buffer.concat([await readFile(archive), Buffer.from('tamper')]));
     assert.throws(runVerifier, /archive.*(hash|sidecar|entry|match)|expected/i);
   } finally {

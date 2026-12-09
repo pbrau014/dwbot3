@@ -23,8 +23,12 @@ test('Windows package export runs the reviewed builder and removes its temporary
     assert.ok(path.isAbsolute(runtimeRoot), 'test runtime directory must be absolute');
     const lock = JSON.parse(await readFile(path.join(projectRoot, 'packaging', 'windows', 'runtime-lock.json'), 'utf8'));
     const manifest = JSON.parse(await readFile(path.join(runtimeRoot, 'dwbot-node-runtime-manifest.json'), 'utf8'));
-    assert.equal(lock.runtime.version, '26.13.1');
+    assert.equal(lock.runtime.version, '26.15.0');
     assert.equal(manifest.runtime.version, lock.runtime.version);
+    assert.equal(manifest.runtime.officialShasumsSignatureIndependentlyVerified, true);
+    assert.equal(manifest.runtime.shasumsVerification.signerFingerprint, lock.runtime.independentCandidateVerification.signerFingerprint);
+    assert.equal(manifest.runtime.shasumsVerification.verifiedChecksumsSha256, lock.runtime.independentCandidateVerification.verifiedChecksumsSha256);
+    assert.equal(manifest.runtime.shasumsVerification.signedChecksumsSha256, lock.runtime.independentCandidateVerification.signedChecksumsSha256);
     assert.equal(manifest.runtime.platform, 'win32');
     assert.equal(manifest.runtime.architecture, 'x64');
     assert.equal(manifest.runtime.nodeExeSha256, lock.runtime.nodeExeSha256);

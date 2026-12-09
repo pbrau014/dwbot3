@@ -66,5 +66,5 @@ export function resolveParticipantDiagnosticsLogDirectory({ env = process.env, h
   const localAppData = typeof env.LOCALAPPDATA === 'string' && path.isAbsolute(env.LOCALAPPDATA)
     ? env.LOCALAPPDATA
     : path.join(homeDirectory, 'AppData', 'Local');
-  return path.join(localAppData, 'dwbot2', 'logs');
+  return path.join(localAppData, 'DWBOT3', 'logs');
 }

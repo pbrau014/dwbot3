@@ -20,6 +20,10 @@ export async function loadParticipantViewerPackageConfig({ configPath, env = pro
   try {
     const raw = await load(configPath);
     const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw;
+    if (parsed?.standalone === true) {
+      if (Object.keys(parsed).length !== 1) throw new Error('Standalone Reader configuration must not contain event or gateway credentials.');
+      return Object.freeze({ gatewayUrl: null, eventCode: null });
+    }
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed) || Object.keys(parsed).some((key) => !['gatewayUrl', 'feedUrl', 'eventCode', 'snapshotPublicKeyPem', 'snapshotKeyId'].includes(key))) {
       throw new Error('Participant package configuration contains unsupported fields.');
     }

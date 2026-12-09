@@ -8,17 +8,18 @@ import { migrateParticipantViewerDataDirectory } from '../src/participant-viewer
 
 const profile = { schemaVersion: 1, eventCode: 'MIGRATION_TEST', displayName: 'Migration test', gatewayUrl: 'https://feed.example.invalid/v1', manifestVersion: 1 };
 
-test('Reader data now resolves under dwbot2 and exposes the legacy source for safe migration', () => {
+test('Reader data resolves under DWBot3 without selecting the legacy source', () => {
   const localAppData = path.join(os.tmpdir(), 'synthetic-local-appdata');
   const env = { LOCALAPPDATA: localAppData };
-  assert.equal(resolveParticipantEventProfileDataDirectory({ env }), path.join(localAppData, 'dwbot2', 'ParticipantViewer'));
+  assert.equal(resolveParticipantEventProfileDataDirectory({ env }), path.join(localAppData, 'DWBOT3', 'ParticipantViewer'));
   assert.equal(resolveLegacyParticipantEventProfileDataDirectory({ env }), path.join(localAppData, 'DWBOT', 'ParticipantViewer'));
+  assert.equal(resolveParticipantEventProfileDataDirectory({ env: { XDG_DATA_HOME: localAppData } }), path.join(localAppData, 'dwbot3', 'participant-viewer'));
 });
 
 test('legacy Reader profiles and stable origin are atomically copied and the source remains untouched', async () => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'dwbot-reader-migration-'));
   const source = path.join(root, 'DWBOT', 'ParticipantViewer');
-  const target = path.join(root, 'dwbot2', 'ParticipantViewer');
+  const target = path.join(root, 'isolated-migration-target', 'ParticipantViewer');
   try {
     const legacy = createParticipantEventProfileStore({ dataDirectory: source });
     await legacy.add(profile);

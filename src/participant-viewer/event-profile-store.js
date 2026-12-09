@@ -12,10 +12,10 @@ const STORE_SCHEMA_VERSION = 1;
 const MAX_STORE_BYTES = 8 * 1024 * 1024;
 
 export function resolveParticipantEventProfileDataDirectory({ env = process.env, homeDirectory = os.homedir() } = {}) {
-  if (typeof env.LOCALAPPDATA === 'string' && path.isAbsolute(env.LOCALAPPDATA)) return path.join(env.LOCALAPPDATA, 'dwbot2', 'ParticipantViewer');
-  if (typeof env.XDG_DATA_HOME === 'string' && path.isAbsolute(env.XDG_DATA_HOME)) return path.join(env.XDG_DATA_HOME, 'dwbot2', 'participant-viewer');
+  if (typeof env.LOCALAPPDATA === 'string' && path.isAbsolute(env.LOCALAPPDATA)) return path.join(env.LOCALAPPDATA, 'DWBOT3', 'ParticipantViewer');
+  if (typeof env.XDG_DATA_HOME === 'string' && path.isAbsolute(env.XDG_DATA_HOME)) return path.join(env.XDG_DATA_HOME, 'dwbot3', 'participant-viewer');
   if (typeof homeDirectory !== 'string' || !homeDirectory.trim()) throw new Error('Participant event profile data directory is unavailable.');
-  return path.join(homeDirectory, '.dwbot2', 'participant-viewer');
+  return path.join(homeDirectory, '.dwbot3', 'participant-viewer');
 }
 
 export function resolveLegacyParticipantEventProfileDataDirectory({ env = process.env, homeDirectory = os.homedir() } = {}) {

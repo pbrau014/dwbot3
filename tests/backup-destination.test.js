@@ -28,8 +28,16 @@ test('the explicit runtime destination takes precedence over the environment ove
 test('the production backup folder remains the default when no override is configured', () => {
   assert.equal(
     resolveBackupDestinationDirectory({ env: { LOCALAPPDATA: localAppData } }),
-    path.join(localAppData, 'DWBOT', 'backups'),
+    path.join(localAppData, 'DWBOT3', 'backups'),
   );
+});
+
+test('backup overrides cannot point into legacy application storage', () => {
+  for (const name of ['DWBOT', 'dwbot2']) {
+    assert.throws(() => resolveBackupDestinationDirectory({
+      env: { LOCALAPPDATA: localAppData, DWBOT_BACKUP_DESTINATION: path.join(localAppData, name, 'backups') },
+    }), /separate from existing DWBot and DWBot2/);
+  }
 });
 
 test('a present but blank backup override fails closed instead of using the production folder', () => {

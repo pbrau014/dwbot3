@@ -2,7 +2,7 @@
 # Path (repository-relative): tests/windows-env.Tests.ps1
 # Path (full): C:\Users\boo_t\OneDrive\Documents\GitHub\dwbot3\tests\windows-env.Tests.ps1
 # Purpose: Read-only Windows, PowerShell, Node.js, Python, Git remote, and temp-path diagnostics.
-# Prerequisites/elevation: Windows PowerShell 5.1+ or PowerShell 7+, Pester 5+, Node.js 26.13.1,
+# Prerequisites/elevation: Windows PowerShell 5.1+ or PowerShell 7+, Pester 5+, Node.js 26.15.0,
 # Python, and Git; administrator elevation is not required.
 # Effects: Reads OS/runtime versions, the origin URL, and path metadata; invokes only version and Git
 # remote inspection commands. It does not change host or repository state.
@@ -48,7 +48,7 @@ Describe 'DWbot3 read-only Windows environment diagnostics' {
         $versionOutput = if ($node) { & $node.Source --version 2>&1 } else { '' }
         $nodeExitCode = if ($node) { $LASTEXITCODE } else { -1 }
         $nodeExitCode | Should -Be 0
-        "$versionOutput".Trim() | Should -BeExactly 'v26.13.1'
+        "$versionOutput".Trim() | Should -BeExactly 'v26.15.0'
     }
 
     It 'can resolve and invoke Python' {

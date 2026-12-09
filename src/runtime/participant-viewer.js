@@ -4,8 +4,7 @@ import path from 'node:path';
 import { assertLocalDataPath } from '../persistence/local-data-path.js';
 import { fileURLToPath } from 'node:url';
 import { loadParticipantViewerPackageConfig, resolveParticipantViewerConfigPath } from '../participant-viewer/package-config.js';
-import { createParticipantEventProfileStore, resolveLegacyParticipantEventProfileDataDirectory, resolveParticipantEventProfileDataDirectory } from '../participant-viewer/event-profile-store.js';
-import { migrateParticipantViewerDataDirectory } from '../participant-viewer/data-migration.js';
+import { createParticipantEventProfileStore, resolveParticipantEventProfileDataDirectory } from '../participant-viewer/event-profile-store.js';
 import { loadOrCreateParticipantViewerPort, recordActiveLoopbackPort } from '../participant-viewer/stable-origin-port.js';
 import { createRotatingLogWriter } from './rotating-log-writer.js';
 import { PARTICIPANT_DIAGNOSTICS_FILE_COUNT, PARTICIPANT_DIAGNOSTICS_LOG_NAME, PARTICIPANT_DIAGNOSTICS_MAX_BYTES, resolveParticipantDiagnosticsLogDirectory } from '../participant-viewer/diagnostics-log.js';
@@ -16,7 +15,6 @@ const packageRoot = path.resolve(runtimeDirectory, '../..');
 const configPath = resolveParticipantViewerConfigPath({ runtimeDirectory, override: process.env.DWBOT_PARTICIPANT_CONFIG_PATH || null });
 const config = await loadParticipantViewerPackageConfig({ configPath });
 const dataDirectory = assertLocalDataPath(resolveParticipantEventProfileDataDirectory());
-await migrateParticipantViewerDataDirectory({ sourceDirectory: resolveLegacyParticipantEventProfileDataDirectory(), targetDirectory: dataDirectory });
 const eventProfileStore = createParticipantEventProfileStore({ dataDirectory });
 const port = await loadOrCreateParticipantViewerPort({ dataDirectory });
 let initialSignedUpdateEnvelope = null;
@@ -52,7 +50,7 @@ catch {
   await app.close().catch(() => {});
   throw new Error('Windows could not open a browser for the Participant Viewer. Check your default browser, then start the viewer again.');
 }
-console.log('DWBOT Participant Viewer is running on this computer at ' + app.url);
+console.log('DWBOT3 Participant Viewer is running on this computer at ' + app.url);
 console.log('The viewer is read-only. It refreshes through an organizer-configured gateway or imports signed update files or text from Discord.');
 if (process.env.DWBOT_PARTICIPANT_PROTOCOL_V1_ENABLED === '1') console.log('The opt-in protocol-v1 Reader connection is enabled for profiles with a pinned snapshot key.');
 console.log('Press Ctrl+C to close the viewer and clear its in-memory session.');

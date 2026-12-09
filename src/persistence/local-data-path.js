@@ -18,6 +18,29 @@ function physicalPath(candidate) {
   }
 }
 
+// DWBot and DWBot2 remain independent applications. Never resolve a writable
+// DWBot3 path inside (or above) either application's known storage roots.
+export function assertIndependentDataPath(dataDir, env = process.env) {
+  const resolved = path.resolve(dataDir);
+  const physical = physicalPath(resolved);
+  const localRoots = [env.LOCALAPPDATA, process.env.LOCALAPPDATA, path.join(os.homedir(), 'AppData', 'Local')];
+  const xdgRoots = [env.XDG_DATA_HOME, process.env.XDG_DATA_HOME];
+  const legacyRoots = [
+    ...localRoots.filter(root => typeof root === 'string' && path.isAbsolute(root))
+      .flatMap(root => ['DWBOT', 'dwbot2'].map(name => path.join(root, name))),
+    ...xdgRoots.filter(root => typeof root === 'string' && path.isAbsolute(root))
+      .flatMap(root => ['dwbot', 'dwbot2'].map(name => path.join(root, name))),
+    path.join(os.homedir(), '.dwbot'), path.join(os.homedir(), '.dwbot2'),
+  ];
+  const overlaps = (left, right) => isPathWithin(left, right) || isPathWithin(right, left);
+  for (const root of new Set(legacyRoots)) {
+    if (overlaps(resolved, root) || overlaps(physical, physicalPath(root))) {
+      throw new Error('DWBot3 storage must be separate from existing DWBot and DWBot2 storage.');
+    }
+  }
+  return resolved;
+}
+
 export function assertLocalDataPath(dataDir, env = process.env) {
   const resolved = path.resolve(dataDir);
   const physical = physicalPath(resolved);
@@ -41,5 +64,5 @@ export function assertLocalDataPath(dataDir, env = process.env) {
       throw new Error('DWBOT live storage must be under the local Windows account LOCALAPPDATA directory.');
     }
   }
-  return resolved;
+  return assertIndependentDataPath(resolved, env);
 }

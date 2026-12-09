@@ -56,7 +56,7 @@ const migrationsDirectory = path.join(moduleDirectory, 'migrations');
 export function resolveDataDirectory(options = {}) {
   const env = options.env ?? process.env;
   const appData = env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local');
-  const configured = options.dataDir || env.DWBOT_DATA_DIR || path.join(appData, 'DWBOT', 'data');
+  const configured = options.dataDir || env.DWBOT_DATA_DIR || path.join(appData, 'DWBOT3', 'data');
   return assertLocalDataPath(configured, env);
 }
 

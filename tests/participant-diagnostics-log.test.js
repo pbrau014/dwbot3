@@ -8,8 +8,8 @@ import { sanitizeParticipantDiagnosticEvents, resolveParticipantDiagnosticsLogDi
 test('diagnostics log location is under local app data and accepts only safe absolute roots', () => {
   const localAppData = path.join(os.tmpdir(), 'synthetic-local-appdata');
   const homeDirectory = path.join(os.tmpdir(), 'synthetic-home');
-  assert.equal(resolveParticipantDiagnosticsLogDirectory({ env: { LOCALAPPDATA: localAppData }, homeDirectory }), path.join(localAppData, 'dwbot2', 'logs'));
-  assert.equal(resolveParticipantDiagnosticsLogDirectory({ env: { LOCALAPPDATA: 'relative' }, homeDirectory }), path.join(homeDirectory, 'AppData', 'Local', 'dwbot2', 'logs'));
+  assert.equal(resolveParticipantDiagnosticsLogDirectory({ env: { LOCALAPPDATA: localAppData }, homeDirectory }), path.join(localAppData, 'DWBOT3', 'logs'));
+  assert.equal(resolveParticipantDiagnosticsLogDirectory({ env: { LOCALAPPDATA: 'relative' }, homeDirectory }), path.join(homeDirectory, 'AppData', 'Local', 'DWBOT3', 'logs'));
 });
 
 test('Reader diagnostic logs use JSONL and support reads from oldest rotated or legacy file to newest', () => {

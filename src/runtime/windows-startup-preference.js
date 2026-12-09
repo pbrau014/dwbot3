@@ -3,7 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const RUN_KEY = 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run';
-const VALUE_NAME = 'DWBOT';
+const VALUE_NAME = 'DWBOT3';
 
 export function createWindowsStartupPreference({ platform = process.platform, executable = process.execPath,
   entrypoint = fileURLToPath(new URL('./start.js', import.meta.url)), execFileSyncImpl = execFileSync } = {}) {

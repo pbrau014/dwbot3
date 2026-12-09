@@ -14,7 +14,7 @@ const profile = path.join(os.tmpdir(), 'synthetic-profile');
 const candidates = [
   { kind: 'Desktop', directory: path.join(profile, 'Desktop') },
   { kind: 'Documents', directory: path.join(profile, 'Documents') },
-  { kind: 'LocalAppData', directory: path.join(profile, 'AppData', 'Local', 'DWBOT', 'Exports') },
+  { kind: 'LocalAppData', directory: path.join(profile, 'AppData', 'Local', 'DWBOT3', 'Exports') },
 ];
 
 test('participant roster CSV export falls back from protected folders and neutralizes spreadsheet formulas', async () => {
