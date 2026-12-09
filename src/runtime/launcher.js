@@ -83,15 +83,15 @@ export function defaultHttpBrowserExecutable({
 export function installedBrowserCandidates(env = process.env) {
   const roots = [env.PROGRAMFILES, env['PROGRAMFILES(X86)'], env.LOCALAPPDATA].filter(Boolean);
   const candidates = [
-    ...roots.map((root) => path.join(root, 'Microsoft', 'Edge', 'Application', 'msedge.exe')),
-    ...roots.map((root) => path.join(root, 'Google', 'Chrome', 'Application', 'chrome.exe')),
-    ...roots.map((root) => path.join(root, 'Mozilla Firefox', 'firefox.exe')),
+    ...roots.map((root) => path.win32.join(root, 'Microsoft', 'Edge', 'Application', 'msedge.exe')),
+    ...roots.map((root) => path.win32.join(root, 'Google', 'Chrome', 'Application', 'chrome.exe')),
+    ...roots.map((root) => path.win32.join(root, 'Mozilla Firefox', 'firefox.exe')),
   ];
   return [...new Set(candidates)];
 }
 
 function browserLaunchArguments(executable, url) {
-  const name = path.basename(executable).toLowerCase();
+  const name = path.win32.basename(executable).toLowerCase();
   // Let Windows browsers restore their own bounds against the current display layout.
   if (name === 'msedge.exe' || name === 'chrome.exe') return ['--no-first-run', '--new-window', url];
   if (name === 'firefox.exe') return ['-new-window', url];

@@ -1,11 +1,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import os from 'node:os';
+import path from 'node:path';
 import { createHash, generateKeyPairSync } from 'node:crypto';
 import { loadParticipantViewerPackageConfig, resolveParticipantViewerConfigPath } from '../src/participant-viewer/package-config.js';
 
 test('participant package configuration resolves from the package root, independent of working directory', () => {
-  assert.equal(resolveParticipantViewerConfigPath({ runtimeDirectory: 'C:/bundle/src/runtime' }), 'C:\\bundle\\participant-config.json');
-  assert.equal(resolveParticipantViewerConfigPath({ runtimeDirectory: 'C:/bundle/src/runtime', override: 'C:/custom/config.json' }), 'C:\\custom\\config.json');
+  const bundle = path.join(os.tmpdir(), 'synthetic-bundle');
+  const runtimeDirectory = path.join(bundle, 'src', 'runtime');
+  const override = path.join(os.tmpdir(), 'custom', 'config.json');
+  assert.equal(resolveParticipantViewerConfigPath({ runtimeDirectory }), path.join(bundle, 'participant-config.json'));
+  assert.equal(resolveParticipantViewerConfigPath({ runtimeDirectory, override }), override);
   assert.throws(() => resolveParticipantViewerConfigPath({ runtimeDirectory: '' }), /runtime directory/);
 });
 

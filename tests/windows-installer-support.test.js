@@ -20,7 +20,7 @@ test('Windows installer stages its uninstaller and commits the staged folder ato
   assert.doesNotMatch(script, /Join-Path\s+\$temp\s+'uninstall-dwbot\.ps1'/i);
 });
 
-test('relaunching the exact installed package stops safely before touching the active install', async () => {
+test('relaunching the exact installed package stops safely before touching the active install', { skip: process.platform !== 'win32' ? 'Requires the native Windows installer and Windows registry/process APIs.' : false }, async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), 'dwbot-install-same-package-'));
   const powershell = 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe';
   const registryRoot = `HKCU:\\Software\\DWBOT-Install-Test-${path.basename(root)}`;
@@ -74,7 +74,7 @@ test('relaunching the exact installed package stops safely before touching the a
   }
 });
 
-test('missing uninstall helper fails before replacing an existing DWBOT program folder', async () => {
+test('missing uninstall helper fails before replacing an existing DWBOT program folder', { skip: process.platform !== 'win32' ? 'Requires the native Windows installer and Windows registry/process APIs.' : false }, async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), 'dwbot-install-preflight-'));
   try {
     const setupDirectory = path.join(root, 'setup-package');
@@ -121,7 +121,7 @@ test('missing uninstall helper fails before replacing an existing DWBOT program 
   }
 });
 
-test('malformed existing instance lock fails closed and preserves the installed program folder', async () => {
+test('malformed existing instance lock fails closed and preserves the installed program folder', { skip: process.platform !== 'win32' ? 'Requires the native Windows installer and Windows registry/process APIs.' : false }, async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), 'dwbot-install-uncertain-lock-'));
   try {
     const setupDirectory = path.join(root, 'setup-package');
@@ -177,7 +177,7 @@ test('malformed existing instance lock fails closed and preserves the installed 
   }
 });
 
-test('missing, invalid, or unverifiable instance PIDs fail closed without replacing the installed program folder', async () => {
+test('missing, invalid, or unverifiable instance PIDs fail closed without replacing the installed program folder', { skip: process.platform !== 'win32' ? 'Requires the native Windows installer and Windows registry/process APIs.' : false }, async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), 'dwbot-install-invalid-instance-pid-'));
   const powershell = 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe';
   const registryRoot = `HKCU:\\Software\\DWBOT-Install-Test-${path.basename(root)}`;
@@ -244,7 +244,7 @@ test('missing, invalid, or unverifiable instance PIDs fail closed without replac
   }
 });
 
-test('confirmed active DWBOT process blocks replacement without stopping it or changing the prior install', async () => {
+test('confirmed active DWBOT process blocks replacement without stopping it or changing the prior install', { skip: process.platform !== 'win32' ? 'Requires the native Windows installer and Windows registry/process APIs.' : false }, async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), 'dwbot-install-active-instance-'));
   let activeProcess;
   const powershell = 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe';

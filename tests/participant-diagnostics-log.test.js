@@ -1,11 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import os from 'node:os';
+import path from 'node:path';
 import { sanitizeParticipantDiagnosticEvents, resolveParticipantDiagnosticsLogDirectory,
   PARTICIPANT_DIAGNOSTICS_LOG_NAME, PARTICIPANT_DIAGNOSTICS_LOG_FILES } from '../src/participant-viewer/diagnostics-log.js';
 
 test('diagnostics log location is under local app data and accepts only safe absolute roots', () => {
-  assert.equal(resolveParticipantDiagnosticsLogDirectory({ env: { LOCALAPPDATA: 'C:\\Users\\synthetic\\AppData\\Local' }, homeDirectory: 'C:\\Users\\fallback' }), 'C:\\Users\\synthetic\\AppData\\Local\\dwbot2\\logs');
-  assert.match(resolveParticipantDiagnosticsLogDirectory({ env: { LOCALAPPDATA: 'relative' }, homeDirectory: 'C:\\Users\\fallback' }), /AppData\\Local\\dwbot2\\logs$/);
+  const localAppData = path.join(os.tmpdir(), 'synthetic-local-appdata');
+  const homeDirectory = path.join(os.tmpdir(), 'synthetic-home');
+  assert.equal(resolveParticipantDiagnosticsLogDirectory({ env: { LOCALAPPDATA: localAppData }, homeDirectory }), path.join(localAppData, 'dwbot2', 'logs'));
+  assert.equal(resolveParticipantDiagnosticsLogDirectory({ env: { LOCALAPPDATA: 'relative' }, homeDirectory }), path.join(homeDirectory, 'AppData', 'Local', 'dwbot2', 'logs'));
 });
 
 test('Reader diagnostic logs use JSONL and support reads from oldest rotated or legacy file to newest', () => {

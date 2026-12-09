@@ -23,12 +23,14 @@ function resultFor(input, readerId) {
 }
 
 test('standalone reader arguments require one named local reader and local input/config paths', () => {
+  const imagePath = path.join(os.tmpdir(), 'screenshots', 'battle.png');
+  const configPath = path.join(os.tmpdir(), 'DWBOT', 'local-readers.json');
   assert.deepEqual(parseLocalReaderArguments([
-    '--reader', 'tesseract-native', '--image', 'C:\\screenshots\\battle.png', '--config', 'C:\\DWBOT\\local-readers.json',
+    '--reader', 'tesseract-native', '--image', imagePath, '--config', configPath,
   ]), {
     readerId: 'tesseract-native',
-    imagePath: 'C:\\screenshots\\battle.png',
-    configPath: 'C:\\DWBOT\\local-readers.json',
+    imagePath,
+    configPath,
     help: false,
   });
   assert.equal(parseLocalReaderArguments(['--help']).help, true);

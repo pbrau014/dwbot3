@@ -9,9 +9,10 @@ import { migrateParticipantViewerDataDirectory } from '../src/participant-viewer
 const profile = { schemaVersion: 1, eventCode: 'MIGRATION_TEST', displayName: 'Migration test', gatewayUrl: 'https://feed.example.invalid/v1', manifestVersion: 1 };
 
 test('Reader data now resolves under dwbot2 and exposes the legacy source for safe migration', () => {
-  const env = { LOCALAPPDATA: 'C:\\Users\\synthetic\\AppData\\Local' };
-  assert.equal(resolveParticipantEventProfileDataDirectory({ env }), 'C:\\Users\\synthetic\\AppData\\Local\\dwbot2\\ParticipantViewer');
-  assert.equal(resolveLegacyParticipantEventProfileDataDirectory({ env }), 'C:\\Users\\synthetic\\AppData\\Local\\DWBOT\\ParticipantViewer');
+  const localAppData = path.join(os.tmpdir(), 'synthetic-local-appdata');
+  const env = { LOCALAPPDATA: localAppData };
+  assert.equal(resolveParticipantEventProfileDataDirectory({ env }), path.join(localAppData, 'dwbot2', 'ParticipantViewer'));
+  assert.equal(resolveLegacyParticipantEventProfileDataDirectory({ env }), path.join(localAppData, 'DWBOT', 'ParticipantViewer'));
 });
 
 test('legacy Reader profiles and stable origin are atomically copied and the source remains untouched', async () => {
