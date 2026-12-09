@@ -6,6 +6,12 @@ export function createRuntimeStore(opened) {
   const administrativeOperations = createAdministrativeOperations(opened.db);
   return Object.freeze({
     administrativeOperations,
+    createDirectCommunicationRegistry(factory, options) {
+      return factory({ ...options, database: opened.db, recordAuthorizationTransition: ({ actor, deviceId, action, from, to, occurredAt }) =>
+        opened.repositories.adminAudit.insertInTransaction({ actor, action: 'participant.direct_comms.authorization',
+          targetType: 'direct_communication_device', targetId: deviceId, occurredAt,
+          before: { authorizationState: from }, after: { authorizationState: to, operation: action } }) });
+    },
     signingPersistence: Object.freeze({ db: opened.db, writeQueue: opened.writeQueue }),
     archiveRounds(timestamp, keep) {
       return opened.writeQueue.run(() => archiveCompletedRounds(opened.db, timestamp, keep));

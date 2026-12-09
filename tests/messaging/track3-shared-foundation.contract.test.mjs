@@ -26,6 +26,7 @@ function createRegistry(options = {}) {
 function createMigratedDatabase() {
   const database = new DatabaseSync(':memory:');
   database.exec(readFileSync(new URL('../../src/persistence/migrations/0093_direct_comms_inbox_outbox.sql', import.meta.url), 'utf8'));
+  database.exec(readFileSync(new URL('../../src/persistence/migrations/0094_direct_comms_device_authorization.sql', import.meta.url), 'utf8'));
   return database;
 }
 
@@ -199,6 +200,54 @@ test('SQLite-backed enrollment survives service recreation and persists replay p
   } finally {
     database.close();
   }
+});
+
+test('pending authorization persists and suspension, reinstatement, rotation and revocation fail closed', () => {
+  const database = createMigratedDatabase();
+  try {
+    let timestamp = 1_800_000_000_000;
+    const options = { database, requireApproval: true, clock: () => timestamp, sessionTtlMs: 60_000 };
+    const registry = createRegistry(options);
+    const keys = makeKeyPair();
+    const enrolled = enroll(registry, keys);
+    const token = enrolled.sessionToken;
+    const deviceId = enrolled.deviceId;
+    const change = (action) => registry.changeDeviceAuthorization({ actor: ADMIN, deviceId, action });
+    assert.equal(enrolled.authorizationState, 'pending');
+    assert.equal(registry.authenticate(token), null);
+    assert.equal(createRegistry(options).getEnrollmentStatus(token).authorizationState, 'pending');
+    assert.throws(() => registry.changeDeviceAuthorization({ actor: { role: 'participant' }, deviceId, action: 'approve' }), /Administrator/);
+    assert.throws(() => registry.prepareKeyRotation({ actor: ADMIN, deviceId }), /Active device/);
+    assert.equal(change('approve').authorizationState, 'approved');
+    assert.equal(createRegistry(options).authenticate(token).deviceId, deviceId);
+    const staleRegistry = createRegistry(options);
+    assert.equal(change('suspend').authorizationState, 'suspended');
+    assert.equal(staleRegistry.authenticate(token), null);
+    assert.equal(staleRegistry.authorizeMessage({ sessionToken: token, envelope: envelope(deviceId) }).allowed, false);
+    assert.equal(createRegistry(options).getEnrollmentStatus(token).authorizationState, 'suspended');
+    assert.equal(change('reinstate').authorizationState, 'approved');
+    assert.equal(staleRegistry.authenticate(token).deviceId, deviceId);
+    const nextKeys = makeKeyPair();
+    const pem = nextKeys.publicKey.export({ type: 'spki', format: 'pem' });
+    assert.throws(() => registry.rotateOwnDeviceKey({ sessionToken: token, publicKeyPem: pem }), /challenge/);
+    const challenge = registry.prepareKeyRotation({ actor: ADMIN, deviceId }).challenge;
+    assert.equal(registry.getEnrollmentStatus(token, { includeRotation: true }).rotationChallenge, challenge);
+    const signedText = deviceId + '\n' + challenge;
+    const rotated = registry.rotateOwnDeviceKey({ sessionToken: token, publicKeyPem: pem,
+      oldProof: signText(keys.privateKey, signedText), newProof: signText(nextKeys.privateKey, signedText) });
+    assert.equal(staleRegistry.authenticate(token), null);
+    assert.equal(registry.authenticate(rotated.sessionToken).deviceId, deviceId);
+    assert.equal(registry.getEnrollmentStatus(rotated.sessionToken, { includeRotation: true }).rotationChallenge, undefined);
+    assert.equal(change('revoke').authorizationState, 'revoked');
+    assert.equal(createRegistry(options).authenticate(rotated.sessionToken), null);
+    assert.throws(() => change('reinstate'), /transition/);
+    assert.equal(change('revoke').authorizationState, 'revoked');
+    const expiring = enroll(registry, makeKeyPair());
+    registry.changeDeviceAuthorization({ actor: ADMIN, deviceId: expiring.deviceId, action: 'approve' });
+    assert.equal(registry.authenticate(expiring.sessionToken).deviceId, expiring.deviceId);
+    timestamp += 60_001;
+    assert.equal(registry.getEnrollmentStatus(expiring.sessionToken), null);
+  } finally { database.close(); }
 });
 
 test('protocol message authorization applies expiry, clock skew, sequence, and operation policy', () => {

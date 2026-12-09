@@ -273,15 +273,23 @@ function updateGatewaySessionControls(sessionActive) {
 function updateProtocolV1Controls(update = {}) {
   if (typeof update.enabled === 'boolean') protocolV1Enabled = update.enabled;
   if (typeof update.available === 'boolean') protocolV1Available = update.available;
-  if (typeof update.state === 'string') protocolV1State = update.state;
+  if (typeof update.protocolV1Enabled === 'boolean') protocolV1Enabled = update.protocolV1Enabled;
+  if (typeof (update.protocolV1State ?? update.state) === 'string') protocolV1State = update.protocolV1State ?? update.state;
   if (protocolV1Reader) protocolV1Reader.hidden = !(protocolV1Enabled && protocolV1Available);
-  const connected = protocolV1State === 'CONNECTED';
-  if (protocolV1PairButton) protocolV1PairButton.disabled = connected || !launchToken;
-  if (protocolV1PairingData) protocolV1PairingData.disabled = connected;
-  if (protocolV1DisconnectButton) protocolV1DisconnectButton.hidden = !connected;
+  const active = ['CONNECTED', 'ENROLLING', 'CONNECTING', 'PENDING_APPROVAL', 'SUSPENDED', 'RECONNECTING', 'ROTATING'].includes(protocolV1State);
+  if (protocolV1PairButton) protocolV1PairButton.disabled = active || !launchToken;
+  if (protocolV1PairingData) protocolV1PairingData.disabled = active;
+  if (protocolV1DisconnectButton) protocolV1DisconnectButton.hidden = !active;
   if (protocolV1PairStatus) {
     const messages = {
       CONNECTED: 'Connected with protocol-v1. The verified snapshot is read-only.',
+      PENDING_APPROVAL: 'Waiting for the organizer to approve this device. No live access has been granted.',
+      SUSPENDED: 'The organizer suspended this device. Live access is blocked until reinstated.',
+      RECONNECTING: 'Connection interrupted. Retrying with the existing unexpired credential.',
+      ROTATING: 'Replacing the device credential after administrator authorization.',
+      EXPIRED: 'The Reader credential expired. Ask the organizer for a new one-use pairing object.',
+      CONNECTING: 'Establishing the authorized direct connection.',
+      ENROLLING: 'Submitting this Reader for enrollment.',
       REVOKED: 'This Reader pairing was revoked or rejected. Ask the organizer for a new one-use pairing object.',
       DISCONNECTED: 'Direct connection is off. The saved signed snapshot and existing HTTP Reader path remain available.',
       ERROR: 'Direct pairing failed safely. Check the pairing object or continue using signed updates and the existing HTTP path.',
@@ -400,7 +408,7 @@ protocolV1PairForm?.addEventListener('submit', async (event) => {
       showConnection('Connected with protocol-v1 · Showing a verified, read-only snapshot');
       status('The Reader is paired. Tournament data is verified and read-only.');
     } else {
-      protocolV1PairStatus.textContent = 'The Reader paired, but no verified snapshot was returned.';
+      showConnection('Direct Reader awaiting authorization or reconnection · Last verified view retained');
     }
   } catch (error) {
     protocolV1PairStatus.textContent = error?.message === 'protocol_v1_disabled'
@@ -410,7 +418,7 @@ protocolV1PairForm?.addEventListener('submit', async (event) => {
         : 'Pairing failed safely. Verify the one-use object or continue using signed updates and the existing HTTP path.';
   } finally {
     protocolV1PairingData.value = '';
-    protocolV1PairButton.disabled = protocolV1State === 'CONNECTED' || !launchToken;
+    protocolV1PairButton.disabled = ['CONNECTED', 'ENROLLING', 'CONNECTING', 'PENDING_APPROVAL', 'SUSPENDED', 'RECONNECTING', 'ROTATING'].includes(protocolV1State) || !launchToken;
   }
 });
 protocolV1DisconnectButton?.addEventListener('click', async () => {
@@ -2397,6 +2405,10 @@ async function receiveHeartbeat(beat) {
   }
   if (generation !== heartbeatGeneration || sessionGeneration !== participantSessionGeneration) return;
   if (beat.protocolV1State === 'REVOKED') showConnection('Direct Reader pairing revoked · Ask the organizer for a new one-use pairing object');
+  else if (beat.protocolV1State === 'PENDING_APPROVAL') showConnection('Waiting for administrator device approval');
+  else if (beat.protocolV1State === 'SUSPENDED') showConnection('Device suspended · Showing the last verified view');
+  else if (beat.protocolV1State === 'EXPIRED') showConnection('Reader credential expired · New pairing required');
+  else if (['RECONNECTING', 'CONNECTING', 'ROTATING'].includes(beat.protocolV1State)) showConnection('Direct Reader reconnecting · Showing the last verified view');
   else if (beat.protocolV1Connected && renderedSnapshot && !renderedSnapshot.stale) showConnection('Connected with protocol-v1 · Verified read-only view');
   else if (beat.gatewayUnavailable) showConnection('Organizer connection interrupted · Retrying automatically');
   else if (beat.viewerSessionActive && renderedSnapshot && !renderedSnapshot.stale) showConnection('Live · Synced with the organizer');

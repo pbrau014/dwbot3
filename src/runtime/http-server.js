@@ -918,15 +918,15 @@ export async function startLocalServer(options = {}) {
   }
 
   try {
+    runtimeStore.recover(() => { lock = acquireInstanceLock(opened.dataDir, { ownerBuild: options.ownerBuild }); });
     if (directCommunicationEnabled) {
-      apiServices.directCommunicationRegistry ||= createDeviceEnrollmentRegistry({
-        database: opened.db,
+      apiServices.directCommunicationRegistry ||= runtimeStore.createDirectCommunicationRegistry(createDeviceEnrollmentRegistry, {
+        requireApproval: true,
         clock: options.directCommunicationClock || Date.now,
         authorizeAdmin: (actor) =>
           actor?.role === 'administrator' && canAccessOperation(actor, 'manage-direct-communication-devices'),
       });
     }
-    runtimeStore.recover(() => { lock = acquireInstanceLock(opened.dataDir, { ownerBuild: options.ownerBuild }); });
     if (options.trackSessionLifecycle === true) {
       const markerPath = path.join(opened.dataDir, 'owner-session.json');
       let prior;
@@ -1210,6 +1210,8 @@ export async function startLocalServer(options = {}) {
 
       const directCommunicationRevokeMatch =
         /^\/api\/admin\/direct-comms\/devices\/(dev_[A-Za-z0-9_-]{1,80})\/revoke$/.exec(url.pathname);
+      const directCommunicationAuthorizationMatch =
+        /^\/api\/admin\/direct-comms\/devices\/(dev_[A-Za-z0-9_-]{1,80})\/(approve|suspend|reinstate)$/.exec(url.pathname);
       const directCommunicationRotationChallengeMatch =
         /^\/api\/admin\/direct-comms\/devices\/(dev_[A-Za-z0-9_-]{1,80})\/rotation-challenge$/.exec(url.pathname);
       const directCommunicationRotationMatch =
@@ -1268,13 +1270,14 @@ export async function startLocalServer(options = {}) {
       if (url.pathname === '/api/admin/direct-comms/devices' && request.method === 'GET' ||
           url.pathname === '/api/admin/direct-comms/invites' && request.method === 'POST' ||
           directCommunicationRevokeMatch && request.method === 'POST' ||
+          directCommunicationAuthorizationMatch && request.method === 'POST' ||
           directCommunicationRotationChallengeMatch && request.method === 'POST' ||
           directCommunicationRotationMatch && request.method === 'POST') {
         if (!directCommunicationEnabled) {
           sendJson(response, 409, { error: 'direct_communications_disabled' });
           return;
         }
-        const deviceId = directCommunicationRevokeMatch?.[1] ||
+        const deviceId = directCommunicationRevokeMatch?.[1] || directCommunicationAuthorizationMatch?.[1] ||
           directCommunicationRotationChallengeMatch?.[1] || directCommunicationRotationMatch?.[1];
         const access = await resolveApiActor({
           options, request, expectedOrigin, sessionEstablished, sessionToken,
@@ -1301,6 +1304,22 @@ export async function startLocalServer(options = {}) {
             return;
           }
           const body = await readJsonBody(request, directCommunicationRotationMatch ? 8192 : 1024);
+          if (directCommunicationAuthorizationMatch) {
+            if (!hasOnlyKeys(body, [])) {
+              sendJson(response, 400, { error: 'invalid_direct_communication_authorization_request' });
+              return;
+            }
+            const action = directCommunicationAuthorizationMatch[2];
+            const service = apiServices.directCommunicationServer || registry;
+            if (typeof service.changeDeviceAuthorization !== 'function') {
+              sendJson(response, 503, { error: 'direct_communication_authorization_unavailable' });
+              return;
+            }
+            const result = service.changeDeviceAuthorization({ actor: access.actor, deviceId, action });
+            if (!result) { sendJson(response, 404, { error: 'direct_communication_device_not_found' }); return; }
+            sendJson(response, 200, result);
+            return;
+          }
           if (directCommunicationRevokeMatch) {
             if (!hasOnlyKeys(body, [])) {
               sendJson(response, 400, { error: 'invalid_direct_communication_revoke_request' });

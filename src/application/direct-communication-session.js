@@ -167,6 +167,19 @@ export function createDirectCommunicationSessionHandler({
       return null;
     }
 
+    function authorizationReason() {
+      if (typeof context.getAuthorizationState !== 'function') return null;
+      try {
+        const state = context.getAuthorizationState();
+        return state === 'approved' ? null : state === 'suspended' ? 'device_suspended' : 'device_revoked';
+      } catch { return 'device_revoked'; }
+    }
+    const initialRejection = authorizationReason();
+    if (initialRejection) {
+      closeRejectedSocket(transport, socket, 1008, initialRejection);
+      return null;
+    }
+
     let closed = false;
     let processing = false;
     let missedHeartbeats = 0;
@@ -226,12 +239,16 @@ export function createDirectCommunicationSessionHandler({
         return;
       }
 
+      const rejection = authorizationReason();
+      if (rejection) { processing = false; finish(1008, rejection); return; }
       let authorization;
       try { authorization = context.authorizeMessage(envelope); }
       catch { authorization = null; }
       if (authorization?.allowed !== true || containsCredentialMaterial(envelope.payload)) {
         processing = false;
-        rejectMessage();
+        const currentRejection = authorizationReason();
+        if (currentRejection) finish(1008, currentRejection);
+        else rejectMessage();
         return;
       }
 
@@ -243,6 +260,8 @@ export function createDirectCommunicationSessionHandler({
         } else {
           const responses = await onMessage(envelope, identity);
           if (closed) return;
+          const rejection = authorizationReason();
+          if (rejection) { finish(1008, rejection); return; }
           if (Array.isArray(responses) || (responses !== null && typeof responses === 'object')) {
             if (typeof transport.send !== 'function') throw new Error('response_transport_unavailable');
             const outgoing = Array.isArray(responses) ? responses : [responses];
@@ -259,6 +278,8 @@ export function createDirectCommunicationSessionHandler({
             }
             for (const response of validatedResponses) {
               if (closed) return;
+              const rejection = authorizationReason();
+              if (rejection) { finish(1008, rejection); return; }
               await transport.send(socket, response);
             }
           }
@@ -281,6 +302,8 @@ export function createDirectCommunicationSessionHandler({
 
     function heartbeat() {
       if (closed) return;
+      const rejection = authorizationReason();
+      if (rejection) { finish(1008, rejection); return; }
       if (pendingHeartbeat) {
         missedHeartbeats += 1;
         if (missedHeartbeats >= missedHeartbeatLimit) {
@@ -308,7 +331,7 @@ export function createDirectCommunicationSessionHandler({
     const handle = Object.freeze({
       closed: closedPromise,
       close: () => finish(1001, 'session_closed'),
-      revoke: () => finish(1008, 'device_revoked'),
+      revoke: (reason = 'device_revoked') => finish(1008, ['device_suspended', 'credential_rotated'].includes(reason) ? reason : 'device_revoked'),
       deviceId: identity.deviceId,
       getStatus: status,
     });
@@ -358,12 +381,12 @@ export function createDirectCommunicationSessionHandler({
     for (const session of [...sessions]) session.close();
   }
 
-  function revokeDevice(deviceId) {
+  function revokeDevice(deviceId, reason = 'device_revoked') {
     if (typeof deviceId !== 'string') return 0;
     let closedCount = 0;
     for (const session of [...sessions]) {
       if (session.deviceId !== deviceId) continue;
-      session.revoke();
+      session.revoke(reason);
       closedCount += 1;
     }
     return closedCount;

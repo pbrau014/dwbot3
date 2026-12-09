@@ -1,4 +1,4 @@
-import { generateKeyPairSync, randomUUID, sign } from 'node:crypto';
+import { createHash, generateKeyPairSync, randomUUID, sign } from 'node:crypto';
 import { WebSocket } from 'ws';
 import { validateProtocolEnvelope } from '../application/direct-communication-foundation.js';
 import { participantPublicKeyPem } from './event-profile.js';
@@ -58,6 +58,8 @@ export function createProtocolV1ReaderClient({
   clock = () => Date.now(),
   setIntervalFn = setInterval,
   clearIntervalFn = clearInterval,
+  setRetryTimeoutFn = setTimeout,
+  clearRetryTimeoutFn = clearTimeout,
   timeoutMs = DEFAULT_TIMEOUT_MS,
   heartbeatIntervalMs = DEFAULT_HEARTBEAT_INTERVAL_MS,
   onState = () => {},
@@ -68,7 +70,8 @@ export function createProtocolV1ReaderClient({
       typeof fetchImpl !== 'function' || typeof WebSocketImpl !== 'function' ||
       typeof createKeyPair !== 'function' || typeof createMessageId !== 'function' ||
       typeof clock !== 'function' || typeof setIntervalFn !== 'function' ||
-      typeof clearIntervalFn !== 'function' || typeof onState !== 'function' ||
+      typeof clearIntervalFn !== 'function' || typeof setRetryTimeoutFn !== 'function' ||
+      typeof clearRetryTimeoutFn !== 'function' || typeof onState !== 'function' ||
       !EVENT_CODE.test(eventCode || '') || !EVENT_ID.test(eventId || '') ||
       !EVENT_ID.test(participantId || '') || !PAIR_VALUE.test(inviteCode || '') ||
       !PAIR_VALUE.test(challenge || '') ||
@@ -81,6 +84,8 @@ export function createProtocolV1ReaderClient({
   const host = gateway.host;
   const gatewayPath = gateway.pathname.replace(/\/+$/, '');
   const enrollmentUrl = new URL(`${gatewayPath}/v1/enroll`, origin);
+  const statusUrl = new URL(`${gatewayPath}/v1/enrollment-status`, origin);
+  const rotationUrl = new URL(`${gatewayPath}/v1/rotate`, origin);
   const socketUrl = new URL(`${gatewayPath}/v1/direct-comms`, origin);
   socketUrl.protocol = 'wss:';
 
@@ -92,6 +97,14 @@ export function createProtocolV1ReaderClient({
   let socket = null;
   let deviceId = null;
   let sessionToken = null;
+  let deviceKeys = null;
+  let sessionExpiresAt = 0;
+  let supportsLifecycle = false;
+  let retryTimer = null;
+  let retryAttempt = 0;
+  let connectedAt = 0;
+  let checking = false;
+  let rotating = false;
   let sequence = 0;
   let heartbeatTimer = null;
   let closeCode = null;
@@ -262,8 +275,18 @@ export function createProtocolV1ReaderClient({
         !/^[a-f0-9]{64}$/.test(enrollment.keyFingerprint)) {
       throw errorWithCode('protocol_v1_enrollment_rejected');
     }
+    if (enrollment.authorizationState !== undefined && !['pending', 'approved'].includes(enrollment.authorizationState)) {
+      throw errorWithCode('protocol_v1_enrollment_rejected');
+    }
+    if (Date.parse(enrollment.expiresAt) <= clock() || enrollment.keyFingerprint !== createHash('sha256')
+      .update(pair.publicKey.export({ type: 'spki', format: 'der' })).digest('hex')) throw errorWithCode('protocol_v1_enrollment_rejected');
+    if (closing) throw errorWithCode('protocol_v1_client_closed');
     deviceId = enrollment.deviceId;
+    deviceKeys = pair;
     sessionToken = enrollment.sessionToken;
+    sessionExpiresAt = Date.parse(enrollment.expiresAt);
+    supportsLifecycle = enrollment.authorizationState !== undefined;
+    if (enrollment.authorizationState === 'pending') transition('PENDING_APPROVAL');
   }
 
   function makeRequest(messageType) {
@@ -322,86 +345,272 @@ export function createProtocolV1ReaderClient({
     });
   }
 
-  function handleClose(code) {
+  function transition(nextState, details = {}) {
+    state = nextState;
+    setState(state, onState, details);
+  }
+
+  function clearRetry() {
+    if (retryTimer !== null) clearRetryTimeoutFn(retryTimer);
+    retryTimer = null;
+  }
+
+  function detachSocket(errorCode) {
+    const previous = socket;
+    socket = null;
+    stopHeartbeat();
+    failPending(errorWithCode(errorCode));
+    try { previous?.terminate?.(); } catch {}
+  }
+
+  function endCredential(nextState, errorCode) {
+    clearRetry();
+    sessionToken = null;
+    deviceKeys = null;
+    detachSocket(errorCode);
+    if (!closing) transition(nextState, { reason: errorCode });
+  }
+
+  function scheduleRetry(waiting = false) {
+    if (closing || !sessionToken || retryTimer !== null || (state === 'CONNECTED' && socket?.readyState === WebSocketImpl.OPEN)) return;
+    if (clock() >= sessionExpiresAt) {
+      endCredential('EXPIRED', 'protocol_v1_session_expired');
+      return;
+    }
+    if (!waiting && retryAttempt >= 8) {
+      endCredential('DISCONNECTED', 'protocol_v1_retry_exhausted');
+      return;
+    }
+    const delay = waiting ? 5_000 : Math.min(30_000, 1_000 * (2 ** retryAttempt++));
+    const jittered = waiting ? delay : Math.max(250, Math.floor(delay * (0.5 + Math.random() * 0.5)));
+    retryTimer = setRetryTimeoutFn(() => {
+      retryTimer = null;
+      void resumeConnection();
+    }, Math.min(jittered, Math.max(1, sessionExpiresAt - clock())));
+    retryTimer?.unref?.();
+  }
+
+  async function lifecycleRequest(url, method = 'GET', body) {
+    const controller = new AbortController();
+    enrollmentController = controller;
+    try {
+      const response = await fetchImpl(url, {
+        method, redirect: 'error',
+        signal: AbortSignal.any([AbortSignal.timeout(timeoutMs), controller.signal]),
+        headers: { origin, authorization: 'Bearer ' + sessionToken, ...(body ? { 'content-type': 'application/json' } : {}) },
+        ...(body ? { body: JSON.stringify(body) } : {}),
+      });
+      if (!response.ok) {
+        try { await response.body?.cancel(); } catch {}
+        throw errorWithCode([401, 403].includes(response.status)
+          ? 'protocol_v1_authentication_rejected' : 'protocol_v1_lifecycle_unavailable');
+      }
+      return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(await readBoundedResponse(response, 8192)));
+    } finally {
+      if (enrollmentController === controller) enrollmentController = null;
+    }
+  }
+
+  async function rotateCredential(challenge) {
+    // A host administrator must first create a short-lived rotation challenge.
+    // If the reply is lost, the old credential may already be invalid: fail closed.
+    rotating = true;
+    transition('ROTATING');
+    try {
+      const next = createKeyPair();
+      if (next?.privateKey?.asymmetricKeyType !== 'ed25519' || next?.publicKey?.asymmetricKeyType !== 'ed25519' ||
+          !deviceKeys?.privateKey || !PAIR_VALUE.test(challenge || '')) throw errorWithCode('protocol_v1_rotation_invalid');
+      const publicKeyPem = next.publicKey.export({ type: 'spki', format: 'pem' }).toString();
+      const signedText = Buffer.from(deviceId + '\n' + challenge);
+      const rotated = await lifecycleRequest(rotationUrl, 'POST', {
+        publicKeyPem,
+        oldProof: sign(null, signedText, deviceKeys.privateKey).toString('base64url'),
+        newProof: sign(null, signedText, next.privateKey).toString('base64url'),
+      });
+      if (closing) return false;
+      const expiry = Date.parse(rotated?.expiresAt);
+      if (rotated?.deviceId !== deviceId || !PAIR_VALUE.test(rotated?.sessionToken || '') || !Number.isFinite(expiry) || expiry <= clock() ||
+          rotated.keyFingerprint !== createHash('sha256').update(next.publicKey.export({ type: 'spki', format: 'der' })).digest('hex')) {
+        throw errorWithCode('protocol_v1_rotation_invalid');
+      }
+      detachSocket('protocol_v1_credential_rotated');
+      deviceKeys = next;
+      sessionToken = rotated.sessionToken;
+      sessionExpiresAt = expiry;
+      sequence = 0;
+      retryAttempt = 0;
+      transition('RECONNECTING');
+      return true;
+    } catch {
+      if (!closing) endCredential('REVOKED', 'protocol_v1_rotation_uncertain');
+      return false;
+    } finally { rotating = false; }
+  }
+
+  async function checkAuthorization() {
+    if (closing || !sessionToken) return false;
+    if (clock() >= sessionExpiresAt) {
+      endCredential('EXPIRED', 'protocol_v1_session_expired');
+      return false;
+    }
+    if (!supportsLifecycle) return true;
+    const result = await lifecycleRequest(statusUrl);
+    if (closing) return false;
+    if (!['pending', 'approved', 'suspended'].includes(result?.authorizationState) ||
+        Date.parse(result.expiresAt) !== sessionExpiresAt) throw errorWithCode('protocol_v1_lifecycle_invalid');
+    if (result.authorizationState !== 'approved') {
+      detachSocket('protocol_v1_not_authorized');
+      transition(result.authorizationState === 'pending' ? 'PENDING_APPROVAL' : 'SUSPENDED');
+      retryAttempt = 0;
+      scheduleRetry(true);
+      return false;
+    }
+    if (result.rotationChallenge !== undefined) return rotateCredential(result.rotationChallenge);
+    return true;
+  }
+
+  function retryAfterError(error) {
+    if (closing || !sessionToken) return;
+    if (['PENDING_APPROVAL', 'SUSPENDED'].includes(state) && retryTimer !== null) return;
+    if (['protocol_v1_authentication_rejected', 'protocol_v1_lifecycle_invalid'].includes(error?.code)) {
+      endCredential('REVOKED', error.code);
+      return;
+    }
+    detachSocket('protocol_v1_disconnected');
+    transition('RECONNECTING', { reason: 'protocol_v1_connection_unavailable' });
+    scheduleRetry();
+  }
+
+  function handleClose(candidate, code, reason) {
+    if (socket !== candidate) return;
+    socket = null;
     closeCode = code;
     stopHeartbeat();
-    sessionToken = null;
-    state = code === 1008 ? 'REVOKED' : 'DISCONNECTED';
-    setState(state, onState, { closeCode });
     failPending(errorWithCode(code === 1008 ? 'protocol_v1_revoked' : 'protocol_v1_disconnected'));
+    if (closing || rotating) return;
+    if (code === 1008) {
+      if (supportsLifecycle && String(reason) === 'device_suspended') {
+        transition('SUSPENDED', { closeCode });
+        retryAttempt = 0;
+        scheduleRetry(true);
+      } else endCredential('REVOKED', 'protocol_v1_revoked');
+      return;
+    }
+    if (code === 1001 && String(reason) === 'session_closed') {
+      endCredential('DISCONNECTED', 'protocol_v1_disconnected');
+      return;
+    }
+    if (clock() - connectedAt >= 60_000) retryAttempt = 0;
+    transition('RECONNECTING', { closeCode });
+    scheduleRetry();
+  }
+
+  async function heartbeatTick() {
+    if (checking || state !== 'CONNECTED' || closing || pending.size > 0) return;
+    checking = true;
+    try {
+      if (!await checkAuthorization()) return;
+      if (socket?.readyState !== WebSocketImpl.OPEN) {
+        scheduleRetry();
+        return;
+      }
+      if (pending.size === 0) await sendRequest('HEARTBEAT_PING');
+    } catch (error) { retryAfterError(error); }
+    finally { checking = false; }
+  }
+
+  async function openSocket() {
+    if (closing || !sessionToken) throw errorWithCode('protocol_v1_client_closed');
+    transition('CONNECTING');
+    const candidate = new WebSocketImpl(socketUrl, {
+      origin, handshakeTimeout: timeoutMs,
+      headers: { host, authorization: 'Bearer ' + sessionToken },
+    });
+    socket = candidate;
+    candidate.on('error', () => {});
+    try {
+      await new Promise((resolve, reject) => {
+        const timer = setTimeout(() => finish(errorWithCode('protocol_v1_connect_timeout')), timeoutMs);
+        function finish(error) {
+          clearTimeout(timer);
+          candidate.removeListener('open', onOpen);
+          candidate.removeListener('error', onError);
+          candidate.removeListener('close', onClose);
+          candidate.removeListener('unexpected-response', onUnexpected);
+          if (error) reject(error);
+          else resolve();
+        }
+        function onOpen() { finish(); }
+        function onError() { finish(errorWithCode('protocol_v1_connect_failed')); }
+        function onClose() { finish(errorWithCode('protocol_v1_connect_failed')); }
+        function onUnexpected(_request, response) {
+          response.resume?.();
+          finish(errorWithCode(response.statusCode === 401 && !supportsLifecycle
+            ? 'protocol_v1_authentication_rejected' : 'protocol_v1_upgrade_rejected'));
+        }
+        candidate.once('open', onOpen);
+        candidate.once('error', onError);
+        candidate.once('close', onClose);
+        candidate.once('unexpected-response', onUnexpected);
+      });
+      if (closing || socket !== candidate || candidate.readyState !== WebSocketImpl.OPEN) throw errorWithCode('protocol_v1_connect_failed');
+    } catch (error) {
+      if (socket === candidate) socket = null;
+      try { candidate.terminate?.(); } catch {}
+      throw error;
+    }
+    candidate.on('message', (frame, binary) => { if (socket === candidate) handleMessage(frame, binary); });
+    candidate.on('close', (code, reason) => handleClose(candidate, code, reason));
+    clearRetry();
+    closeCode = null;
+    connectedAt = clock();
+    transition('CONNECTED', { deviceId });
+    heartbeatTimer = setIntervalFn(() => { void heartbeatTick(); }, heartbeatIntervalMs);
+    heartbeatTimer?.unref?.();
+    return status();
+  }
+
+  async function resumeConnection() {
+    if (closing || !sessionToken || state === 'CONNECTED') return;
+    if (checking) { scheduleRetry(); return; }
+    checking = true;
+    try {
+      if (await checkAuthorization()) await openSocket();
+    } catch (error) { retryAfterError(error); }
+    finally { checking = false; }
   }
 
   async function connect() {
     if (state !== 'IDLE') throw errorWithCode('protocol_v1_client_already_started');
+    transition('ENROLLING');
     try { await enroll(); }
     finally {
       inviteCodeValue = null;
       challengeValue = null;
     }
     if (closing) throw errorWithCode('protocol_v1_client_closed');
-    setState('CONNECTING', onState);
-    socket = new WebSocketImpl(socketUrl, {
-      origin,
-      handshakeTimeout: timeoutMs,
-      headers: { host, authorization: `Bearer ${sessionToken}` },
-    });
-    const opened = new Promise((resolve, reject) => {
-      const timer = setTimeout(() => {
-        try { socket.terminate?.(); } catch {}
-        reject(errorWithCode('protocol_v1_connect_timeout'));
-      }, timeoutMs);
-      socket.once('open', () => {
-        clearTimeout(timer);
-        resolve();
-      });
-      socket.once('unexpected-response', (_request, response) => {
-        clearTimeout(timer);
-        response.resume?.();
-        reject(errorWithCode(response.statusCode === 401
-          ? 'protocol_v1_authentication_rejected' : 'protocol_v1_upgrade_rejected'));
-      });
-      socket.once('error', () => {
-        clearTimeout(timer);
-        reject(errorWithCode('protocol_v1_connect_failed'));
-      });
-    });
-    socket.on('message', handleMessage);
-    socket.on('close', handleClose);
-    socket.on('error', () => {});
-    try { await opened; }
+    if (state === 'PENDING_APPROVAL') {
+      scheduleRetry(true);
+      return status();
+    }
+    try { return await openSocket(); }
     catch (error) {
-      sessionToken = null;
-      if (!closing) {
-        state = 'DISCONNECTED';
-        setState(state, onState, { reason: error.code });
-      }
-      throw error;
+      if (!supportsLifecycle || closing) throw error;
+      retryAfterError(error);
+      return status();
     }
-    if (closing) {
-      socket.terminate?.();
-      throw errorWithCode('protocol_v1_client_closed');
-    }
-    state = 'CONNECTED';
-    setState(state, onState, { deviceId });
-    heartbeatTimer = setIntervalFn(() => {
-      void sendHeartbeatPing().catch(() => {
-        if (state === 'CONNECTED') {
-          try { socket.close(1011, 'heartbeat_failed'); } catch {}
-        }
-      });
-    }, heartbeatIntervalMs);
-    heartbeatTimer?.unref?.();
-    return status();
   }
 
   async function close() {
     if (closing && state === 'CLOSED') return;
     closing = true;
+    clearRetry();
     enrollmentController?.abort();
     stopHeartbeat();
     failPending(errorWithCode('protocol_v1_client_closed'));
     const activeSocket = socket;
     sessionToken = null;
+    deviceKeys = null;
     if (activeSocket && activeSocket.readyState === WebSocketImpl.OPEN) {
       const closed = new Promise((resolve) => activeSocket.once('close', resolve));
       try { activeSocket.close(1000, 'reader_closed'); } catch {}

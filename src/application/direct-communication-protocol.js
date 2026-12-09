@@ -107,11 +107,14 @@ export function createDeviceEnrollmentRegistry({
   clock = () => Date.now(),
   randomBytes = cryptoRandomBytes,
   authorizeAdmin = () => false,
+  requireApproval = false,
+  recordAuthorizationTransition = () => {},
   inviteTtlMs = INVITE_TTL_MS,
   sessionTtlMs = SESSION_TTL_MS,
   clockSkewMs = MAX_CLOCK_SKEW_MS,
 } = {}) {
   if (typeof clock !== 'function' || typeof randomBytes !== 'function' || typeof authorizeAdmin !== 'function' ||
+      typeof requireApproval !== 'boolean' || typeof recordAuthorizationTransition !== 'function' ||
       (database !== null && (typeof database.exec !== 'function' || typeof database.prepare !== 'function')) ||
       !Number.isSafeInteger(inviteTtlMs) || inviteTtlMs < 30_000 || inviteTtlMs > INVITE_TTL_MS ||
       !Number.isSafeInteger(sessionTtlMs) || sessionTtlMs < 60_000 || sessionTtlMs > 24 * 60 * 60 * 1000 ||
@@ -130,6 +133,9 @@ export function createDeviceEnrollmentRegistry({
     if (REGISTRY_TABLES.some((name) => !tables.has(name))) {
       throw new Error('Direct communication persistence migration 0093 has not been applied.');
     }
+    if (!database.prepare('PRAGMA table_info(direct_comms_devices)').all().some((column) => column.name === 'authorization_state')) {
+      throw new Error('Direct communication persistence migration 0094 has not been applied.');
+    }
     for (const row of database.prepare('SELECT * FROM direct_comms_enrollment_invites').all()) {
       invites.set(row.code_digest, {
         eventId: row.event_id, participantId: row.participant_id, challenge: row.challenge,
@@ -140,7 +146,8 @@ export function createDeviceEnrollmentRegistry({
       devices.set(row.device_id, {
         deviceId: row.device_id, eventId: row.event_id, participantId: row.participant_id,
         publicKeyPem: row.public_key_pem, keyFingerprint: row.key_fingerprint,
-        revokedAt: row.revoked_at, lastSequence: row.last_sequence, seenMessageIds: new Set(),
+        revokedAt: row.revoked_at, authorizationState: row.authorization_state,
+        lastSequence: row.last_sequence, seenMessageIds: new Set(),
       });
     }
     for (const row of database.prepare('SELECT device_id, message_id FROM direct_comms_seen_messages').all()) {
@@ -252,43 +259,78 @@ export function createDeviceEnrollmentRegistry({
     if (devices.size >= MAX_ACTIVE_DEVICES || sessions.size >= MAX_ACTIVE_SESSIONS) {
       throw new Error('Device enrollment is temporarily full.');
     }
-    invites.delete(codeDigest);
+    publicKeyPem = publicKey.export({ type: 'spki', format: 'pem' }).toString();
+    const authorizationState = requireApproval ? 'pending' : 'approved';
     const deviceId = `dev_${makeRandom(randomBytes, 18).toString('base64url')}`;
     const keyFingerprint = digest(publicKey.export({ type: 'spki', format: 'der' }));
     const sessionToken = makeRandom(randomBytes, 32).toString('base64url');
     const tokenDigest = digest(sessionToken);
     if (devices.has(deviceId) || sessions.has(tokenDigest)) throw new Error('Secure randomness collision detected.');
     if (database) runTransaction(database, () => {
-      database.prepare('DELETE FROM direct_comms_enrollment_invites WHERE code_digest = ?').run(codeDigest);
+      const consumed = database.prepare('DELETE FROM direct_comms_enrollment_invites WHERE code_digest = ? AND expires_at + ? >= ?')
+        .run(codeDigest, clockSkewMs, timestamp);
+      if (Number(consumed.changes) !== 1) throw new Error('Enrollment invite is invalid or expired.');
       database.prepare(`INSERT INTO direct_comms_devices
-        (device_id, event_id, participant_id, public_key_pem, key_fingerprint, revoked_at, last_sequence)
-        VALUES (?, ?, ?, ?, ?, NULL, -1)`)
-        .run(deviceId, invite.eventId, invite.participantId, publicKeyPem, keyFingerprint);
+        (device_id, event_id, participant_id, public_key_pem, key_fingerprint, revoked_at, last_sequence, authorization_state)
+        VALUES (?, ?, ?, ?, ?, NULL, -1, ?)`)
+        .run(deviceId, invite.eventId, invite.participantId, publicKeyPem, keyFingerprint, authorizationState);
       database.prepare('INSERT INTO direct_comms_sessions (token_digest, device_id, expires_at, revoked) VALUES (?, ?, ?, 0)')
         .run(tokenDigest, deviceId, timestamp + sessionTtlMs);
     });
+    invites.delete(codeDigest);
     devices.set(deviceId, {
       deviceId, eventId: invite.eventId, participantId: invite.participantId,
-      publicKeyPem, keyFingerprint, revokedAt: null, lastSequence: -1,
+      publicKeyPem, keyFingerprint, revokedAt: null, authorizationState, lastSequence: -1,
       seenMessageIds: new Set(),
     });
     sessions.set(tokenDigest, { deviceId, expiresAt: timestamp + sessionTtlMs, revoked: false });
     return Object.freeze({
-      deviceId, sessionToken,
+      deviceId, sessionToken, authorizationState,
       expiresAt: new Date(timestamp + sessionTtlMs).toISOString(),
       keyFingerprint,
     });
   }
 
-  function authenticate(sessionToken) {
+  // The persisted session and device state are authoritative even if another registry
+  // instance has cached an older authorization state. Never return a raw bearer token.
+  function sessionIdentity(sessionToken, timestamp = now()) {
     if (typeof sessionToken !== 'string' || !/^[A-Za-z0-9_-]{40,64}$/.test(sessionToken)) return null;
-    const timestamp = now();
-    pruneExpired(timestamp);
-    const session = sessions.get(digest(sessionToken));
+    const tokenDigest = digest(sessionToken);
+    if (database) {
+      const row = database.prepare(`SELECT d.device_id, d.event_id, d.participant_id,
+        d.authorization_state, s.expires_at FROM direct_comms_sessions s
+        JOIN direct_comms_devices d ON d.device_id = s.device_id
+        WHERE s.token_digest = ? AND s.revoked = 0 AND s.expires_at > ?
+        AND d.revoked_at IS NULL AND d.authorization_state IN ('pending','approved','suspended')`)
+        .get(tokenDigest, timestamp);
+      return row ? { deviceId: row.device_id, eventId: row.event_id, participantId: row.participant_id,
+        authorizationState: row.authorization_state, expiresAt: row.expires_at } : null;
+    }
+    const session = sessions.get(tokenDigest);
     if (!session || session.revoked || session.expiresAt <= timestamp) return null;
     const device = devices.get(session.deviceId);
-    if (!device || device.revokedAt !== null) return null;
-    return Object.freeze({ deviceId: device.deviceId, eventId: device.eventId, participantId: device.participantId });
+    if (!device || device.revokedAt !== null || !['pending', 'approved', 'suspended'].includes(device.authorizationState)) return null;
+    return { deviceId: device.deviceId, eventId: device.eventId, participantId: device.participantId,
+      authorizationState: device.authorizationState, expiresAt: session.expiresAt };
+  }
+
+  function getEnrollmentStatus(sessionToken, { includeRotation = false } = {}) {
+    const identity = sessionIdentity(sessionToken);
+    if (!identity) return null;
+    let rotation = null;
+    if (includeRotation && identity.authorizationState === 'approved') {
+      rotation = database ? database.prepare('SELECT challenge, expires_at AS expiresAt FROM direct_comms_rotation_challenges WHERE device_id = ?').get(identity.deviceId)
+        : rotationChallenges.get(identity.deviceId);
+    }
+    return Object.freeze({ authorizationState: identity.authorizationState,
+      expiresAt: new Date(identity.expiresAt).toISOString(),
+      ...(rotation && rotation.expiresAt > now() ? { rotationChallenge: rotation.challenge } : {}) });
+  }
+
+  function authenticate(sessionToken) {
+    const identity = sessionIdentity(sessionToken);
+    if (identity?.authorizationState !== 'approved') return null;
+    return Object.freeze({ deviceId: identity.deviceId, eventId: identity.eventId, participantId: identity.participantId });
   }
 
   function authorizeUpgrade({ authorization, origin, expectedOrigin } = {}) {
@@ -309,6 +351,7 @@ export function createDeviceEnrollmentRegistry({
     try { checked = validateProtocolEnvelope(envelope); }
     catch { return Object.freeze({ allowed: false, reason: 'invalid_envelope' }); }
     const device = devices.get(identity.deviceId);
+    if (!device) return Object.freeze({ allowed: false, reason: 'authentication_failed' });
     const timestamp = now();
     const createdAt = Date.parse(checked.createdAt);
     const expiresAt = Date.parse(checked.expiresAt);
@@ -326,13 +369,14 @@ export function createDeviceEnrollmentRegistry({
     }
     if (database) {
       const accepted = runTransaction(database, () => {
-        const persisted = database.prepare('SELECT last_sequence, revoked_at FROM direct_comms_devices WHERE device_id = ?')
+        if (sessionIdentity(sessionToken, timestamp)?.authorizationState !== 'approved') return false;
+        const persisted = database.prepare('SELECT last_sequence, revoked_at, authorization_state FROM direct_comms_devices WHERE device_id = ?')
           .get(identity.deviceId);
         const replay = database.prepare('SELECT 1 FROM direct_comms_seen_messages WHERE device_id = ? AND message_id = ?')
           .get(identity.deviceId, checked.messageId);
-        if (!persisted || persisted.revoked_at !== null || replay || checked.sequence <= persisted.last_sequence) return false;
+        if (!persisted || persisted.revoked_at !== null || persisted.authorization_state !== 'approved' || replay || checked.sequence <= persisted.last_sequence) return false;
         const updated = database.prepare(`UPDATE direct_comms_devices SET last_sequence = ?
-          WHERE device_id = ? AND last_sequence < ? AND revoked_at IS NULL`)
+          WHERE device_id = ? AND last_sequence < ? AND revoked_at IS NULL AND authorization_state = 'approved'`)
           .run(checked.sequence, identity.deviceId, checked.sequence);
         if (Number(updated.changes) !== 1) return false;
         database.prepare(`INSERT INTO direct_comms_seen_messages (device_id, message_id, sequence, received_at)
@@ -350,27 +394,65 @@ export function createDeviceEnrollmentRegistry({
     return Object.freeze({ allowed: true, identity });
   }
 
-  function revokeDevice({ actor, deviceId } = {}) {
-    requireAdmin(actor, { operation: 'revoke_device', deviceId });
+  function changeDeviceAuthorization({ actor, deviceId, action } = {}) {
+    const transitions = {
+      approve: { from: ['pending'], to: 'approved' },
+      suspend: { from: ['approved'], to: 'suspended' },
+      reinstate: { from: ['suspended'], to: 'approved' },
+      revoke: { from: ['pending', 'approved', 'suspended'], to: 'revoked' },
+    };
+    if (!Object.hasOwn(transitions, action)) throw new Error('Device authorization action is invalid.');
+    requireAdmin(actor, { operation: action + '_device', deviceId });
+    const transition = transitions[action];
     const device = devices.get(deviceId);
-    if (!device) return false;
-    const revokedAt = device.revokedAt ?? new Date(now()).toISOString();
-    if (database) runTransaction(database, () => {
-      database.prepare('UPDATE direct_comms_devices SET revoked_at = ? WHERE device_id = ? AND revoked_at IS NULL')
-        .run(revokedAt, deviceId);
-      database.prepare('UPDATE direct_comms_sessions SET revoked = 1 WHERE device_id = ?').run(deviceId);
-      database.prepare('DELETE FROM direct_comms_rotation_challenges WHERE device_id = ?').run(deviceId);
-    });
-    device.revokedAt = revokedAt;
-    for (const session of sessions.values()) if (session.deviceId === deviceId) session.revoked = true;
-    rotationChallenges.delete(deviceId);
-    return true;
+    const timestamp = new Date(now()).toISOString();
+    const apply = (current) => {
+      if (!current) return null;
+      if (current === transition.to) return current;
+      if (!transition.from.includes(current)) throw new Error('Device authorization transition is invalid.');
+      if (database) {
+        const updated = database.prepare(`UPDATE direct_comms_devices SET authorization_state = ?,
+          revoked_at = CASE WHEN ? = 'revoked' THEN ? ELSE revoked_at END
+          WHERE device_id = ? AND authorization_state = ? AND revoked_at IS NULL`)
+          .run(transition.to, transition.to, timestamp, deviceId, current);
+        if (Number(updated.changes) !== 1) throw new Error('Device authorization changed concurrently.');
+        if (transition.to === 'revoked') {
+          database.prepare('UPDATE direct_comms_sessions SET revoked = 1 WHERE device_id = ?').run(deviceId);
+        }
+        if (transition.to !== 'approved') {
+          database.prepare('DELETE FROM direct_comms_rotation_challenges WHERE device_id = ?').run(deviceId);
+        }
+        recordAuthorizationTransition({ actor, deviceId, action, from: current, to: transition.to, occurredAt: timestamp });
+      }
+      return transition.to;
+    };
+    const state = database ? runTransaction(database, () => {
+      const row = database.prepare('SELECT authorization_state FROM direct_comms_devices WHERE device_id = ?').get(deviceId);
+      return apply(row?.authorization_state);
+    }) : apply(device?.authorizationState);
+    if (!state) return null;
+    if (device) {
+      device.authorizationState = state;
+      if (state === 'revoked') device.revokedAt ??= timestamp;
+    }
+    if (state === 'revoked') {
+      for (const session of sessions.values()) if (session.deviceId === deviceId) session.revoked = true;
+    }
+    if (state !== 'approved') rotationChallenges.delete(deviceId);
+    return Object.freeze({ authorizationState: state });
+  }
+
+  function revokeDevice({ actor, deviceId } = {}) {
+    return changeDeviceAuthorization({ actor, deviceId, action: 'revoke' }) !== null;
   }
 
   function prepareKeyRotation({ actor, deviceId } = {}) {
     requireAdmin(actor, { operation: 'prepare_key_rotation', deviceId });
     const device = devices.get(deviceId);
-    if (!device || device.revokedAt !== null) throw new Error('Active device is required for key rotation.');
+    const state = database ? database.prepare('SELECT authorization_state FROM direct_comms_devices WHERE device_id = ? AND revoked_at IS NULL').get(deviceId)?.authorization_state : device?.authorizationState;
+    if (!device || state !== 'approved') throw new Error('Active device is required for key rotation.');
+    const existing = database ? database.prepare('SELECT challenge, expires_at AS expiresAt FROM direct_comms_rotation_challenges WHERE device_id = ?').get(deviceId) : rotationChallenges.get(deviceId);
+    if (existing && existing.expiresAt > now()) return Object.freeze({ challenge: existing.challenge, expiresAt: new Date(existing.expiresAt).toISOString() });
     const challenge = makeRandom(randomBytes, 32).toString('base64url');
     const expiresAt = now() + INVITE_TTL_MS;
     if (database) database.prepare(`INSERT INTO direct_comms_rotation_challenges (device_id, challenge, expires_at)
@@ -382,10 +464,22 @@ export function createDeviceEnrollmentRegistry({
 
   function rotateDeviceKey({ actor, deviceId, publicKeyPem, oldProof, newProof } = {}) {
     requireAdmin(actor, { operation: 'rotate_device_key', deviceId });
+    return performKeyRotation({ deviceId, publicKeyPem, oldProof, newProof });
+  }
+
+  function rotateOwnDeviceKey({ sessionToken, publicKeyPem, oldProof, newProof } = {}) {
+    const identity = authenticate(sessionToken);
+    if (!identity) throw new Error('Device authentication failed.');
+    const result = performKeyRotation({ deviceId: identity.deviceId, publicKeyPem, oldProof, newProof, expectedSessionToken: sessionToken });
+    return Object.freeze({ deviceId: identity.deviceId, ...result });
+  }
+
+  function performKeyRotation({ deviceId, publicKeyPem, oldProof, newProof, expectedSessionToken }) {
     const device = devices.get(deviceId);
-    const pending = rotationChallenges.get(deviceId);
+    const pending = database ? database.prepare('SELECT challenge, expires_at AS expiresAt FROM direct_comms_rotation_challenges WHERE device_id = ?').get(deviceId) : rotationChallenges.get(deviceId);
     const timestamp = now();
-    if (!device || device.revokedAt !== null || !pending || pending.expiresAt < timestamp) {
+    const state = database ? database.prepare('SELECT authorization_state FROM direct_comms_devices WHERE device_id = ? AND revoked_at IS NULL').get(deviceId)?.authorization_state : device?.authorizationState;
+    if (!device || state !== 'approved' || !pending || pending.expiresAt < timestamp) {
       throw new Error('Device key rotation challenge is invalid or expired.');
     }
     const oldKey = parseEd25519PublicKey(device.publicKeyPem);
@@ -397,11 +491,23 @@ export function createDeviceEnrollmentRegistry({
     const nextToken = makeRandom(randomBytes, 32).toString('base64url');
     const tokenDigest = digest(nextToken);
     const keyFingerprint = digest(newKey.export({ type: 'spki', format: 'der' }));
+    if (keyFingerprint === device.keyFingerprint) throw new Error('Device rotation requires a new key.');
+    publicKeyPem = newKey.export({ type: 'spki', format: 'pem' }).toString();
     if (sessions.has(tokenDigest)) throw new Error('Secure randomness collision detected.');
     if (database) runTransaction(database, () => {
+      if (expectedSessionToken) {
+        const identity = sessionIdentity(expectedSessionToken, timestamp);
+        if (identity?.deviceId !== deviceId || identity.authorizationState !== 'approved') throw new Error('Device authentication failed.');
+      }
+      const persistedChallenge = database.prepare('SELECT challenge, expires_at FROM direct_comms_rotation_challenges WHERE device_id = ?').get(deviceId);
+      if (!persistedChallenge || persistedChallenge.challenge !== pending.challenge || persistedChallenge.expires_at < timestamp) {
+        throw new Error('Device key rotation challenge is invalid or expired.');
+      }
+      const updated = database.prepare(`UPDATE direct_comms_devices SET public_key_pem = ?, key_fingerprint = ?, last_sequence = -1
+        WHERE device_id = ? AND revoked_at IS NULL AND authorization_state = 'approved' AND public_key_pem = ?`)
+        .run(publicKeyPem, keyFingerprint, deviceId, device.publicKeyPem);
+      if (Number(updated.changes) !== 1) throw new Error('Active device is required for key rotation.');
       database.prepare('UPDATE direct_comms_sessions SET revoked = 1 WHERE device_id = ?').run(deviceId);
-      database.prepare(`UPDATE direct_comms_devices SET public_key_pem = ?, key_fingerprint = ?, last_sequence = -1
-        WHERE device_id = ? AND revoked_at IS NULL`).run(publicKeyPem, keyFingerprint, deviceId);
       database.prepare('DELETE FROM direct_comms_seen_messages WHERE device_id = ?').run(deviceId);
       database.prepare('DELETE FROM direct_comms_rotation_challenges WHERE device_id = ?').run(deviceId);
       database.prepare('INSERT INTO direct_comms_sessions (token_digest, device_id, expires_at, revoked) VALUES (?, ?, ?, 0)')
@@ -419,16 +525,23 @@ export function createDeviceEnrollmentRegistry({
 
   function listDevices({ actor } = {}) {
     requireAdmin(actor, { operation: 'list_devices' });
-    return Object.freeze([...devices.values()].map((device) => Object.freeze({
+    const records = database ? database.prepare(`SELECT device_id, event_id, participant_id,
+      key_fingerprint, revoked_at, authorization_state FROM direct_comms_devices`).all().map((row) => ({
+        deviceId: row.device_id, eventId: row.event_id, participantId: row.participant_id,
+        keyFingerprint: row.key_fingerprint, revokedAt: row.revoked_at, authorizationState: row.authorization_state,
+      })) : [...devices.values()];
+    return Object.freeze(records.map((device) => Object.freeze({
       deviceId: device.deviceId,
       eventId: device.eventId,
       participantId: device.participantId,
       keyFingerprint: device.keyFingerprint,
       revoked: device.revokedAt !== null,
+      authorizationState: device.authorizationState,
     })));
   }
 
-  return Object.freeze({ issueInvite, enroll, authenticate, authorizeUpgrade, authorizeMessage, revokeDevice, prepareKeyRotation, rotateDeviceKey, listDevices });
+  return Object.freeze({ issueInvite, enroll, authenticate, getEnrollmentStatus, authorizeUpgrade, authorizeMessage,
+    changeDeviceAuthorization, revokeDevice, prepareKeyRotation, rotateDeviceKey, rotateOwnDeviceKey, listDevices });
 }
 
 export function attachAuthenticatedWebSocketUpgradeGate({
@@ -473,6 +586,9 @@ export function attachAuthenticatedWebSocketUpgradeGate({
     if (!authorization?.allowed || !bearer) { reject(socket); return; }
     const connectionContext = Object.freeze({
       identity: authorization.identity,
+      ...(typeof registry.getEnrollmentStatus === 'function' ? {
+        getAuthorizationState: () => registry.getEnrollmentStatus(bearer[1])?.authorizationState || 'revoked',
+      } : {}),
       authorizeMessage: (envelope) => registry.authorizeMessage({
         sessionToken: bearer[1], envelope,
       }),

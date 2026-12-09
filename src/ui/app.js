@@ -1017,28 +1017,35 @@ async function refreshDirectCommunicationControls() {
     for (const device of devices) {
       const item = document.createElement('li');
       const label = document.createElement('span');
-      label.textContent = `${device.participantId} · ${device.deviceId} · ${device.revoked ? 'revoked' : 'active'}`;
+      const state = device.revoked ? 'revoked' : device.authorizationState || 'approved';
+      label.textContent = `${device.participantId} · ${device.deviceId} · ${state}`;
       item.append(label);
-      if (!device.revoked) {
-        const revoke = document.createElement('button');
-        revoke.type = 'button';
-        revoke.className = 'button secondary';
-        revoke.textContent = 'Revoke';
-        revoke.addEventListener('click', async () => {
-          if (!window.confirm('Permanently revoke this device and close its active connections? It will require a new enrollment.')) return;
-          revoke.disabled = true;
+      const operations = {
+        pending: [['approve', 'Approve', 'Approve this Reader device for read-only access?'], ['revoke', 'Revoke', 'Permanently revoke this pending device?']],
+        approved: [['rotation-challenge', 'Rotate credential', 'Authorize this Reader to rotate its credential using proof of both keys?'], ['suspend', 'Suspend', 'Suspend this device and immediately close its active connections?'], ['revoke', 'Revoke', 'Permanently revoke this device? A new enrollment will be required.']],
+        suspended: [['reinstate', 'Reinstate', 'Reinstate this device? Its unexpired credential may reconnect.'], ['revoke', 'Revoke', 'Permanently revoke this suspended device?']],
+      };
+      for (const [action, title, confirmation] of operations[state] || []) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = action === 'revoke' ? 'button danger' : 'button secondary';
+        button.textContent = title;
+        button.addEventListener('click', async () => {
+          if (!window.confirm(confirmation)) return;
+          const controls = [...item.querySelectorAll('button')];
+          controls.forEach((control) => { control.disabled = true; });
           try {
-            await requestJson(`/api/admin/direct-comms/devices/${encodeURIComponent(device.deviceId)}/revoke`, {
+            await requestJson(`/api/admin/direct-comms/devices/${encodeURIComponent(device.deviceId)}/${action}`, {
               method: 'POST', body: '{}',
             });
             await refreshDirectCommunicationControls();
           } catch {
-            directCommunicationStatus.textContent = 'Device revocation failed. Refresh status before retrying.';
+            directCommunicationStatus.textContent = 'Device authorization change failed. Refresh status before retrying.';
           } finally {
-            revoke.disabled = false;
+            controls.forEach((control) => { control.disabled = false; });
           }
         });
-        item.append(revoke);
+        item.append(button);
       }
       directCommunicationDevices.append(item);
     }

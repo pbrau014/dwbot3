@@ -642,6 +642,11 @@ export async function startParticipantViewer({ gatewayUrl = null, eventCode = nu
         protocolV1State = 'CONNECTING';
         await candidate.connect();
         if (pairingAborted) throw new Error('protocol_v1_pair_aborted');
+        const pairingState = candidate.getStatus().state;
+        if (['PENDING_APPROVAL', 'SUSPENDED', 'RECONNECTING', 'CONNECTING', 'ROTATING'].includes(pairingState)) {
+          send(response, 202, { eventCode: profile.eventCode, viewerSessionActive: false, ...protocolV1Status() });
+          return;
+        }
         await candidate.sendHeartbeatPing();
         if (pairingAborted) throw new Error('protocol_v1_pair_aborted');
         const refreshed = await refreshProtocolV1Snapshot();
