@@ -1,0 +1,6245 @@
+{
+  "schemaVersion": 1,
+  "gameBuild": "13533378",
+  "sourceSha256": "4d578b37e8286a33c89a59af2f23c20373bb9f9a9907d044244065f1a185259c",
+  "sourceUrl": "https://github.com/toalba/wows-render-gamedata/blob/v13533378/data/ships.json",
+  "sourceGitBlob": "d2959515dfb6a2538f3d6342deb05034eddc94e9",
+  "sourceRights": "Wargaming game assets; see upstream NOTICE",
+  "extractor": {
+    "name": "dwbot-build-ship-manifest",
+    "version": "1",
+    "license": "DWBOT project license not yet selected; upstream asset rights preserved"
+  },
+  "ships": [
+    {
+      "shipId": "3246831056",
+      "shipClass": "Submarine",
+      "tier": 10
+    },
+    {
+      "shipId": "3247355152",
+      "shipClass": "Cruiser",
+      "tier": 11
+    },
+    {
+      "shipId": "3247355344",
+      "shipClass": "Cruiser",
+      "tier": 10
+    },
+    {
+      "shipId": "3247387984",
+      "shipClass": "Battleship",
+      "tier": 9
+    },
+    {
+      "shipId": "3247388368",
+      "shipClass": "Battleship",
+      "tier": 11
+    },
+    {
+      "shipId": "3247388464",
+      "shipClass": "Battleship",
+      "tier": 11
+    },
+    {
+      "shipId": "3248404240",
+      "shipClass": "Cruiser",
+      "tier": 8
+    },
+    {
+      "shipId": "3248404464",
+      "shipClass": "Cruiser",
+      "tier": 8
+    },
+    {
+      "shipId": "3248437200",
+      "shipClass": "Battleship",
+      "tier": 10
+    },
+    {
+      "shipId": "3248437232",
+      "shipClass": "Battleship",
+      "tier": 8
+    },
+    {
+      "shipId": "3249452400",
+      "shipClass": "Cruiser",
+      "tier": 7
+    },
+    {
+      "shipId": "3249485808",
+      "shipClass": "Battleship",
+      "tier": 7
+    },
+    {
+      "shipId": "3250501424",
+      "shipClass": "Cruiser",
+      "tier": 6
+    },
+    {
+      "shipId": "3256759600",
+      "shipClass": "Destroyer",
+      "tier": 10
+    },
+    {
+      "shipId": "3256760112",
+      "shipClass": "Destroyer",
+      "tier": 10
+    },
+    {
+      "shipId": "3256792528",
+      "shipClass": "Cruiser",
+      "tier": 10
+    },
+    {
+      "shipId": "3256792816",
+      "shipClass": "Cruiser",
+      "tier": 10
+    },
+    {
+      "shipId": "3256792848",
+      "shipClass": "Cruiser",
+      "tier": 10
+    },
+    {
+      "shipId": "3256825168",
+      "shipClass": "Battleship",
+      "tier": 10
+    },
+    {
+      "shipId": "3256825584",
+      "shipClass": "Battleship",
+      "tier": 10
+    },
+    {
+      "shipId": "3256825840",
+      "shipClass": "Battleship",
+      "tier": 10
+    },
+    {
+      "shipId": "3256858064",
+      "shipClass": "AirCarrier",
+      "tier": 10
+    },
+    {
+      "shipId": "3256858416",
+      "shipClass": "AirCarrier",
+      "tier": 10
+    },
+    {
+      "shipId": "3257874224",
+      "shipClass": "Battleship",
+      "tier": 9
+    },
+    {
+      "shipId": "3258890000",
+      "shipClass": "Cruiser",
+      "tier": 8
+    },
+    {
+      "shipId": "3267278288",
+      "shipClass": "Cruiser",
+      "tier": 10
+    },
+    {
+      "shipId": "3309254640",
+      "shipClass": "Battleship",
+      "tier": 10
+    },
+    {
+      "shipId": "3315513040",
+      "shipClass": "Cruiser",
+      "tier": 10
+    },
+    {
+      "shipId": "3319740208",
+      "shipClass": "Battleship",
+      "tier": 10
+    },
+    {
+      "shipId": "3319740400",
+      "shipClass": "Battleship",
+      "tier": 10
+    },
+    {
+      "shipId": "3320755920",
+      "shipClass": "Cruiser",
+      "tier": 9
+    },
+    {
+      "shipId": "3321837360",
+      "shipClass": "Battleship",
+      "tier": 8
+    },
+    {
+      "shipId": "3330159920",
+      "shipClass": "Destroyer",
+      "tier": 10
+    },
+    {
+      "shipId": "3330192848",
+      "shipClass": "Cruiser",
+      "tier": 10
+    },
+    {
+      "shipId": "3330193200",
+      "shipClass": "Cruiser",
+      "tier": 10
+    },
+    {
+      "shipId": "3330193360",
+      "shipClass": "Cruiser",
+      "tier": 10
+    },
+    {
+      "shipId": "3330193392",
+      "shipClass": "Cruiser",
+      "tier": 10
+    },
+    {
+      "shipId": "3330225872",
+      "shipClass": "Battleship",
+      "tier": 10
+    },
+    {
+      "shipId": "3330225968",
+      "shipClass": "Battleship",
+      "tier": 10
+    },
+    {
+      "shipId": "3330226128",
+      "shipClass": "Battleship",
+      "tier": 10
+    },
+    {
+      "shipId": "3330226160",
+      "shipClass": "Battleship",
+      "tier": 10
+    },
+    {
+      "shipId": "3330258640",
+      "shipClass": "AirCarrier",
+      "tier": 10
+    },
+    {
+      "shipId": "3330258928",
+      "shipClass": "AirCarrier",
+      "tier": 10
+    },
+    {
+      "shipId": "3331208656",
+      "shipClass": "Destroyer",
+      "tier": 9
+    },
+    {
+      "shipId": "3331241168",
+      "shipClass": "Cruiser",
+      "tier": 9
+    },
+    {
+      "shipId": "3331241680",
+      "shipClass": "Cruiser",
+      "tier": 8
+    },
+    {
+      "shipId": "3331274160",
+      "shipClass": "Battleship",
+      "tier": 9
+    },
+    {
+      "shipId": "3331274736",
+      "shipClass": "Battleship",
+      "tier": 9
+    },
+    {
+      "shipId": "3332289744",
+      "shipClass": "Cruiser",
+      "tier": 8
+    },
+    {
+      "shipId": "3332290256",
+      "shipClass": "Cruiser",
+      "tier": 8
+    },
+    {
+      "shipId": "3332323024",
+      "shipClass": "Battleship",
+      "tier": 10
+    },
+    {
+      "shipId": "3332323120",
+      "shipClass": "Battleship",
+      "tier": 8
+    },
+    {
+      "shipId": "3332323152",
+      "shipClass": "Battleship",
+      "tier": 8
+    },
+    {
+      "shipId": "3332323312",
+      "shipClass": "Battleship",
+      "tier": 8
+    },
+    {
+      "shipId": "3332356080",
+      "shipClass": "AirCarrier",
+      "tier": 8
+    },
+    {
+      "shipId": "3333371888",
+      "shipClass": "Battleship",
+      "tier": 10
+    },
+    {
+      "shipId": "3333404368",
+      "shipClass": "AirCarrier",
+      "tier": 10
+    },
+    {
+      "shipId": "3334420176",
+      "shipClass": "Battleship",
+      "tier": 6
+    },
+    {
+      "shipId": "3335501808",
+      "shipClass": "AirCarrier",
+      "tier": 10
+    },
+    {
+      "shipId": "3337500656",
+      "shipClass": "Destroyer",
+      "tier": 10
+    },
+    {
+      "shipId": "3338548944",
+      "shipClass": "Destroyer",
+      "tier": 10
+    },
+    {
+      "shipId": "3340154832",
+      "shipClass": "Submarine",
+      "tier": 10
+    },
+    {
+      "shipId": "3340154864",
+      "shipClass": "Submarine",
+      "tier": 10
+    },
+    {
+      "shipId": "3340645584",
+      "shipClass": "Destroyer",
+      "tier": 10
+    },
+    {
+      "shipId": "3340645680",
+      "shipClass": "Destroyer",
+      "tier": 10
+    },
+    {
+      "shipId": "3340645840",
+      "shipClass": "Destroyer",
+      "tier": 10
+    },
+    {
+      "shipId": "3340646192",
+      "shipClass": "Destroyer",
+      "tier": 10
+    },
+    {
+      "shipId": "3340678352",
+      "shipClass": "Cruiser",
+      "tier": 10
+    },
+    {
+      "shipId": "3340678608",
+      "shipClass": "Cruiser",
+      "tier": 10
+    },
+    {
+      "shipId": "3340678960",
+      "shipClass": "Cruiser",
+      "tier": 10
+    },
+    {
+      "shipId": "3340679120",
+      "shipClass": "Cruiser",
+      "tier": 10
+    },
+    {
+      "shipId": "3340679152",
+      "shipClass": "Cruiser",
+      "tier": 10
+    },
+    {
+      "shipId": "3340711728",
+      "shipClass": "Battleship",
+      "tier": 10
+    },
+    {
+      "shipId": "3340711888",
+      "shipClass": "Battleship",
+      "tier": 10
+    },
+    {
+      "shipId": "3340711920",
+      "shipClass": "Battleship",
+      "tier": 10
+    },
+    {
+      "shipId": "3340744400",
+      "shipClass": "AirCarrier",
+      "tier": 10
+    },
+    {
+      "shipId": "3340744496",
+      "shipClass": "AirCarrier",
+      "tier": 10
+    },
+    {
+      "shipId": "3340744656",
+      "shipClass": "AirCarrier",
+      "tier": 10
+    },
+    {
+      "shipId": "3340744688",
+      "shipClass": "AirCarrier",
+      "tier": 10
+    },
+    {
+      "shipId": "3341694416",
+      "shipClass": "Destroyer",
+      "tier": 9
+    },
+    {
+      "shipId": "3341727696",
+      "shipClass": "Cruiser",
+      "tier": 9
+    },
+    {
+      "shipId": "3341727728",
+      "shipClass": "Cruiser",
+      "tier": 9
+    },
+    {
+      "shipId": "3341759696",
+      "shipClass": "Battleship",
+      "tier": 9
+    },
+    {
+      "shipId": "3341759792",
+      "shipClass": "Battleship",
+      "tier": 9
+    },
+    {
+      "shipId": "3341759952",
+      "shipClass": "Battleship",
+      "tier": 9
+    },
+    {
+      "shipId": "3341760240",
+      "shipClass": "Battleship",
+      "tier": 9
+    },
+    {
+      "shipId": "3341760336",
+      "shipClass": "Battleship",
+      "tier": 9
+    },
+    {
+      "shipId": "3341760464",
+      "shipClass": "Battleship",
+      "tier": 9
+    },
+    {
+      "shipId": "3341760496",
+      "shipClass": "Battleship",
+      "tier": 9
+    },
+    {
+      "shipId": "3342775504",
+      "shipClass": "Cruiser",
+      "tier": 8
+    },
+    {
+      "shipId": "3342776048",
+      "shipClass": "Cruiser",
+      "tier": 8
+    },
+    {
+      "shipId": "3342776112",
+      "shipClass": "Cruiser",
+      "tier": 8
+    },
+    {
+      "shipId": "3342808816",
+      "shipClass": "Battleship",
+      "tier": 8
+    },
+    {
+      "shipId": "3342808880",
+      "shipClass": "Battleship",
+      "tier": 8
+    },
+    {
+      "shipId": "3342808912",
+      "shipClass": "Battleship",
+      "tier": 8
+    },
+    {
+      "shipId": "3342809072",
+      "shipClass": "Battleship",
+      "tier": 8
+    },
+    {
+      "shipId": "3342841552",
+      "shipClass": "AirCarrier",
+      "tier": 8
+    },
+    {
+      "shipId": "3342841840",
+      "shipClass": "AirCarrier",
+      "tier": 8
+    },
+    {
+      "shipId": "3343791408",
+      "shipClass": "Destroyer",
+      "tier": 7
+    },
+    {
+      "shipId": "3344905936",
+      "shipClass": "Battleship",
+      "tier": 6
+    },
+    {
+      "shipId": "3345921744",
+      "shipClass": "Cruiser",
+      "tier": 5
+    },
+    {
+      "shipId": "3346282480",
+      "shipClass": "Auxiliary",
+      "tier": 5
+    },
+    {
+      "shipId": "3352180720",
+      "shipClass": "Destroyer",
+      "tier": 9
+    },
+    {
+      "shipId": "3352213296",
+      "shipClass": "Cruiser",
+      "tier": 9
+    },
+    {
+      "shipId": "3352246256",
+      "shipClass": "Battleship",
+      "tier": 8
+    },
+    {
+      "shipId": "3353294640",
+      "shipClass": "Battleship",
+      "tier": 8
+    },
+    {
+      "shipId": "3353294672",
+      "shipClass": "Battleship",
+      "tier": 8
+    },
+    {
+      "shipId": "3353327600",
+      "shipClass": "AirCarrier",
+      "tier": 8
+    },
+    {
+      "shipId": "3354310384",
+      "shipClass": "Cruiser",
+      "tier": 7
+    },
+    {
+      "shipId": "3355359056",
+      "shipClass": "Cruiser",
+      "tier": 6
+    },
+    {
+      "shipId": "3356374864",
+      "shipClass": "Destroyer",
+      "tier": 5
+    },
+    {
+      "shipId": "3360569040",
+      "shipClass": "Destroyer",
+      "tier": 11
+    },
+    {
+      "shipId": "3360569328",
+      "shipClass": "Destroyer",
+      "tier": 11
+    },
+    {
+      "shipId": "3360601904",
+      "shipClass": "Cruiser",
+      "tier": 11
+    },
+    {
+      "shipId": "3360602096",
+      "shipClass": "Cruiser",
+      "tier": 11
+    },
+    {
+      "shipId": "3360634576",
+      "shipClass": "Battleship",
+      "tier": 11
+    },
+    {
+      "shipId": "3360634864",
+      "shipClass": "Battleship",
+      "tier": 11
+    },
+    {
+      "shipId": "3361617616",
+      "shipClass": "Destroyer",
+      "tier": 10
+    },
+    {
+      "shipId": "3361650384",
+      "shipClass": "Cruiser",
+      "tier": 10
+    },
+    {
+      "shipId": "3361650480",
+      "shipClass": "Cruiser",
+      "tier": 10
+    },
+    {
+      "shipId": "3362666192",
+      "shipClass": "Destroyer",
+      "tier": 9
+    },
+    {
+      "shipId": "3362732016",
+      "shipClass": "Battleship",
+      "tier": 9
+    },
+    {
+      "shipId": "3363747792",
+      "shipClass": "Cruiser",
+      "tier": 8
+    },
+    {
+      "shipId": "3363780304",
+      "shipClass": "Battleship",
+      "tier": 8
+    },
+    {
+      "shipId": "3374266064",
+      "shipClass": "Battleship",
+      "tier": 8
+    },
+    {
+      "shipId": "3425613520",
+      "shipClass": "Cruiser",
+      "tier": 9
+    },
+    {
+      "shipId": "3426694960",
+      "shipClass": "Battleship",
+      "tier": 8
+    },
+    {
+      "shipId": "3434526416",
+      "shipClass": "Submarine",
+      "tier": 10
+    },
+    {
+      "shipId": "3435018064",
+      "shipClass": "Destroyer",
+      "tier": 10
+    },
+    {
+      "shipId": "3435083760",
+      "shipClass": "Battleship",
+      "tier": 10
+    },
+    {
+      "shipId": "3436066800",
+      "shipClass": "Destroyer",
+      "tier": 9
+    },
+    {
+      "shipId": "3436099280",
+      "shipClass": "Cruiser",
+      "tier": 9
+    },
+    {
+      "shipId": "3436099408",
+      "shipClass": "Cruiser",
+      "tier": 9
+    },
+    {
+      "shipId": "3436131792",
+      "shipClass": "Battleship",
+      "tier": 9
+    },
+    {
+      "shipId": "3437147600",
+      "shipClass": "Cruiser",
+      "tier": 8
+    },
+    {
+      "shipId": "3437180368",
+      "shipClass": "Battleship",
+      "tier": 8
+    },
+    {
+      "shipId": "3437180656",
+      "shipClass": "Battleship",
+      "tier": 8
+    },
+    {
+      "shipId": "3437180720",
+      "shipClass": "Battleship",
+      "tier": 8
+    },
+    {
+      "shipId": "3437180912",
+      "shipClass": "Battleship",
+      "tier": 8
+    },
+    {
+      "shipId": "3438196528",
+      "shipClass": "Cruiser",
+      "tier": 7
+    },
+    {
+      "shipId": "3439605008",
+      "shipClass": "Auxiliary",
+      "tier": 5
+    },
+    {
+      "shipId": "3445503440",
+      "shipClass": "Destroyer",
+      "tier": 10
+    },
+    {
+      "shipId": "3445503824",
+      "shipClass": "Destroyer",
+      "tier": 10
+    },
+    {
+      "shipId": "3445503984",
+      "shipClass": "Destroyer",
+      "tier": 10
+    },
+    {
+      "shipId": "3445536112",
+      "shipClass": "Cruiser",
+      "tier": 10
+    },
+    {
+      "shipId": "3445536208",
+      "shipClass": "Cruiser",
+      "tier": 10
+    },
+    {
+      "shipId": "3445536464",
+      "shipClass": "Cruiser",
+      "tier": 10
+    },
+    {
+      "shipId": "3445536592",
+      "shipClass": "Cruiser",
+      "tier": 10
+    },
+    {
+      "shipId": "3445536720",
+      "shipClass": "Cruiser",
+      "tier": 10
+    },
+    {
+      "shipId": "3445536752",
+      "shipClass": "Cruiser",
+      "tier": 10
+    },
+    {
+      "shipId": "3445569264",
+      "shipClass": "Battleship",
+      "tier": 10
+    },
+    {
+      "shipId": "3445569488",
+      "shipClass": "Battleship",
+      "tier": 10
+    },
+    {
+      "shipId": "3445569520",
+      "shipClass": "Battleship",
+      "tier": 10
+    },
+    {
+      "shipId": "3446585136",
+      "shipClass": "Cruiser",
+      "tier": 9
+    },
+    {
+      "shipId": "3447600976",
+      "shipClass": "Destroyer",
+      "tier": 8
+    },
+    {
+      "shipId": "3447666672",
+      "shipClass": "Battleship",
+      "tier": 8
+    },
+    {
+      "shipId": "3448747280",
+      "shipClass": "AirCarrier",
+      "tier": 6
+    },
+    {
+      "shipId": "3450812144",
+      "shipClass": "Battleship",
+      "tier": 6
+    },
+    {
+      "shipId": "3457103568",
+      "shipClass": "Battleship",
+      "tier": 5
+    },
+    {
+      "shipId": "3488528080",
+      "shipClass": "Cruiser",
+      "tier": 9
+    },
+    {
+      "shipId": "3499013840",
+      "shipClass": "Cruiser",
+      "tier": 9
+    },
+    {
+      "shipId": "3509499600",
+      "shipClass": "Cruiser",
+      "tier": 9
+    },
+    {
+      "shipId": "3511629776",
+      "shipClass": "Battleship",
+      "tier": 7
+    },
+    {
+      "shipId": "3515102480",
+      "shipClass": "Auxiliary",
+      "tier": 11
+    },
+    {
+      "shipId": "3518969840",
+      "shipClass": "Battleship",
+      "tier": 10
+    },
+    {
+      "shipId": "3519985360",
+      "shipClass": "Cruiser",
+      "tier": 9
+    },
+    {
+      "shipId": "3519985392",
+      "shipClass": "Cruiser",
+      "tier": 9
+    },
+    {
+      "shipId": "3520017872",
+      "shipClass": "Battleship",
+      "tier": 9
+    },
+    {
+      "shipId": "3522049840",
+      "shipClass": "Destroyer",
+      "tier": 7
+    },
+    {
+      "shipId": "3522082512",
+      "shipClass": "Cruiser",
+      "tier": 7
+    },
+    {
+      "shipId": "3522115536",
+      "shipClass": "Battleship",
+      "tier": 7
+    },
+    {
+      "shipId": "3529422032",
+      "shipClass": "Cruiser",
+      "tier": 10
+    },
+    {
+      "shipId": "3529422608",
+      "shipClass": "Cruiser",
+      "tier": 10
+    },
+    {
+      "shipId": "3529422672",
+      "shipClass": "Cruiser",
+      "tier": 10
+    },
+    {
+      "shipId": "3529455312",
+      "shipClass": "Battleship",
+      "tier": 10
+    },
+    {
+      "shipId": "3529455600",
+      "shipClass": "Battleship",
+      "tier": 10
+    },
+    {
+      "shipId": "3530437840",
+      "shipClass": "Destroyer",
+      "tier": 9
+    },
+    {
+      "shipId": "3530470608",
+      "shipClass": "Cruiser",
+      "tier": 9
+    },
+    {
+      "shipId": "3530470832",
+      "shipClass": "Cruiser",
+      "tier": 9
+    },
+    {
+      "shipId": "3530471120",
+      "shipClass": "Cruiser",
+      "tier": 9
+    },
+    {
+      "shipId": "3530471152",
+      "shipClass": "Cruiser",
+      "tier": 9
+    },
+    {
+      "shipId": "3530471216",
+      "shipClass": "Cruiser",
+      "tier": 9
+    },
+    {
+      "shipId": "3530471408",
+      "shipClass": "Cruiser",
+      "tier": 9
+    },
+    {
+      "shipId": "3530503632",
+      "shipClass": "Battleship",
+      "tier": 9
+    },
+    {
+      "shipId": "3530504176",
+      "shipClass": "Battleship",
+      "tier": 9
+    },
+    {
+      "shipId": "3531486416",
+      "shipClass": "Destroyer",
+      "tier": 8
+    },
+    {
+      "shipId": "3531486928",
+      "shipClass": "Destroyer",
+      "tier": 8
+    },
+    {
+      "shipId": "3531519792",
+      "shipClass": "Cruiser",
+      "tier": 8
+    },
+    {
+      "shipId": "3531519984",
+      "shipClass": "Cruiser",
+      "tier": 8
+    },
+    {
+      "shipId": "3532535600",
+      "shipClass": "Destroyer",
+      "tier": 7
+    },
+    {
+      "shipId": "3532568272",
+      "shipClass": "Cruiser",
+      "tier": 7
+    },
+    {
+      "shipId": "3532601296",
+      "shipClass": "Battleship",
+      "tier": 7
+    },
+    {
+      "shipId": "3539384016",
+      "shipClass": "Submarine",
+      "tier": 10
+    },
+    {
+      "shipId": "3539875632",
+      "shipClass": "Destroyer",
+      "tier": 10
+    },
+    {
+      "shipId": "3539875824",
+      "shipClass": "Destroyer",
+      "tier": 10
+    },
+    {
+      "shipId": "3539907792",
+      "shipClass": "Cruiser",
+      "tier": 10
+    },
+    {
+      "shipId": "3539908304",
+      "shipClass": "Cruiser",
+      "tier": 10
+    },
+    {
+      "shipId": "3539908368",
+      "shipClass": "Cruiser",
+      "tier": 10
+    },
+    {
+      "shipId": "3539908400",
+      "shipClass": "Cruiser",
+      "tier": 10
+    },
+    {
+      "shipId": "3539908432",
+      "shipClass": "Cruiser",
+      "tier": 10
+    },
+    {
+      "shipId": "3539908592",
+      "shipClass": "Cruiser",
+      "tier": 10
+    },
+    {
+      "shipId": "3539940688",
+      "shipClass": "Battleship",
+      "tier": 10
+    },
+    {
+      "shipId": "3539940816",
+      "shipClass": "Battleship",
+      "tier": 10
+    },
+    {
+      "shipId": "3539941072",
+      "shipClass": "Battleship",
+      "tier": 10
+    },
+    {
+      "shipId": "3539941104",
+      "shipClass": "Battleship",
+      "tier": 10
+    },
+    {
+      "shipId": "3539941360",
+      "shipClass": "Battleship",
+      "tier": 10
+    },
+    {
+      "shipId": "3540923600",
+      "shipClass": "Destroyer",
+      "tier": 9
+    },
+    {
+      "shipId": "3540923696",
+      "shipClass": "Destroyer",
+      "tier": 9
+    },
+    {
+      "shipId": "3540923824",
+      "shipClass": "Destroyer",
+      "tier": 9
+    },
+    {
+      "shipId": "3540924112",
+      "shipClass": "Destroyer",
+      "tier": 9
+    },
+    {
+      "shipId": "3540924208",
+      "shipClass": "Destroyer",
+      "tier": 9
+    },
+    {
+      "shipId": "3540924368",
+      "shipClass": "Destroyer",
+      "tier": 9
+    },
+    {
+      "shipId": "3540924400",
+      "shipClass": "Destroyer",
+      "tier": 9
+    },
+    {
+      "shipId": "3540956368",
+      "shipClass": "Cruiser",
+      "tier": 9
+    },
+    {
+      "shipId": "3540956592",
+      "shipClass": "Cruiser",
+      "tier": 9
+    },
+    {
+      "shipId": "3540956624",
+      "shipClass": "Cruiser",
+      "tier": 9
+    },
+    {
+      "shipId": "3540956880",
+      "shipClass": "Cruiser",
+      "tier": 9
+    },
+    {
+      "shipId": "3540956912",
+      "shipClass": "Cruiser",
+      "tier": 9
+    },
+    {
+      "shipId": "3540957008",
+      "shipClass": "Cruiser",
+      "tier": 9
+    },
+    {
+      "shipId": "3540957136",
+      "shipClass": "Cruiser",
+      "tier": 9
+    },
+    {
+      "shipId": "3540957168",
+      "shipClass": "Cruiser",
+      "tier": 9
+    },
+    {
+      "shipId": "3540989136",
+      "shipClass": "Battleship",
+      "tier": 9
+    },
+    {
+      "shipId": "3540989232",
+      "shipClass": "Battleship",
+      "tier": 9
+    },
+    {
+      "shipId": "3540989264",
+      "shipClass": "Battleship",
+      "tier": 9
+    },
+    {
+      "shipId": "3540989360",
+      "shipClass": "Battleship",
+      "tier": 9
+    },
+    {
+      "shipId": "3540989392",
+      "shipClass": "Battleship",
+      "tier": 9
+    },
+    {
+      "shipId": "3540989648",
+      "shipClass": "Battleship",
+      "tier": 9
+    },
+    {
+      "shipId": "3540989680",
+      "shipClass": "Battleship",
+      "tier": 9
+    },
+    {
+      "shipId": "3540989744",
+      "shipClass": "Battleship",
+      "tier": 9
+    },
+    {
+      "shipId": "3540989936",
+      "shipClass": "Battleship",
+      "tier": 9
+    },
+    {
+      "shipId": "3541972176",
+      "shipClass": "Destroyer",
+      "tier": 8
+    },
+    {
+      "shipId": "3541972432",
+      "shipClass": "Destroyer",
+      "tier": 8
+    },
+    {
+      "shipId": "3541972688",
+      "shipClass": "Destroyer",
+      "tier": 8
+    },
+    {
+      "shipId": "3541972816",
+      "shipClass": "Destroyer",
+      "tier": 8
+    },
+    {
+      "shipId": "3541972944",
+      "shipClass": "Destroyer",
+      "tier": 8
+    },
+    {
+      "shipId": "3542004944",
+      "shipClass": "Cruiser",
+      "tier": 8
+    },
+    {
+      "shipId": "3542005040",
+      "shipClass": "Cruiser",
+      "tier": 8
+    },
+    {
+      "shipId": "3542005456",
+      "shipClass": "Cruiser",
+      "tier": 8
+    },
+    {
+      "shipId": "3542005552",
+      "shipClass": "Cruiser",
+      "tier": 8
+    },
+    {
+      "shipId": "3542005712",
+      "shipClass": "Cruiser",
+      "tier": 8
+    },
+    {
+      "shipId": "3542005744",
+      "shipClass": "Cruiser",
+      "tier": 8
+    },
+    {
+      "shipId": "3542037808",
+      "shipClass": "Battleship",
+      "tier": 8
+    },
+    {
+      "shipId": "3542038256",
+      "shipClass": "Battleship",
+      "tier": 8
+    },
+    {
+      "shipId": "3542038512",
+      "shipClass": "Battleship",
+      "tier": 8
+    },
+    {
+      "shipId": "3542070992",
+      "shipClass": "AirCarrier",
+      "tier": 8
+    },
+    {
+      "shipId": "3542071248",
+      "shipClass": "AirCarrier",
+      "tier": 8
+    },
+    {
+      "shipId": "3543020848",
+      "shipClass": "Destroyer",
+      "tier": 7
+    },
+    {
+      "shipId": "3543021360",
+      "shipClass": "Destroyer",
+      "tier": 7
+    },
+    {
+      "shipId": "3543021520",
+      "shipClass": "Destroyer",
+      "tier": 7
+    },
+    {
+      "shipId": "3543053520",
+      "shipClass": "Cruiser",
+      "tier": 7
+    },
+    {
+      "shipId": "3543053680",
+      "shipClass": "Cruiser",
+      "tier": 7
+    },
+    {
+      "shipId": "3543054032",
+      "shipClass": "Cruiser",
+      "tier": 7
+    },
+    {
+      "shipId": "3543054064",
+      "shipClass": "Cruiser",
+      "tier": 7
+    },
+    {
+      "shipId": "3543054128",
+      "shipClass": "Cruiser",
+      "tier": 7
+    },
+    {
+      "shipId": "3543054320",
+      "shipClass": "Cruiser",
+      "tier": 7
+    },
+    {
+      "shipId": "3543086544",
+      "shipClass": "Battleship",
+      "tier": 7
+    },
+    {
+      "shipId": "3543086896",
+      "shipClass": "Battleship",
+      "tier": 7
+    },
+    {
+      "shipId": "3543087056",
+      "shipClass": "Battleship",
+      "tier": 7
+    },
+    {
+      "shipId": "3543577808",
+      "shipClass": "Submarine",
+      "tier": 6
+    },
+    {
+      "shipId": "3544102736",
+      "shipClass": "Cruiser",
+      "tier": 6
+    },
+    {
+      "shipId": "3544102864",
+      "shipClass": "Cruiser",
+      "tier": 6
+    },
+    {
+      "shipId": "3545183952",
+      "shipClass": "Battleship",
+      "tier": 5
+    },
+    {
+      "shipId": "3549869360",
+      "shipClass": "Submarine",
+      "tier": 10
+    },
+    {
+      "shipId": "3549869840",
+      "shipClass": "Submarine",
+      "tier": 10
+    },
+    {
+      "shipId": "3549869904",
+      "shipClass": "Submarine",
+      "tier": 10
+    },
+    {
+      "shipId": "3549870032",
+      "shipClass": "Submarine",
+      "tier": 10
+    },
+    {
+      "shipId": "3549870064",
+      "shipClass": "Submarine",
+      "tier": 10
+    },
+    {
+      "shipId": "3550360880",
+      "shipClass": "Destroyer",
+      "tier": 10
+    },
+    {
+      "shipId": "3550360912",
+      "shipClass": "Destroyer",
+      "tier": 10
+    },
+    {
+      "shipId": "3550361040",
+      "shipClass": "Destroyer",
+      "tier": 10
+    },
+    {
+      "shipId": "3550361296",
+      "shipClass": "Destroyer",
+      "tier": 10
+    },
+    {
+      "shipId": "3550361328",
+      "shipClass": "Destroyer",
+      "tier": 10
+    },
+    {
+      "shipId": "3550361392",
+      "shipClass": "Destroyer",
+      "tier": 10
+    },
+    {
+      "shipId": "3550361424",
+      "shipClass": "Destroyer",
+      "tier": 10
+    },
+    {
+      "shipId": "3550361584",
+      "shipClass": "Destroyer",
+      "tier": 10
+    },
+    {
+      "shipId": "3550393552",
+      "shipClass": "Cruiser",
+      "tier": 10
+    },
+    {
+      "shipId": "3550393648",
+      "shipClass": "Cruiser",
+      "tier": 10
+    },
+    {
+      "shipId": "3550393680",
+      "shipClass": "Cruiser",
+      "tier": 10
+    },
+    {
+      "shipId": "3550393712",
+      "shipClass": "Cruiser",
+      "tier": 10
+    },
+    {
+      "shipId": "3550393808",
+      "shipClass": "Cruiser",
+      "tier": 10
+    },
+    {
+      "shipId": "3550394064",
+      "shipClass": "Cruiser",
+      "tier": 10
+    },
+    {
+      "shipId": "3550394096",
+      "shipClass": "Cruiser",
+      "tier": 10
+    },
+    {
+      "shipId": "3550394128",
+      "shipClass": "Cruiser",
+      "tier": 10
+    },
+    {
+      "shipId": "3550394160",
+      "shipClass": "Cruiser",
+      "tier": 10
+    },
+    {
+      "shipId": "3550394192",
+      "shipClass": "Cruiser",
+      "tier": 10
+    },
+    {
+      "shipId": "3550394352",
+      "shipClass": "Cruiser",
+      "tier": 10
+    },
+    {
+      "shipId": "3550426320",
+      "shipClass": "Battleship",
+      "tier": 10
+    },
+    {
+      "shipId": "3550426448",
+      "shipClass": "Battleship",
+      "tier": 10
+    },
+    {
+      "shipId": "3550426480",
+      "shipClass": "Battleship",
+      "tier": 10
+    },
+    {
+      "shipId": "3550426576",
+      "shipClass": "Battleship",
+      "tier": 10
+    },
+    {
+      "shipId": "3550426832",
+      "shipClass": "Battleship",
+      "tier": 10
+    },
+    {
+      "shipId": "3550426864",
+      "shipClass": "Battleship",
+      "tier": 10
+    },
+    {
+      "shipId": "3550426896",
+      "shipClass": "Battleship",
+      "tier": 10
+    },
+    {
+      "shipId": "3550427120",
+      "shipClass": "Battleship",
+      "tier": 10
+    },
+    {
+      "shipId": "3550459216",
+      "shipClass": "AirCarrier",
+      "tier": 10
+    },
+    {
+      "shipId": "3550459600",
+      "shipClass": "AirCarrier",
+      "tier": 10
+    },
+    {
+      "shipId": "3550459856",
+      "shipClass": "AirCarrier",
+      "tier": 10
+    },
+    {
+      "shipId": "3551409520",
+      "shipClass": "Destroyer",
+      "tier": 9
+    },
+    {
+      "shipId": "3551409616",
+      "shipClass": "Destroyer",
+      "tier": 9
+    },
+    {
+      "shipId": "3551409968",
+      "shipClass": "Destroyer",
+      "tier": 9
+    },
+    {
+      "shipId": "3551410160",
+      "shipClass": "Destroyer",
+      "tier": 9
+    },
+    {
+      "shipId": "3551442384",
+      "shipClass": "Cruiser",
+      "tier": 9
+    },
+    {
+      "shipId": "3551442640",
+      "shipClass": "Cruiser",
+      "tier": 7
+    },
+    {
+      "shipId": "3551474896",
+      "shipClass": "Battleship",
+      "tier": 9
+    },
+    {
+      "shipId": "3551475120",
+      "shipClass": "Battleship",
+      "tier": 9
+    },
+    {
+      "shipId": "3551475152",
+      "shipClass": "Battleship",
+      "tier": 9
+    },
+    {
+      "shipId": "3551475440",
+      "shipClass": "Battleship",
+      "tier": 9
+    },
+    {
+      "shipId": "3551475536",
+      "shipClass": "Battleship",
+      "tier": 9
+    },
+    {
+      "shipId": "3552457936",
+      "shipClass": "Destroyer",
+      "tier": 8
+    },
+    {
+      "shipId": "3552458032",
+      "shipClass": "Destroyer",
+      "tier": 8
+    },
+    {
+      "shipId": "3552458448",
+      "shipClass": "Destroyer",
+      "tier": 8
+    },
+    {
+      "shipId": "3552458512",
+      "shipClass": "Destroyer",
+      "tier": 8
+    },
+    {
+      "shipId": "3552490832",
+      "shipClass": "Cruiser",
+      "tier": 8
+    },
+    {
+      "shipId": "3552491216",
+      "shipClass": "Cruiser",
+      "tier": 8
+    },
+    {
+      "shipId": "3552491280",
+      "shipClass": "Cruiser",
+      "tier": 8
+    },
+    {
+      "shipId": "3552491344",
+      "shipClass": "Cruiser",
+      "tier": 8
+    },
+    {
+      "shipId": "3552491472",
+      "shipClass": "Cruiser",
+      "tier": 8
+    },
+    {
+      "shipId": "3552491504",
+      "shipClass": "Cruiser",
+      "tier": 8
+    },
+    {
+      "shipId": "3552523472",
+      "shipClass": "Battleship",
+      "tier": 9
+    },
+    {
+      "shipId": "3552523984",
+      "shipClass": "Battleship",
+      "tier": 5
+    },
+    {
+      "shipId": "3552524016",
+      "shipClass": "Battleship",
+      "tier": 8
+    },
+    {
+      "shipId": "3552524080",
+      "shipClass": "Battleship",
+      "tier": 8
+    },
+    {
+      "shipId": "3552524240",
+      "shipClass": "Battleship",
+      "tier": 8
+    },
+    {
+      "shipId": "3552524272",
+      "shipClass": "Battleship",
+      "tier": 8
+    },
+    {
+      "shipId": "3553507120",
+      "shipClass": "Destroyer",
+      "tier": 7
+    },
+    {
+      "shipId": "3553539792",
+      "shipClass": "Cruiser",
+      "tier": 7
+    },
+    {
+      "shipId": "3553539824",
+      "shipClass": "Cruiser",
+      "tier": 7
+    },
+    {
+      "shipId": "3553540048",
+      "shipClass": "Cruiser",
+      "tier": 7
+    },
+    {
+      "shipId": "3553540080",
+      "shipClass": "Cruiser",
+      "tier": 7
+    },
+    {
+      "shipId": "3553572048",
+      "shipClass": "Battleship",
+      "tier": 7
+    },
+    {
+      "shipId": "3553572144",
+      "shipClass": "Battleship",
+      "tier": 7
+    },
+    {
+      "shipId": "3553572560",
+      "shipClass": "Battleship",
+      "tier": 5
+    },
+    {
+      "shipId": "3553572848",
+      "shipClass": "Battleship",
+      "tier": 7
+    },
+    {
+      "shipId": "3554555600",
+      "shipClass": "Destroyer",
+      "tier": 6
+    },
+    {
+      "shipId": "3554588464",
+      "shipClass": "Cruiser",
+      "tier": 6
+    },
+    {
+      "shipId": "3554621136",
+      "shipClass": "Battleship",
+      "tier": 5
+    },
+    {
+      "shipId": "3555603760",
+      "shipClass": "Destroyer",
+      "tier": 5
+    },
+    {
+      "shipId": "3555636944",
+      "shipClass": "Cruiser",
+      "tier": 7
+    },
+    {
+      "shipId": "3555669712",
+      "shipClass": "Battleship",
+      "tier": 5
+    },
+    {
+      "shipId": "3555670000",
+      "shipClass": "Battleship",
+      "tier": 5
+    },
+    {
+      "shipId": "3556653040",
+      "shipClass": "Destroyer",
+      "tier": 4
+    },
+    {
+      "shipId": "3558094544",
+      "shipClass": "Auxiliary",
+      "tier": 11
+    },
+    {
+      "shipId": "3559143120",
+      "shipClass": "Auxiliary",
+      "tier": 11
+    },
+    {
+      "shipId": "3560912592",
+      "shipClass": "Battleship",
+      "tier": 10
+    },
+    {
+      "shipId": "3655218480",
+      "shipClass": "Destroyer",
+      "tier": 10
+    },
+    {
+      "shipId": "3655218960",
+      "shipClass": "Destroyer",
+      "tier": 10
+    },
+    {
+      "shipId": "3655218992",
+      "shipClass": "Destroyer",
+      "tier": 10
+    },
+    {
+      "shipId": "3655219184",
+      "shipClass": "Destroyer",
+      "tier": 10
+    },
+    {
+      "shipId": "3655251408",
+      "shipClass": "Cruiser",
+      "tier": 10
+    },
+    {
+      "shipId": "3655251664",
+      "shipClass": "Cruiser",
+      "tier": 10
+    },
+    {
+      "shipId": "3655251920",
+      "shipClass": "Cruiser",
+      "tier": 10
+    },
+    {
+      "shipId": "3655251952",
+      "shipClass": "Cruiser",
+      "tier": 10
+    },
+    {
+      "shipId": "3655284528",
+      "shipClass": "Battleship",
+      "tier": 10
+    },
+    {
+      "shipId": "3655284688",
+      "shipClass": "Battleship",
+      "tier": 10
+    },
+    {
+      "shipId": "3655317296",
+      "shipClass": "AirCarrier",
+      "tier": 10
+    },
+    {
+      "shipId": "3656333264",
+      "shipClass": "Battleship",
+      "tier": 9
+    },
+    {
+      "shipId": "3658397424",
+      "shipClass": "Cruiser",
+      "tier": 7
+    },
+    {
+      "shipId": "3659445712",
+      "shipClass": "Cruiser",
+      "tier": 6
+    },
+    {
+      "shipId": "3660461904",
+      "shipClass": "Destroyer",
+      "tier": 5
+    },
+    {
+      "shipId": "3660462032",
+      "shipClass": "Destroyer",
+      "tier": 5
+    },
+    {
+      "shipId": "3666786288",
+      "shipClass": "Cruiser",
+      "tier": 9
+    },
+    {
+      "shipId": "3666818864",
+      "shipClass": "Battleship",
+      "tier": 9
+    },
+    {
+      "shipId": "3666818896",
+      "shipClass": "Battleship",
+      "tier": 9
+    },
+    {
+      "shipId": "3666819056",
+      "shipClass": "Battleship",
+      "tier": 9
+    },
+    {
+      "shipId": "3667801296",
+      "shipClass": "Destroyer",
+      "tier": 8
+    },
+    {
+      "shipId": "3667801808",
+      "shipClass": "Destroyer",
+      "tier": 8
+    },
+    {
+      "shipId": "3667802064",
+      "shipClass": "Destroyer",
+      "tier": 8
+    },
+    {
+      "shipId": "3667834576",
+      "shipClass": "Cruiser",
+      "tier": 8
+    },
+    {
+      "shipId": "3667834672",
+      "shipClass": "Cruiser",
+      "tier": 8
+    },
+    {
+      "shipId": "3667867440",
+      "shipClass": "Battleship",
+      "tier": 8
+    },
+    {
+      "shipId": "3667867632",
+      "shipClass": "Battleship",
+      "tier": 8
+    },
+    {
+      "shipId": "3667899856",
+      "shipClass": "AirCarrier",
+      "tier": 8
+    },
+    {
+      "shipId": "3667900112",
+      "shipClass": "AirCarrier",
+      "tier": 8
+    },
+    {
+      "shipId": "3667900208",
+      "shipClass": "AirCarrier",
+      "tier": 8
+    },
+    {
+      "shipId": "3667900400",
+      "shipClass": "AirCarrier",
+      "tier": 8
+    },
+    {
+      "shipId": "3668850672",
+      "shipClass": "Destroyer",
+      "tier": 7
+    },
+    {
+      "shipId": "3668883440",
+      "shipClass": "Cruiser",
+      "tier": 7
+    },
+    {
+      "shipId": "3668916016",
+      "shipClass": "Battleship",
+      "tier": 7
+    },
+    {
+      "shipId": "3669898960",
+      "shipClass": "Destroyer",
+      "tier": 6
+    },
+    {
+      "shipId": "3669964624",
+      "shipClass": "Battleship",
+      "tier": 6
+    },
+    {
+      "shipId": "3676223184",
+      "shipClass": "Cruiser",
+      "tier": 10
+    },
+    {
+      "shipId": "3676223216",
+      "shipClass": "Cruiser",
+      "tier": 10
+    },
+    {
+      "shipId": "3679369200",
+      "shipClass": "Cruiser",
+      "tier": 7
+    },
+    {
+      "shipId": "3699291600",
+      "shipClass": "Cruiser",
+      "tier": 7
+    },
+    {
+      "shipId": "3708761808",
+      "shipClass": "Battleship",
+      "tier": 9
+    },
+    {
+      "shipId": "3709777360",
+      "shipClass": "Cruiser",
+      "tier": 8
+    },
+    {
+      "shipId": "3709777872",
+      "shipClass": "Cruiser",
+      "tier": 8
+    },
+    {
+      "shipId": "3719247568",
+      "shipClass": "Battleship",
+      "tier": 9
+    },
+    {
+      "shipId": "3720263120",
+      "shipClass": "Cruiser",
+      "tier": 8
+    },
+    {
+      "shipId": "3720263632",
+      "shipClass": "Cruiser",
+      "tier": 8
+    },
+    {
+      "shipId": "3720263664",
+      "shipClass": "Cruiser",
+      "tier": 8
+    },
+    {
+      "shipId": "3720296272",
+      "shipClass": "Battleship",
+      "tier": 8
+    },
+    {
+      "shipId": "3721344976",
+      "shipClass": "Battleship",
+      "tier": 7
+    },
+    {
+      "shipId": "3729732816",
+      "shipClass": "Battleship",
+      "tier": 9
+    },
+    {
+      "shipId": "3729733328",
+      "shipClass": "Battleship",
+      "tier": 9
+    },
+    {
+      "shipId": "3729733616",
+      "shipClass": "Battleship",
+      "tier": 9
+    },
+    {
+      "shipId": "3730748880",
+      "shipClass": "Cruiser",
+      "tier": 8
+    },
+    {
+      "shipId": "3730749392",
+      "shipClass": "Cruiser",
+      "tier": 8
+    },
+    {
+      "shipId": "3730749424",
+      "shipClass": "Cruiser",
+      "tier": 8
+    },
+    {
+      "shipId": "3730781648",
+      "shipClass": "Battleship",
+      "tier": 8
+    },
+    {
+      "shipId": "3730782000",
+      "shipClass": "Battleship",
+      "tier": 8
+    },
+    {
+      "shipId": "3730782032",
+      "shipClass": "Battleship",
+      "tier": 8
+    },
+    {
+      "shipId": "3730782192",
+      "shipClass": "Battleship",
+      "tier": 8
+    },
+    {
+      "shipId": "3730814960",
+      "shipClass": "AirCarrier",
+      "tier": 8
+    },
+    {
+      "shipId": "3731830736",
+      "shipClass": "Battleship",
+      "tier": 7
+    },
+    {
+      "shipId": "3732879312",
+      "shipClass": "Battleship",
+      "tier": 6
+    },
+    {
+      "shipId": "3739137488",
+      "shipClass": "Cruiser",
+      "tier": 10
+    },
+    {
+      "shipId": "3740153648",
+      "shipClass": "Destroyer",
+      "tier": 9
+    },
+    {
+      "shipId": "3740153840",
+      "shipClass": "Destroyer",
+      "tier": 9
+    },
+    {
+      "shipId": "3740185808",
+      "shipClass": "Cruiser",
+      "tier": 9
+    },
+    {
+      "shipId": "3740186416",
+      "shipClass": "Cruiser",
+      "tier": 9
+    },
+    {
+      "shipId": "3740218576",
+      "shipClass": "Battleship",
+      "tier": 9
+    },
+    {
+      "shipId": "3740219088",
+      "shipClass": "Battleship",
+      "tier": 9
+    },
+    {
+      "shipId": "3741202128",
+      "shipClass": "Destroyer",
+      "tier": 8
+    },
+    {
+      "shipId": "3741234640",
+      "shipClass": "Cruiser",
+      "tier": 8
+    },
+    {
+      "shipId": "3741234992",
+      "shipClass": "Cruiser",
+      "tier": 8
+    },
+    {
+      "shipId": "3741235152",
+      "shipClass": "Cruiser",
+      "tier": 8
+    },
+    {
+      "shipId": "3741235184",
+      "shipClass": "Cruiser",
+      "tier": 8
+    },
+    {
+      "shipId": "3741267408",
+      "shipClass": "Battleship",
+      "tier": 8
+    },
+    {
+      "shipId": "3741267760",
+      "shipClass": "Battleship",
+      "tier": 8
+    },
+    {
+      "shipId": "3741267792",
+      "shipClass": "Battleship",
+      "tier": 8
+    },
+    {
+      "shipId": "3741267952",
+      "shipClass": "Battleship",
+      "tier": 8
+    },
+    {
+      "shipId": "3741300688",
+      "shipClass": "AirCarrier",
+      "tier": 8
+    },
+    {
+      "shipId": "3741300720",
+      "shipClass": "AirCarrier",
+      "tier": 8
+    },
+    {
+      "shipId": "3742316496",
+      "shipClass": "Battleship",
+      "tier": 7
+    },
+    {
+      "shipId": "3742316528",
+      "shipClass": "Battleship",
+      "tier": 7
+    },
+    {
+      "shipId": "3743332304",
+      "shipClass": "Cruiser",
+      "tier": 6
+    },
+    {
+      "shipId": "3743364816",
+      "shipClass": "Battleship",
+      "tier": 6
+    },
+    {
+      "shipId": "3743365072",
+      "shipClass": "Battleship",
+      "tier": 6
+    },
+    {
+      "shipId": "3744380368",
+      "shipClass": "Cruiser",
+      "tier": 5
+    },
+    {
+      "shipId": "3746477520",
+      "shipClass": "Cruiser",
+      "tier": 3
+    },
+    {
+      "shipId": "3749623248",
+      "shipClass": "Cruiser",
+      "tier": 10
+    },
+    {
+      "shipId": "3749623504",
+      "shipClass": "Cruiser",
+      "tier": 10
+    },
+    {
+      "shipId": "3750638896",
+      "shipClass": "Destroyer",
+      "tier": 9
+    },
+    {
+      "shipId": "3750639408",
+      "shipClass": "Destroyer",
+      "tier": 9
+    },
+    {
+      "shipId": "3750639568",
+      "shipClass": "Destroyer",
+      "tier": 9
+    },
+    {
+      "shipId": "3750639600",
+      "shipClass": "Destroyer",
+      "tier": 9
+    },
+    {
+      "shipId": "3750672080",
+      "shipClass": "Cruiser",
+      "tier": 9
+    },
+    {
+      "shipId": "3750672112",
+      "shipClass": "Cruiser",
+      "tier": 9
+    },
+    {
+      "shipId": "3750672176",
+      "shipClass": "Cruiser",
+      "tier": 9
+    },
+    {
+      "shipId": "3750672368",
+      "shipClass": "Cruiser",
+      "tier": 9
+    },
+    {
+      "shipId": "3750704336",
+      "shipClass": "Battleship",
+      "tier": 9
+    },
+    {
+      "shipId": "3750704848",
+      "shipClass": "Battleship",
+      "tier": 9
+    },
+    {
+      "shipId": "3750704880",
+      "shipClass": "Battleship",
+      "tier": 9
+    },
+    {
+      "shipId": "3750705136",
+      "shipClass": "Battleship",
+      "tier": 9
+    },
+    {
+      "shipId": "3751196368",
+      "shipClass": "Submarine",
+      "tier": 8
+    },
+    {
+      "shipId": "3751687376",
+      "shipClass": "Destroyer",
+      "tier": 8
+    },
+    {
+      "shipId": "3751687888",
+      "shipClass": "Destroyer",
+      "tier": 8
+    },
+    {
+      "shipId": "3751687984",
+      "shipClass": "Destroyer",
+      "tier": 8
+    },
+    {
+      "shipId": "3751720144",
+      "shipClass": "Cruiser",
+      "tier": 8
+    },
+    {
+      "shipId": "3751720400",
+      "shipClass": "Cruiser",
+      "tier": 7
+    },
+    {
+      "shipId": "3751720752",
+      "shipClass": "Cruiser",
+      "tier": 8
+    },
+    {
+      "shipId": "3751720912",
+      "shipClass": "Cruiser",
+      "tier": 8
+    },
+    {
+      "shipId": "3751720944",
+      "shipClass": "Cruiser",
+      "tier": 8
+    },
+    {
+      "shipId": "3751753168",
+      "shipClass": "Battleship",
+      "tier": 8
+    },
+    {
+      "shipId": "3751753520",
+      "shipClass": "Battleship",
+      "tier": 8
+    },
+    {
+      "shipId": "3751753552",
+      "shipClass": "Battleship",
+      "tier": 9
+    },
+    {
+      "shipId": "3751753712",
+      "shipClass": "Battleship",
+      "tier": 8
+    },
+    {
+      "shipId": "3751786192",
+      "shipClass": "AirCarrier",
+      "tier": 8
+    },
+    {
+      "shipId": "3751786288",
+      "shipClass": "AirCarrier",
+      "tier": 8
+    },
+    {
+      "shipId": "3751786448",
+      "shipClass": "AirCarrier",
+      "tier": 6
+    },
+    {
+      "shipId": "3751786480",
+      "shipClass": "AirCarrier",
+      "tier": 8
+    },
+    {
+      "shipId": "3752736112",
+      "shipClass": "Destroyer",
+      "tier": 7
+    },
+    {
+      "shipId": "3752736208",
+      "shipClass": "Destroyer",
+      "tier": 7
+    },
+    {
+      "shipId": "3752736720",
+      "shipClass": "Destroyer",
+      "tier": 8
+    },
+    {
+      "shipId": "3752769232",
+      "shipClass": "Cruiser",
+      "tier": 7
+    },
+    {
+      "shipId": "3752769264",
+      "shipClass": "Cruiser",
+      "tier": 7
+    },
+    {
+      "shipId": "3752769328",
+      "shipClass": "Cruiser",
+      "tier": 7
+    },
+    {
+      "shipId": "3752802000",
+      "shipClass": "Battleship",
+      "tier": 7
+    },
+    {
+      "shipId": "3752802096",
+      "shipClass": "Battleship",
+      "tier": 7
+    },
+    {
+      "shipId": "3752802256",
+      "shipClass": "Battleship",
+      "tier": 7
+    },
+    {
+      "shipId": "3752802288",
+      "shipClass": "Battleship",
+      "tier": 7
+    },
+    {
+      "shipId": "3753785136",
+      "shipClass": "Destroyer",
+      "tier": 6
+    },
+    {
+      "shipId": "3753817456",
+      "shipClass": "Cruiser",
+      "tier": 6
+    },
+    {
+      "shipId": "3753817904",
+      "shipClass": "Cruiser",
+      "tier": 6
+    },
+    {
+      "shipId": "3753817936",
+      "shipClass": "Cruiser",
+      "tier": 6
+    },
+    {
+      "shipId": "3753818064",
+      "shipClass": "Cruiser",
+      "tier": 6
+    },
+    {
+      "shipId": "3753850320",
+      "shipClass": "Battleship",
+      "tier": 6
+    },
+    {
+      "shipId": "3754866128",
+      "shipClass": "Cruiser",
+      "tier": 5
+    },
+    {
+      "shipId": "3756963280",
+      "shipClass": "Cruiser",
+      "tier": 3
+    },
+    {
+      "shipId": "3759585072",
+      "shipClass": "Submarine",
+      "tier": 10
+    },
+    {
+      "shipId": "3759585264",
+      "shipClass": "Submarine",
+      "tier": 10
+    },
+    {
+      "shipId": "3760075984",
+      "shipClass": "Destroyer",
+      "tier": 10
+    },
+    {
+      "shipId": "3760076080",
+      "shipClass": "Destroyer",
+      "tier": 9
+    },
+    {
+      "shipId": "3760076144",
+      "shipClass": "Destroyer",
+      "tier": 10
+    },
+    {
+      "shipId": "3760076208",
+      "shipClass": "Destroyer",
+      "tier": 10
+    },
+    {
+      "shipId": "3760076496",
+      "shipClass": "Destroyer",
+      "tier": 10
+    },
+    {
+      "shipId": "3760076752",
+      "shipClass": "Destroyer",
+      "tier": 10
+    },
+    {
+      "shipId": "3760076784",
+      "shipClass": "Destroyer",
+      "tier": 10
+    },
+    {
+      "shipId": "3760108912",
+      "shipClass": "Cruiser",
+      "tier": 10
+    },
+    {
+      "shipId": "3760109008",
+      "shipClass": "Cruiser",
+      "tier": 10
+    },
+    {
+      "shipId": "3760109264",
+      "shipClass": "Cruiser",
+      "tier": 9
+    },
+    {
+      "shipId": "3760109296",
+      "shipClass": "Cruiser",
+      "tier": 10
+    },
+    {
+      "shipId": "3760109392",
+      "shipClass": "Cruiser",
+      "tier": 10
+    },
+    {
+      "shipId": "3760109520",
+      "shipClass": "Cruiser",
+      "tier": 10
+    },
+    {
+      "shipId": "3760109552",
+      "shipClass": "Cruiser",
+      "tier": 9
+    },
+    {
+      "shipId": "3760141776",
+      "shipClass": "Battleship",
+      "tier": 10
+    },
+    {
+      "shipId": "3760142032",
+      "shipClass": "Battleship",
+      "tier": 10
+    },
+    {
+      "shipId": "3760142064",
+      "shipClass": "Battleship",
+      "tier": 10
+    },
+    {
+      "shipId": "3760142160",
+      "shipClass": "Battleship",
+      "tier": 10
+    },
+    {
+      "shipId": "3760142288",
+      "shipClass": "Battleship",
+      "tier": 10
+    },
+    {
+      "shipId": "3760142320",
+      "shipClass": "Battleship",
+      "tier": 10
+    },
+    {
+      "shipId": "3760174896",
+      "shipClass": "AirCarrier",
+      "tier": 10
+    },
+    {
+      "shipId": "3760175056",
+      "shipClass": "AirCarrier",
+      "tier": 10
+    },
+    {
+      "shipId": "3760175088",
+      "shipClass": "AirCarrier",
+      "tier": 10
+    },
+    {
+      "shipId": "3761124656",
+      "shipClass": "Destroyer",
+      "tier": 9
+    },
+    {
+      "shipId": "3761125104",
+      "shipClass": "Destroyer",
+      "tier": 9
+    },
+    {
+      "shipId": "3761125136",
+      "shipClass": "Destroyer",
+      "tier": 9
+    },
+    {
+      "shipId": "3761125360",
+      "shipClass": "Destroyer",
+      "tier": 9
+    },
+    {
+      "shipId": "3761157328",
+      "shipClass": "Cruiser",
+      "tier": 9
+    },
+    {
+      "shipId": "3761157488",
+      "shipClass": "Cruiser",
+      "tier": 9
+    },
+    {
+      "shipId": "3761157584",
+      "shipClass": "Cruiser",
+      "tier": 9
+    },
+    {
+      "shipId": "3761157904",
+      "shipClass": "Cruiser",
+      "tier": 9
+    },
+    {
+      "shipId": "3761157936",
+      "shipClass": "Cruiser",
+      "tier": 9
+    },
+    {
+      "shipId": "3761157968",
+      "shipClass": "Cruiser",
+      "tier": 9
+    },
+    {
+      "shipId": "3761158128",
+      "shipClass": "Cruiser",
+      "tier": 9
+    },
+    {
+      "shipId": "3761190096",
+      "shipClass": "Battleship",
+      "tier": 9
+    },
+    {
+      "shipId": "3761190192",
+      "shipClass": "Battleship",
+      "tier": 9
+    },
+    {
+      "shipId": "3761190352",
+      "shipClass": "Battleship",
+      "tier": 9
+    },
+    {
+      "shipId": "3761190608",
+      "shipClass": "Battleship",
+      "tier": 9
+    },
+    {
+      "shipId": "3761190640",
+      "shipClass": "Battleship",
+      "tier": 9
+    },
+    {
+      "shipId": "3761190704",
+      "shipClass": "Battleship",
+      "tier": 9
+    },
+    {
+      "shipId": "3761190864",
+      "shipClass": "Battleship",
+      "tier": 9
+    },
+    {
+      "shipId": "3761190896",
+      "shipClass": "Battleship",
+      "tier": 9
+    },
+    {
+      "shipId": "3761681872",
+      "shipClass": "Submarine",
+      "tier": 8
+    },
+    {
+      "shipId": "3761682128",
+      "shipClass": "Submarine",
+      "tier": 8
+    },
+    {
+      "shipId": "3761682384",
+      "shipClass": "Submarine",
+      "tier": 8
+    },
+    {
+      "shipId": "3762173136",
+      "shipClass": "Destroyer",
+      "tier": 8
+    },
+    {
+      "shipId": "3762173232",
+      "shipClass": "Destroyer",
+      "tier": 8
+    },
+    {
+      "shipId": "3762173744",
+      "shipClass": "Destroyer",
+      "tier": 7
+    },
+    {
+      "shipId": "3762173776",
+      "shipClass": "Destroyer",
+      "tier": 8
+    },
+    {
+      "shipId": "3762173936",
+      "shipClass": "Destroyer",
+      "tier": 8
+    },
+    {
+      "shipId": "3762205904",
+      "shipClass": "Cruiser",
+      "tier": 8
+    },
+    {
+      "shipId": "3762206032",
+      "shipClass": "Cruiser",
+      "tier": 8
+    },
+    {
+      "shipId": "3762206128",
+      "shipClass": "Cruiser",
+      "tier": 8
+    },
+    {
+      "shipId": "3762206160",
+      "shipClass": "Cruiser",
+      "tier": 8
+    },
+    {
+      "shipId": "3762206480",
+      "shipClass": "Cruiser",
+      "tier": 8
+    },
+    {
+      "shipId": "3762206512",
+      "shipClass": "Cruiser",
+      "tier": 8
+    },
+    {
+      "shipId": "3762206544",
+      "shipClass": "Cruiser",
+      "tier": 8
+    },
+    {
+      "shipId": "3762206672",
+      "shipClass": "Cruiser",
+      "tier": 8
+    },
+    {
+      "shipId": "3762206704",
+      "shipClass": "Cruiser",
+      "tier": 8
+    },
+    {
+      "shipId": "3762238800",
+      "shipClass": "Battleship",
+      "tier": 8
+    },
+    {
+      "shipId": "3762238928",
+      "shipClass": "Battleship",
+      "tier": 7
+    },
+    {
+      "shipId": "3762239184",
+      "shipClass": "Battleship",
+      "tier": 8
+    },
+    {
+      "shipId": "3762239216",
+      "shipClass": "Battleship",
+      "tier": 8
+    },
+    {
+      "shipId": "3762239280",
+      "shipClass": "Battleship",
+      "tier": 8
+    },
+    {
+      "shipId": "3762239312",
+      "shipClass": "Battleship",
+      "tier": 8
+    },
+    {
+      "shipId": "3762239440",
+      "shipClass": "Battleship",
+      "tier": 8
+    },
+    {
+      "shipId": "3762239472",
+      "shipClass": "Battleship",
+      "tier": 8
+    },
+    {
+      "shipId": "3762271440",
+      "shipClass": "AirCarrier",
+      "tier": 8
+    },
+    {
+      "shipId": "3762271696",
+      "shipClass": "AirCarrier",
+      "tier": 8
+    },
+    {
+      "shipId": "3762271984",
+      "shipClass": "AirCarrier",
+      "tier": 8
+    },
+    {
+      "shipId": "3762272048",
+      "shipClass": "AirCarrier",
+      "tier": 8
+    },
+    {
+      "shipId": "3762272208",
+      "shipClass": "AirCarrier",
+      "tier": 8
+    },
+    {
+      "shipId": "3762272240",
+      "shipClass": "AirCarrier",
+      "tier": 8
+    },
+    {
+      "shipId": "3762730256",
+      "shipClass": "Submarine",
+      "tier": 10
+    },
+    {
+      "shipId": "3763221872",
+      "shipClass": "Destroyer",
+      "tier": 7
+    },
+    {
+      "shipId": "3763221968",
+      "shipClass": "Destroyer",
+      "tier": 7
+    },
+    {
+      "shipId": "3763222224",
+      "shipClass": "Destroyer",
+      "tier": 7
+    },
+    {
+      "shipId": "3763222256",
+      "shipClass": "Destroyer",
+      "tier": 7
+    },
+    {
+      "shipId": "3763254608",
+      "shipClass": "Cruiser",
+      "tier": 7
+    },
+    {
+      "shipId": "3763254992",
+      "shipClass": "Cruiser",
+      "tier": 7
+    },
+    {
+      "shipId": "3763255024",
+      "shipClass": "Cruiser",
+      "tier": 7
+    },
+    {
+      "shipId": "3763255088",
+      "shipClass": "Cruiser",
+      "tier": 7
+    },
+    {
+      "shipId": "3763255120",
+      "shipClass": "Cruiser",
+      "tier": 7
+    },
+    {
+      "shipId": "3763255248",
+      "shipClass": "Cruiser",
+      "tier": 7
+    },
+    {
+      "shipId": "3763255280",
+      "shipClass": "Cruiser",
+      "tier": 7
+    },
+    {
+      "shipId": "3763287408",
+      "shipClass": "Battleship",
+      "tier": 7
+    },
+    {
+      "shipId": "3763287760",
+      "shipClass": "Battleship",
+      "tier": 7
+    },
+    {
+      "shipId": "3763287856",
+      "shipClass": "Battleship",
+      "tier": 7
+    },
+    {
+      "shipId": "3763287888",
+      "shipClass": "Battleship",
+      "tier": 7
+    },
+    {
+      "shipId": "3763288016",
+      "shipClass": "Battleship",
+      "tier": 7
+    },
+    {
+      "shipId": "3763288048",
+      "shipClass": "Battleship",
+      "tier": 6
+    },
+    {
+      "shipId": "3763320528",
+      "shipClass": "AirCarrier",
+      "tier": 7
+    },
+    {
+      "shipId": "3763320816",
+      "shipClass": "AirCarrier",
+      "tier": 7
+    },
+    {
+      "shipId": "3764270288",
+      "shipClass": "Destroyer",
+      "tier": 6
+    },
+    {
+      "shipId": "3764270416",
+      "shipClass": "Destroyer",
+      "tier": 6
+    },
+    {
+      "shipId": "3764270832",
+      "shipClass": "Destroyer",
+      "tier": 6
+    },
+    {
+      "shipId": "3764270896",
+      "shipClass": "Destroyer",
+      "tier": 6
+    },
+    {
+      "shipId": "3764270928",
+      "shipClass": "Destroyer",
+      "tier": 6
+    },
+    {
+      "shipId": "3764271056",
+      "shipClass": "Destroyer",
+      "tier": 6
+    },
+    {
+      "shipId": "3764271088",
+      "shipClass": "Destroyer",
+      "tier": 6
+    },
+    {
+      "shipId": "3764303056",
+      "shipClass": "Cruiser",
+      "tier": 6
+    },
+    {
+      "shipId": "3764303152",
+      "shipClass": "Cruiser",
+      "tier": 6
+    },
+    {
+      "shipId": "3764303216",
+      "shipClass": "Cruiser",
+      "tier": 6
+    },
+    {
+      "shipId": "3764303280",
+      "shipClass": "Cruiser",
+      "tier": 6
+    },
+    {
+      "shipId": "3764303312",
+      "shipClass": "Cruiser",
+      "tier": 6
+    },
+    {
+      "shipId": "3764303600",
+      "shipClass": "Cruiser",
+      "tier": 6
+    },
+    {
+      "shipId": "3764303664",
+      "shipClass": "Cruiser",
+      "tier": 6
+    },
+    {
+      "shipId": "3764303696",
+      "shipClass": "Cruiser",
+      "tier": 6
+    },
+    {
+      "shipId": "3764335888",
+      "shipClass": "Battleship",
+      "tier": 11
+    },
+    {
+      "shipId": "3764336336",
+      "shipClass": "Battleship",
+      "tier": 6
+    },
+    {
+      "shipId": "3764336432",
+      "shipClass": "Battleship",
+      "tier": 6
+    },
+    {
+      "shipId": "3764336464",
+      "shipClass": "Battleship",
+      "tier": 6
+    },
+    {
+      "shipId": "3764336624",
+      "shipClass": "Battleship",
+      "tier": 6
+    },
+    {
+      "shipId": "3764369200",
+      "shipClass": "AirCarrier",
+      "tier": 6
+    },
+    {
+      "shipId": "3764369232",
+      "shipClass": "AirCarrier",
+      "tier": 6
+    },
+    {
+      "shipId": "3765319120",
+      "shipClass": "Destroyer",
+      "tier": 5
+    },
+    {
+      "shipId": "3765319664",
+      "shipClass": "Destroyer",
+      "tier": 5
+    },
+    {
+      "shipId": "3765351888",
+      "shipClass": "Cruiser",
+      "tier": 5
+    },
+    {
+      "shipId": "3765352144",
+      "shipClass": "Cruiser",
+      "tier": 5
+    },
+    {
+      "shipId": "3765352176",
+      "shipClass": "Cruiser",
+      "tier": 5
+    },
+    {
+      "shipId": "3765352400",
+      "shipClass": "Cruiser",
+      "tier": 5
+    },
+    {
+      "shipId": "3765352432",
+      "shipClass": "Cruiser",
+      "tier": 5
+    },
+    {
+      "shipId": "3765384528",
+      "shipClass": "Battleship",
+      "tier": 5
+    },
+    {
+      "shipId": "3765384656",
+      "shipClass": "Battleship",
+      "tier": 5
+    },
+    {
+      "shipId": "3765384944",
+      "shipClass": "Battleship",
+      "tier": 5
+    },
+    {
+      "shipId": "3765385168",
+      "shipClass": "Battleship",
+      "tier": 5
+    },
+    {
+      "shipId": "3765385200",
+      "shipClass": "Battleship",
+      "tier": 5
+    },
+    {
+      "shipId": "3766368080",
+      "shipClass": "Destroyer",
+      "tier": 5
+    },
+    {
+      "shipId": "3766433040",
+      "shipClass": "Battleship",
+      "tier": 10
+    },
+    {
+      "shipId": "3766433072",
+      "shipClass": "Battleship",
+      "tier": 5
+    },
+    {
+      "shipId": "3767416080",
+      "shipClass": "Destroyer",
+      "tier": 11
+    },
+    {
+      "shipId": "3767416176",
+      "shipClass": "Destroyer",
+      "tier": 3
+    },
+    {
+      "shipId": "3767416784",
+      "shipClass": "Destroyer",
+      "tier": 3
+    },
+    {
+      "shipId": "3767448784",
+      "shipClass": "Cruiser",
+      "tier": 3
+    },
+    {
+      "shipId": "3767448848",
+      "shipClass": "Cruiser",
+      "tier": 1
+    },
+    {
+      "shipId": "3767449040",
+      "shipClass": "Cruiser",
+      "tier": 3
+    },
+    {
+      "shipId": "3767449296",
+      "shipClass": "Cruiser",
+      "tier": 3
+    },
+    {
+      "shipId": "3767449584",
+      "shipClass": "Cruiser",
+      "tier": 3
+    },
+    {
+      "shipId": "3767482160",
+      "shipClass": "Battleship",
+      "tier": 3
+    },
+    {
+      "shipId": "3767482320",
+      "shipClass": "Battleship",
+      "tier": 3
+    },
+    {
+      "shipId": "3767809296",
+      "shipClass": "Auxiliary",
+      "tier": 6
+    },
+    {
+      "shipId": "3768464656",
+      "shipClass": "Destroyer",
+      "tier": 10
+    },
+    {
+      "shipId": "3768465392",
+      "shipClass": "Destroyer",
+      "tier": 2
+    },
+    {
+      "shipId": "3768497424",
+      "shipClass": "Cruiser",
+      "tier": 11
+    },
+    {
+      "shipId": "3768497488",
+      "shipClass": "Cruiser",
+      "tier": 2
+    },
+    {
+      "shipId": "3768497968",
+      "shipClass": "Cruiser",
+      "tier": 2
+    },
+    {
+      "shipId": "3768857872",
+      "shipClass": "Auxiliary",
+      "tier": 6
+    },
+    {
+      "shipId": "3769513264",
+      "shipClass": "Destroyer",
+      "tier": 7
+    },
+    {
+      "shipId": "3769546000",
+      "shipClass": "Cruiser",
+      "tier": 10
+    },
+    {
+      "shipId": "3864933840",
+      "shipClass": "Destroyer",
+      "tier": 10
+    },
+    {
+      "shipId": "3865982416",
+      "shipClass": "Destroyer",
+      "tier": 9
+    },
+    {
+      "shipId": "3867587856",
+      "shipClass": "Submarine",
+      "tier": 7
+    },
+    {
+      "shipId": "3969824208",
+      "shipClass": "Cruiser",
+      "tier": 10
+    },
+    {
+      "shipId": "3969857328",
+      "shipClass": "Battleship",
+      "tier": 10
+    },
+    {
+      "shipId": "3971888592",
+      "shipClass": "Destroyer",
+      "tier": 8
+    },
+    {
+      "shipId": "3972445456",
+      "shipClass": "Submarine",
+      "tier": 7
+    },
+    {
+      "shipId": "4065212112",
+      "shipClass": "Destroyer",
+      "tier": 9
+    },
+    {
+      "shipId": "4069438928",
+      "shipClass": "Cruiser",
+      "tier": 5
+    },
+    {
+      "shipId": "4074157872",
+      "shipClass": "Submarine",
+      "tier": 10
+    },
+    {
+      "shipId": "4074158064",
+      "shipClass": "Submarine",
+      "tier": 10
+    },
+    {
+      "shipId": "4074648880",
+      "shipClass": "Destroyer",
+      "tier": 10
+    },
+    {
+      "shipId": "4074649040",
+      "shipClass": "Destroyer",
+      "tier": 10
+    },
+    {
+      "shipId": "4074649296",
+      "shipClass": "Destroyer",
+      "tier": 10
+    },
+    {
+      "shipId": "4074649392",
+      "shipClass": "Destroyer",
+      "tier": 10
+    },
+    {
+      "shipId": "4074649424",
+      "shipClass": "Destroyer",
+      "tier": 10
+    },
+    {
+      "shipId": "4074681808",
+      "shipClass": "Cruiser",
+      "tier": 10
+    },
+    {
+      "shipId": "4074682064",
+      "shipClass": "Cruiser",
+      "tier": 10
+    },
+    {
+      "shipId": "4074682192",
+      "shipClass": "Cruiser",
+      "tier": 10
+    },
+    {
+      "shipId": "4074682320",
+      "shipClass": "Cruiser",
+      "tier": 10
+    },
+    {
+      "shipId": "4074682352",
+      "shipClass": "Cruiser",
+      "tier": 10
+    },
+    {
+      "shipId": "4074714832",
+      "shipClass": "Battleship",
+      "tier": 10
+    },
+    {
+      "shipId": "4074714928",
+      "shipClass": "Battleship",
+      "tier": 10
+    },
+    {
+      "shipId": "4074715088",
+      "shipClass": "Battleship",
+      "tier": 10
+    },
+    {
+      "shipId": "4074715120",
+      "shipClass": "Battleship",
+      "tier": 10
+    },
+    {
+      "shipId": "4074747856",
+      "shipClass": "AirCarrier",
+      "tier": 10
+    },
+    {
+      "shipId": "4075697456",
+      "shipClass": "Destroyer",
+      "tier": 9
+    },
+    {
+      "shipId": "4075697872",
+      "shipClass": "Destroyer",
+      "tier": 9
+    },
+    {
+      "shipId": "4075697968",
+      "shipClass": "Destroyer",
+      "tier": 9
+    },
+    {
+      "shipId": "4075730384",
+      "shipClass": "Cruiser",
+      "tier": 9
+    },
+    {
+      "shipId": "4075730640",
+      "shipClass": "Cruiser",
+      "tier": 9
+    },
+    {
+      "shipId": "4075730768",
+      "shipClass": "Cruiser",
+      "tier": 9
+    },
+    {
+      "shipId": "4075730896",
+      "shipClass": "Cruiser",
+      "tier": 9
+    },
+    {
+      "shipId": "4075730928",
+      "shipClass": "Cruiser",
+      "tier": 9
+    },
+    {
+      "shipId": "4075763408",
+      "shipClass": "Battleship",
+      "tier": 9
+    },
+    {
+      "shipId": "4075763504",
+      "shipClass": "Battleship",
+      "tier": 9
+    },
+    {
+      "shipId": "4075763664",
+      "shipClass": "Battleship",
+      "tier": 9
+    },
+    {
+      "shipId": "4075763696",
+      "shipClass": "Battleship",
+      "tier": 9
+    },
+    {
+      "shipId": "4076255024",
+      "shipClass": "Submarine",
+      "tier": 8
+    },
+    {
+      "shipId": "4076255216",
+      "shipClass": "Submarine",
+      "tier": 8
+    },
+    {
+      "shipId": "4076745936",
+      "shipClass": "Destroyer",
+      "tier": 8
+    },
+    {
+      "shipId": "4076746032",
+      "shipClass": "Destroyer",
+      "tier": 8
+    },
+    {
+      "shipId": "4076746192",
+      "shipClass": "Destroyer",
+      "tier": 8
+    },
+    {
+      "shipId": "4076746448",
+      "shipClass": "Destroyer",
+      "tier": 8
+    },
+    {
+      "shipId": "4076746544",
+      "shipClass": "Destroyer",
+      "tier": 8
+    },
+    {
+      "shipId": "4076778960",
+      "shipClass": "Cruiser",
+      "tier": 8
+    },
+    {
+      "shipId": "4076779216",
+      "shipClass": "Cruiser",
+      "tier": 8
+    },
+    {
+      "shipId": "4076779344",
+      "shipClass": "Cruiser",
+      "tier": 8
+    },
+    {
+      "shipId": "4076779472",
+      "shipClass": "Cruiser",
+      "tier": 8
+    },
+    {
+      "shipId": "4076779504",
+      "shipClass": "Cruiser",
+      "tier": 8
+    },
+    {
+      "shipId": "4076811984",
+      "shipClass": "Battleship",
+      "tier": 8
+    },
+    {
+      "shipId": "4076812080",
+      "shipClass": "Battleship",
+      "tier": 8
+    },
+    {
+      "shipId": "4076812240",
+      "shipClass": "Battleship",
+      "tier": 8
+    },
+    {
+      "shipId": "4076812272",
+      "shipClass": "Battleship",
+      "tier": 8
+    },
+    {
+      "shipId": "4077303056",
+      "shipClass": "Submarine",
+      "tier": 10
+    },
+    {
+      "shipId": "4077794608",
+      "shipClass": "Destroyer",
+      "tier": 7
+    },
+    {
+      "shipId": "4077794768",
+      "shipClass": "Destroyer",
+      "tier": 7
+    },
+    {
+      "shipId": "4077795024",
+      "shipClass": "Destroyer",
+      "tier": 7
+    },
+    {
+      "shipId": "4077795120",
+      "shipClass": "Destroyer",
+      "tier": 7
+    },
+    {
+      "shipId": "4077827792",
+      "shipClass": "Cruiser",
+      "tier": 7
+    },
+    {
+      "shipId": "4077828048",
+      "shipClass": "Cruiser",
+      "tier": 7
+    },
+    {
+      "shipId": "4077828080",
+      "shipClass": "Cruiser",
+      "tier": 7
+    },
+    {
+      "shipId": "4077860656",
+      "shipClass": "Battleship",
+      "tier": 7
+    },
+    {
+      "shipId": "4077860816",
+      "shipClass": "Battleship",
+      "tier": 7
+    },
+    {
+      "shipId": "4078352176",
+      "shipClass": "Submarine",
+      "tier": 6
+    },
+    {
+      "shipId": "4078352368",
+      "shipClass": "Submarine",
+      "tier": 6
+    },
+    {
+      "shipId": "4078843184",
+      "shipClass": "Destroyer",
+      "tier": 6
+    },
+    {
+      "shipId": "4078843344",
+      "shipClass": "Destroyer",
+      "tier": 6
+    },
+    {
+      "shipId": "4078843600",
+      "shipClass": "Destroyer",
+      "tier": 6
+    },
+    {
+      "shipId": "4078876368",
+      "shipClass": "Cruiser",
+      "tier": 6
+    },
+    {
+      "shipId": "4078876624",
+      "shipClass": "Cruiser",
+      "tier": 6
+    },
+    {
+      "shipId": "4078876656",
+      "shipClass": "Cruiser",
+      "tier": 6
+    },
+    {
+      "shipId": "4078909232",
+      "shipClass": "Battleship",
+      "tier": 6
+    },
+    {
+      "shipId": "4078909392",
+      "shipClass": "Battleship",
+      "tier": 6
+    },
+    {
+      "shipId": "4079891760",
+      "shipClass": "Destroyer",
+      "tier": 5
+    },
+    {
+      "shipId": "4079891920",
+      "shipClass": "Destroyer",
+      "tier": 5
+    },
+    {
+      "shipId": "4079924944",
+      "shipClass": "Cruiser",
+      "tier": 5
+    },
+    {
+      "shipId": "4079925200",
+      "shipClass": "Cruiser",
+      "tier": 5
+    },
+    {
+      "shipId": "4079957808",
+      "shipClass": "Battleship",
+      "tier": 5
+    },
+    {
+      "shipId": "4079957968",
+      "shipClass": "Battleship",
+      "tier": 5
+    },
+    {
+      "shipId": "4081006384",
+      "shipClass": "Battleship",
+      "tier": 4
+    },
+    {
+      "shipId": "4081006544",
+      "shipClass": "Battleship",
+      "tier": 4
+    },
+    {
+      "shipId": "4081039312",
+      "shipClass": "AirCarrier",
+      "tier": 4
+    },
+    {
+      "shipId": "4082054960",
+      "shipClass": "Battleship",
+      "tier": 3
+    },
+    {
+      "shipId": "4082055120",
+      "shipClass": "Battleship",
+      "tier": 3
+    },
+    {
+      "shipId": "4165907728",
+      "shipClass": "Cruiser",
+      "tier": 10
+    },
+    {
+      "shipId": "4166956304",
+      "shipClass": "Cruiser",
+      "tier": 10
+    },
+    {
+      "shipId": "4168004880",
+      "shipClass": "Cruiser",
+      "tier": 10
+    },
+    {
+      "shipId": "4178457808",
+      "shipClass": "Destroyer",
+      "tier": 11
+    },
+    {
+      "shipId": "4178457904",
+      "shipClass": "Destroyer",
+      "tier": 11
+    },
+    {
+      "shipId": "4178458064",
+      "shipClass": "Destroyer",
+      "tier": 11
+    },
+    {
+      "shipId": "4178458320",
+      "shipClass": "Destroyer",
+      "tier": 11
+    },
+    {
+      "shipId": "4178458416",
+      "shipClass": "Destroyer",
+      "tier": 11
+    },
+    {
+      "shipId": "4178458608",
+      "shipClass": "Destroyer",
+      "tier": 11
+    },
+    {
+      "shipId": "4178490832",
+      "shipClass": "Cruiser",
+      "tier": 11
+    },
+    {
+      "shipId": "4178491120",
+      "shipClass": "Cruiser",
+      "tier": 11
+    },
+    {
+      "shipId": "4178491184",
+      "shipClass": "Cruiser",
+      "tier": 11
+    },
+    {
+      "shipId": "4178491216",
+      "shipClass": "Cruiser",
+      "tier": 11
+    },
+    {
+      "shipId": "4178491344",
+      "shipClass": "Cruiser",
+      "tier": 11
+    },
+    {
+      "shipId": "4178491376",
+      "shipClass": "Cruiser",
+      "tier": 11
+    },
+    {
+      "shipId": "4178523600",
+      "shipClass": "Battleship",
+      "tier": 11
+    },
+    {
+      "shipId": "4178523856",
+      "shipClass": "Battleship",
+      "tier": 11
+    },
+    {
+      "shipId": "4178523952",
+      "shipClass": "Battleship",
+      "tier": 11
+    },
+    {
+      "shipId": "4178523984",
+      "shipClass": "Battleship",
+      "tier": 11
+    },
+    {
+      "shipId": "4178524112",
+      "shipClass": "Battleship",
+      "tier": 11
+    },
+    {
+      "shipId": "4178524144",
+      "shipClass": "Battleship",
+      "tier": 11
+    },
+    {
+      "shipId": "4178556624",
+      "shipClass": "AirCarrier",
+      "tier": 11
+    },
+    {
+      "shipId": "4178556720",
+      "shipClass": "AirCarrier",
+      "tier": 11
+    },
+    {
+      "shipId": "4178556880",
+      "shipClass": "AirCarrier",
+      "tier": 11
+    },
+    {
+      "shipId": "4178556912",
+      "shipClass": "AirCarrier",
+      "tier": 11
+    },
+    {
+      "shipId": "4179015120",
+      "shipClass": "Submarine",
+      "tier": 10
+    },
+    {
+      "shipId": "4179015408",
+      "shipClass": "Submarine",
+      "tier": 10
+    },
+    {
+      "shipId": "4179015472",
+      "shipClass": "Submarine",
+      "tier": 10
+    },
+    {
+      "shipId": "4179015632",
+      "shipClass": "Submarine",
+      "tier": 10
+    },
+    {
+      "shipId": "4179015664",
+      "shipClass": "Submarine",
+      "tier": 10
+    },
+    {
+      "shipId": "4179506384",
+      "shipClass": "Destroyer",
+      "tier": 10
+    },
+    {
+      "shipId": "4179506480",
+      "shipClass": "Destroyer",
+      "tier": 10
+    },
+    {
+      "shipId": "4179506640",
+      "shipClass": "Destroyer",
+      "tier": 10
+    },
+    {
+      "shipId": "4179506928",
+      "shipClass": "Destroyer",
+      "tier": 10
+    },
+    {
+      "shipId": "4179506992",
+      "shipClass": "Destroyer",
+      "tier": 10
+    },
+    {
+      "shipId": "4179507024",
+      "shipClass": "Destroyer",
+      "tier": 10
+    },
+    {
+      "shipId": "4179507152",
+      "shipClass": "Destroyer",
+      "tier": 10
+    },
+    {
+      "shipId": "4179539152",
+      "shipClass": "Cruiser",
+      "tier": 10
+    },
+    {
+      "shipId": "4179539280",
+      "shipClass": "Cruiser",
+      "tier": 10
+    },
+    {
+      "shipId": "4179539376",
+      "shipClass": "Cruiser",
+      "tier": 10
+    },
+    {
+      "shipId": "4179539408",
+      "shipClass": "Cruiser",
+      "tier": 10
+    },
+    {
+      "shipId": "4179539696",
+      "shipClass": "Cruiser",
+      "tier": 10
+    },
+    {
+      "shipId": "4179539728",
+      "shipClass": "Cruiser",
+      "tier": 10
+    },
+    {
+      "shipId": "4179539760",
+      "shipClass": "Cruiser",
+      "tier": 10
+    },
+    {
+      "shipId": "4179539792",
+      "shipClass": "Cruiser",
+      "tier": 10
+    },
+    {
+      "shipId": "4179539920",
+      "shipClass": "Cruiser",
+      "tier": 10
+    },
+    {
+      "shipId": "4179572176",
+      "shipClass": "Battleship",
+      "tier": 10
+    },
+    {
+      "shipId": "4179572464",
+      "shipClass": "Battleship",
+      "tier": 10
+    },
+    {
+      "shipId": "4179572528",
+      "shipClass": "Battleship",
+      "tier": 10
+    },
+    {
+      "shipId": "4179572560",
+      "shipClass": "Battleship",
+      "tier": 10
+    },
+    {
+      "shipId": "4179572688",
+      "shipClass": "Battleship",
+      "tier": 10
+    },
+    {
+      "shipId": "4179572720",
+      "shipClass": "Battleship",
+      "tier": 10
+    },
+    {
+      "shipId": "4179604944",
+      "shipClass": "AirCarrier",
+      "tier": 10
+    },
+    {
+      "shipId": "4179605200",
+      "shipClass": "AirCarrier",
+      "tier": 10
+    },
+    {
+      "shipId": "4179605296",
+      "shipClass": "AirCarrier",
+      "tier": 10
+    },
+    {
+      "shipId": "4179605488",
+      "shipClass": "AirCarrier",
+      "tier": 10
+    },
+    {
+      "shipId": "4180554960",
+      "shipClass": "Destroyer",
+      "tier": 9
+    },
+    {
+      "shipId": "4180555056",
+      "shipClass": "Destroyer",
+      "tier": 9
+    },
+    {
+      "shipId": "4180555216",
+      "shipClass": "Destroyer",
+      "tier": 7
+    },
+    {
+      "shipId": "4180555504",
+      "shipClass": "Destroyer",
+      "tier": 9
+    },
+    {
+      "shipId": "4180555568",
+      "shipClass": "Destroyer",
+      "tier": 9
+    },
+    {
+      "shipId": "4180555600",
+      "shipClass": "Destroyer",
+      "tier": 9
+    },
+    {
+      "shipId": "4180555728",
+      "shipClass": "Destroyer",
+      "tier": 9
+    },
+    {
+      "shipId": "4180587728",
+      "shipClass": "Cruiser",
+      "tier": 9
+    },
+    {
+      "shipId": "4180587856",
+      "shipClass": "Cruiser",
+      "tier": 9
+    },
+    {
+      "shipId": "4180587952",
+      "shipClass": "Cruiser",
+      "tier": 9
+    },
+    {
+      "shipId": "4180587984",
+      "shipClass": "Cruiser",
+      "tier": 9
+    },
+    {
+      "shipId": "4180588272",
+      "shipClass": "Cruiser",
+      "tier": 9
+    },
+    {
+      "shipId": "4180588304",
+      "shipClass": "Cruiser",
+      "tier": 9
+    },
+    {
+      "shipId": "4180588336",
+      "shipClass": "Cruiser",
+      "tier": 9
+    },
+    {
+      "shipId": "4180588368",
+      "shipClass": "Cruiser",
+      "tier": 9
+    },
+    {
+      "shipId": "4180588496",
+      "shipClass": "Cruiser",
+      "tier": 9
+    },
+    {
+      "shipId": "4180588528",
+      "shipClass": "Cruiser",
+      "tier": 9
+    },
+    {
+      "shipId": "4180620752",
+      "shipClass": "Battleship",
+      "tier": 9
+    },
+    {
+      "shipId": "4180621040",
+      "shipClass": "Battleship",
+      "tier": 9
+    },
+    {
+      "shipId": "4180621104",
+      "shipClass": "Battleship",
+      "tier": 9
+    },
+    {
+      "shipId": "4180621136",
+      "shipClass": "Battleship",
+      "tier": 9
+    },
+    {
+      "shipId": "4180621264",
+      "shipClass": "Battleship",
+      "tier": 9
+    },
+    {
+      "shipId": "4180621296",
+      "shipClass": "Battleship",
+      "tier": 9
+    },
+    {
+      "shipId": "4181112272",
+      "shipClass": "Submarine",
+      "tier": 8
+    },
+    {
+      "shipId": "4181112560",
+      "shipClass": "Submarine",
+      "tier": 8
+    },
+    {
+      "shipId": "4181112624",
+      "shipClass": "Submarine",
+      "tier": 8
+    },
+    {
+      "shipId": "4181112784",
+      "shipClass": "Submarine",
+      "tier": 8
+    },
+    {
+      "shipId": "4181112816",
+      "shipClass": "Submarine",
+      "tier": 8
+    },
+    {
+      "shipId": "4181603536",
+      "shipClass": "Destroyer",
+      "tier": 8
+    },
+    {
+      "shipId": "4181603632",
+      "shipClass": "Destroyer",
+      "tier": 8
+    },
+    {
+      "shipId": "4181603792",
+      "shipClass": "Destroyer",
+      "tier": 8
+    },
+    {
+      "shipId": "4181604048",
+      "shipClass": "Destroyer",
+      "tier": 8
+    },
+    {
+      "shipId": "4181604080",
+      "shipClass": "Destroyer",
+      "tier": 8
+    },
+    {
+      "shipId": "4181604144",
+      "shipClass": "Destroyer",
+      "tier": 8
+    },
+    {
+      "shipId": "4181604176",
+      "shipClass": "Destroyer",
+      "tier": 8
+    },
+    {
+      "shipId": "4181604304",
+      "shipClass": "Destroyer",
+      "tier": 8
+    },
+    {
+      "shipId": "4181636304",
+      "shipClass": "Cruiser",
+      "tier": 8
+    },
+    {
+      "shipId": "4181636432",
+      "shipClass": "Cruiser",
+      "tier": 8
+    },
+    {
+      "shipId": "4181636528",
+      "shipClass": "Cruiser",
+      "tier": 8
+    },
+    {
+      "shipId": "4181636560",
+      "shipClass": "Cruiser",
+      "tier": 8
+    },
+    {
+      "shipId": "4181636848",
+      "shipClass": "Cruiser",
+      "tier": 8
+    },
+    {
+      "shipId": "4181636880",
+      "shipClass": "Cruiser",
+      "tier": 8
+    },
+    {
+      "shipId": "4181636912",
+      "shipClass": "Cruiser",
+      "tier": 8
+    },
+    {
+      "shipId": "4181636944",
+      "shipClass": "Cruiser",
+      "tier": 8
+    },
+    {
+      "shipId": "4181637072",
+      "shipClass": "Cruiser",
+      "tier": 8
+    },
+    {
+      "shipId": "4181637104",
+      "shipClass": "Cruiser",
+      "tier": 8
+    },
+    {
+      "shipId": "4181669328",
+      "shipClass": "Battleship",
+      "tier": 8
+    },
+    {
+      "shipId": "4181669616",
+      "shipClass": "Battleship",
+      "tier": 8
+    },
+    {
+      "shipId": "4181669680",
+      "shipClass": "Battleship",
+      "tier": 8
+    },
+    {
+      "shipId": "4181669712",
+      "shipClass": "Battleship",
+      "tier": 8
+    },
+    {
+      "shipId": "4181669840",
+      "shipClass": "Battleship",
+      "tier": 8
+    },
+    {
+      "shipId": "4181669872",
+      "shipClass": "Battleship",
+      "tier": 8
+    },
+    {
+      "shipId": "4181702096",
+      "shipClass": "AirCarrier",
+      "tier": 8
+    },
+    {
+      "shipId": "4181702352",
+      "shipClass": "AirCarrier",
+      "tier": 8
+    },
+    {
+      "shipId": "4181702448",
+      "shipClass": "AirCarrier",
+      "tier": 8
+    },
+    {
+      "shipId": "4181702608",
+      "shipClass": "AirCarrier",
+      "tier": 8
+    },
+    {
+      "shipId": "4181702640",
+      "shipClass": "AirCarrier",
+      "tier": 8
+    },
+    {
+      "shipId": "4182160656",
+      "shipClass": "Submarine",
+      "tier": 7
+    },
+    {
+      "shipId": "4182652112",
+      "shipClass": "Destroyer",
+      "tier": 7
+    },
+    {
+      "shipId": "4182652208",
+      "shipClass": "Destroyer",
+      "tier": 7
+    },
+    {
+      "shipId": "4182652368",
+      "shipClass": "Destroyer",
+      "tier": 9
+    },
+    {
+      "shipId": "4182652624",
+      "shipClass": "Destroyer",
+      "tier": 7
+    },
+    {
+      "shipId": "4182652656",
+      "shipClass": "Destroyer",
+      "tier": 7
+    },
+    {
+      "shipId": "4182652720",
+      "shipClass": "Destroyer",
+      "tier": 7
+    },
+    {
+      "shipId": "4182652752",
+      "shipClass": "Destroyer",
+      "tier": 7
+    },
+    {
+      "shipId": "4182652880",
+      "shipClass": "Destroyer",
+      "tier": 7
+    },
+    {
+      "shipId": "4182684880",
+      "shipClass": "Cruiser",
+      "tier": 7
+    },
+    {
+      "shipId": "4182685008",
+      "shipClass": "Cruiser",
+      "tier": 7
+    },
+    {
+      "shipId": "4182685104",
+      "shipClass": "Cruiser",
+      "tier": 7
+    },
+    {
+      "shipId": "4182685136",
+      "shipClass": "Cruiser",
+      "tier": 7
+    },
+    {
+      "shipId": "4182685424",
+      "shipClass": "Cruiser",
+      "tier": 7
+    },
+    {
+      "shipId": "4182685456",
+      "shipClass": "Cruiser",
+      "tier": 7
+    },
+    {
+      "shipId": "4182685488",
+      "shipClass": "Cruiser",
+      "tier": 7
+    },
+    {
+      "shipId": "4182685520",
+      "shipClass": "Cruiser",
+      "tier": 7
+    },
+    {
+      "shipId": "4182685648",
+      "shipClass": "Cruiser",
+      "tier": 7
+    },
+    {
+      "shipId": "4182685680",
+      "shipClass": "Cruiser",
+      "tier": 7
+    },
+    {
+      "shipId": "4182717904",
+      "shipClass": "Battleship",
+      "tier": 7
+    },
+    {
+      "shipId": "4182718192",
+      "shipClass": "Battleship",
+      "tier": 7
+    },
+    {
+      "shipId": "4182718256",
+      "shipClass": "Battleship",
+      "tier": 7
+    },
+    {
+      "shipId": "4182718288",
+      "shipClass": "Battleship",
+      "tier": 7
+    },
+    {
+      "shipId": "4182718416",
+      "shipClass": "Battleship",
+      "tier": 7
+    },
+    {
+      "shipId": "4183209424",
+      "shipClass": "Submarine",
+      "tier": 6
+    },
+    {
+      "shipId": "4183209712",
+      "shipClass": "Submarine",
+      "tier": 6
+    },
+    {
+      "shipId": "4183209776",
+      "shipClass": "Submarine",
+      "tier": 6
+    },
+    {
+      "shipId": "4183209936",
+      "shipClass": "Submarine",
+      "tier": 6
+    },
+    {
+      "shipId": "4183209968",
+      "shipClass": "Submarine",
+      "tier": 6
+    },
+    {
+      "shipId": "4183700688",
+      "shipClass": "Destroyer",
+      "tier": 6
+    },
+    {
+      "shipId": "4183700784",
+      "shipClass": "Destroyer",
+      "tier": 6
+    },
+    {
+      "shipId": "4183700944",
+      "shipClass": "Destroyer",
+      "tier": 6
+    },
+    {
+      "shipId": "4183701200",
+      "shipClass": "Destroyer",
+      "tier": 6
+    },
+    {
+      "shipId": "4183701232",
+      "shipClass": "Destroyer",
+      "tier": 6
+    },
+    {
+      "shipId": "4183701296",
+      "shipClass": "Destroyer",
+      "tier": 6
+    },
+    {
+      "shipId": "4183701328",
+      "shipClass": "Destroyer",
+      "tier": 6
+    },
+    {
+      "shipId": "4183701456",
+      "shipClass": "Destroyer",
+      "tier": 6
+    },
+    {
+      "shipId": "4183733456",
+      "shipClass": "Cruiser",
+      "tier": 6
+    },
+    {
+      "shipId": "4183733584",
+      "shipClass": "Cruiser",
+      "tier": 6
+    },
+    {
+      "shipId": "4183733680",
+      "shipClass": "Cruiser",
+      "tier": 6
+    },
+    {
+      "shipId": "4183733712",
+      "shipClass": "Cruiser",
+      "tier": 6
+    },
+    {
+      "shipId": "4183734000",
+      "shipClass": "Cruiser",
+      "tier": 6
+    },
+    {
+      "shipId": "4183734032",
+      "shipClass": "Cruiser",
+      "tier": 6
+    },
+    {
+      "shipId": "4183734064",
+      "shipClass": "Cruiser",
+      "tier": 6
+    },
+    {
+      "shipId": "4183734096",
+      "shipClass": "Cruiser",
+      "tier": 6
+    },
+    {
+      "shipId": "4183734224",
+      "shipClass": "Cruiser",
+      "tier": 6
+    },
+    {
+      "shipId": "4183734256",
+      "shipClass": "Cruiser",
+      "tier": 6
+    },
+    {
+      "shipId": "4183766480",
+      "shipClass": "Battleship",
+      "tier": 6
+    },
+    {
+      "shipId": "4183766768",
+      "shipClass": "Battleship",
+      "tier": 6
+    },
+    {
+      "shipId": "4183766832",
+      "shipClass": "Battleship",
+      "tier": 6
+    },
+    {
+      "shipId": "4183766864",
+      "shipClass": "Battleship",
+      "tier": 6
+    },
+    {
+      "shipId": "4183766992",
+      "shipClass": "Battleship",
+      "tier": 6
+    },
+    {
+      "shipId": "4183799248",
+      "shipClass": "AirCarrier",
+      "tier": 6
+    },
+    {
+      "shipId": "4183799504",
+      "shipClass": "AirCarrier",
+      "tier": 6
+    },
+    {
+      "shipId": "4183799600",
+      "shipClass": "AirCarrier",
+      "tier": 6
+    },
+    {
+      "shipId": "4183799760",
+      "shipClass": "AirCarrier",
+      "tier": 6
+    },
+    {
+      "shipId": "4183799792",
+      "shipClass": "AirCarrier",
+      "tier": 6
+    },
+    {
+      "shipId": "4184749264",
+      "shipClass": "Destroyer",
+      "tier": 5
+    },
+    {
+      "shipId": "4184749360",
+      "shipClass": "Destroyer",
+      "tier": 5
+    },
+    {
+      "shipId": "4184749520",
+      "shipClass": "Destroyer",
+      "tier": 5
+    },
+    {
+      "shipId": "4184749776",
+      "shipClass": "Destroyer",
+      "tier": 5
+    },
+    {
+      "shipId": "4184749808",
+      "shipClass": "Destroyer",
+      "tier": 5
+    },
+    {
+      "shipId": "4184749872",
+      "shipClass": "Destroyer",
+      "tier": 5
+    },
+    {
+      "shipId": "4184749904",
+      "shipClass": "Destroyer",
+      "tier": 5
+    },
+    {
+      "shipId": "4184750032",
+      "shipClass": "Destroyer",
+      "tier": 5
+    },
+    {
+      "shipId": "4184782032",
+      "shipClass": "Cruiser",
+      "tier": 5
+    },
+    {
+      "shipId": "4184782160",
+      "shipClass": "Cruiser",
+      "tier": 5
+    },
+    {
+      "shipId": "4184782256",
+      "shipClass": "Cruiser",
+      "tier": 5
+    },
+    {
+      "shipId": "4184782288",
+      "shipClass": "Cruiser",
+      "tier": 5
+    },
+    {
+      "shipId": "4184782576",
+      "shipClass": "Cruiser",
+      "tier": 5
+    },
+    {
+      "shipId": "4184782608",
+      "shipClass": "Cruiser",
+      "tier": 5
+    },
+    {
+      "shipId": "4184782640",
+      "shipClass": "Cruiser",
+      "tier": 5
+    },
+    {
+      "shipId": "4184782672",
+      "shipClass": "Cruiser",
+      "tier": 5
+    },
+    {
+      "shipId": "4184782800",
+      "shipClass": "Cruiser",
+      "tier": 5
+    },
+    {
+      "shipId": "4184815056",
+      "shipClass": "Battleship",
+      "tier": 5
+    },
+    {
+      "shipId": "4184815344",
+      "shipClass": "Battleship",
+      "tier": 5
+    },
+    {
+      "shipId": "4184815408",
+      "shipClass": "Battleship",
+      "tier": 5
+    },
+    {
+      "shipId": "4184815440",
+      "shipClass": "Battleship",
+      "tier": 5
+    },
+    {
+      "shipId": "4184815568",
+      "shipClass": "Battleship",
+      "tier": 5
+    },
+    {
+      "shipId": "4185797840",
+      "shipClass": "Destroyer",
+      "tier": 4
+    },
+    {
+      "shipId": "4185797936",
+      "shipClass": "Destroyer",
+      "tier": 4
+    },
+    {
+      "shipId": "4185798096",
+      "shipClass": "Destroyer",
+      "tier": 4
+    },
+    {
+      "shipId": "4185798384",
+      "shipClass": "Destroyer",
+      "tier": 4
+    },
+    {
+      "shipId": "4185798448",
+      "shipClass": "Destroyer",
+      "tier": 4
+    },
+    {
+      "shipId": "4185798480",
+      "shipClass": "Destroyer",
+      "tier": 4
+    },
+    {
+      "shipId": "4185798608",
+      "shipClass": "Destroyer",
+      "tier": 4
+    },
+    {
+      "shipId": "4185830736",
+      "shipClass": "Cruiser",
+      "tier": 4
+    },
+    {
+      "shipId": "4185830832",
+      "shipClass": "Cruiser",
+      "tier": 4
+    },
+    {
+      "shipId": "4185830864",
+      "shipClass": "Cruiser",
+      "tier": 4
+    },
+    {
+      "shipId": "4185831152",
+      "shipClass": "Cruiser",
+      "tier": 4
+    },
+    {
+      "shipId": "4185831184",
+      "shipClass": "Cruiser",
+      "tier": 4
+    },
+    {
+      "shipId": "4185831216",
+      "shipClass": "Cruiser",
+      "tier": 4
+    },
+    {
+      "shipId": "4185831248",
+      "shipClass": "Cruiser",
+      "tier": 4
+    },
+    {
+      "shipId": "4185831376",
+      "shipClass": "Cruiser",
+      "tier": 4
+    },
+    {
+      "shipId": "4185863632",
+      "shipClass": "Battleship",
+      "tier": 4
+    },
+    {
+      "shipId": "4185863920",
+      "shipClass": "Battleship",
+      "tier": 4
+    },
+    {
+      "shipId": "4185863984",
+      "shipClass": "Battleship",
+      "tier": 4
+    },
+    {
+      "shipId": "4185864016",
+      "shipClass": "Battleship",
+      "tier": 4
+    },
+    {
+      "shipId": "4185864144",
+      "shipClass": "Battleship",
+      "tier": 4
+    },
+    {
+      "shipId": "4185896400",
+      "shipClass": "AirCarrier",
+      "tier": 4
+    },
+    {
+      "shipId": "4185896656",
+      "shipClass": "AirCarrier",
+      "tier": 4
+    },
+    {
+      "shipId": "4185896752",
+      "shipClass": "AirCarrier",
+      "tier": 4
+    },
+    {
+      "shipId": "4185896944",
+      "shipClass": "AirCarrier",
+      "tier": 4
+    },
+    {
+      "shipId": "4186846416",
+      "shipClass": "Destroyer",
+      "tier": 3
+    },
+    {
+      "shipId": "4186846480",
+      "shipClass": "Destroyer",
+      "tier": 10
+    },
+    {
+      "shipId": "4186846512",
+      "shipClass": "Destroyer",
+      "tier": 3
+    },
+    {
+      "shipId": "4186846672",
+      "shipClass": "Destroyer",
+      "tier": 3
+    },
+    {
+      "shipId": "4186846960",
+      "shipClass": "Destroyer",
+      "tier": 3
+    },
+    {
+      "shipId": "4186847024",
+      "shipClass": "Destroyer",
+      "tier": 3
+    },
+    {
+      "shipId": "4186847056",
+      "shipClass": "Destroyer",
+      "tier": 3
+    },
+    {
+      "shipId": "4186847184",
+      "shipClass": "Destroyer",
+      "tier": 3
+    },
+    {
+      "shipId": "4186879312",
+      "shipClass": "Cruiser",
+      "tier": 3
+    },
+    {
+      "shipId": "4186879408",
+      "shipClass": "Cruiser",
+      "tier": 3
+    },
+    {
+      "shipId": "4186879440",
+      "shipClass": "Cruiser",
+      "tier": 3
+    },
+    {
+      "shipId": "4186879728",
+      "shipClass": "Cruiser",
+      "tier": 3
+    },
+    {
+      "shipId": "4186879760",
+      "shipClass": "Cruiser",
+      "tier": 3
+    },
+    {
+      "shipId": "4186879792",
+      "shipClass": "Cruiser",
+      "tier": 3
+    },
+    {
+      "shipId": "4186879824",
+      "shipClass": "Cruiser",
+      "tier": 3
+    },
+    {
+      "shipId": "4186879952",
+      "shipClass": "Cruiser",
+      "tier": 3
+    },
+    {
+      "shipId": "4186912016",
+      "shipClass": "Battleship",
+      "tier": 9
+    },
+    {
+      "shipId": "4186912208",
+      "shipClass": "Battleship",
+      "tier": 3
+    },
+    {
+      "shipId": "4186912560",
+      "shipClass": "Battleship",
+      "tier": 3
+    },
+    {
+      "shipId": "4186912592",
+      "shipClass": "Battleship",
+      "tier": 3
+    },
+    {
+      "shipId": "4186912720",
+      "shipClass": "Battleship",
+      "tier": 3
+    },
+    {
+      "shipId": "4187894992",
+      "shipClass": "Destroyer",
+      "tier": 2
+    },
+    {
+      "shipId": "4187895056",
+      "shipClass": "Destroyer",
+      "tier": 10
+    },
+    {
+      "shipId": "4187895088",
+      "shipClass": "Destroyer",
+      "tier": 2
+    },
+    {
+      "shipId": "4187895248",
+      "shipClass": "Destroyer",
+      "tier": 2
+    },
+    {
+      "shipId": "4187895536",
+      "shipClass": "Destroyer",
+      "tier": 2
+    },
+    {
+      "shipId": "4187895600",
+      "shipClass": "Destroyer",
+      "tier": 2
+    },
+    {
+      "shipId": "4187895632",
+      "shipClass": "Destroyer",
+      "tier": 2
+    },
+    {
+      "shipId": "4187895760",
+      "shipClass": "Destroyer",
+      "tier": 2
+    },
+    {
+      "shipId": "4187927824",
+      "shipClass": "Cruiser",
+      "tier": 9
+    },
+    {
+      "shipId": "4187927888",
+      "shipClass": "Cruiser",
+      "tier": 2
+    },
+    {
+      "shipId": "4187927984",
+      "shipClass": "Cruiser",
+      "tier": 2
+    },
+    {
+      "shipId": "4187928016",
+      "shipClass": "Cruiser",
+      "tier": 2
+    },
+    {
+      "shipId": "4187928304",
+      "shipClass": "Cruiser",
+      "tier": 2
+    },
+    {
+      "shipId": "4187928336",
+      "shipClass": "Cruiser",
+      "tier": 2
+    },
+    {
+      "shipId": "4187928400",
+      "shipClass": "Cruiser",
+      "tier": 2
+    },
+    {
+      "shipId": "4187928528",
+      "shipClass": "Cruiser",
+      "tier": 2
+    },
+    {
+      "shipId": "4188976336",
+      "shipClass": "Cruiser",
+      "tier": 1
+    },
+    {
+      "shipId": "4188976400",
+      "shipClass": "Cruiser",
+      "tier": 9
+    },
+    {
+      "shipId": "4188976432",
+      "shipClass": "Cruiser",
+      "tier": 1
+    },
+    {
+      "shipId": "4188976464",
+      "shipClass": "Cruiser",
+      "tier": 1
+    },
+    {
+      "shipId": "4188976560",
+      "shipClass": "Cruiser",
+      "tier": 1
+    },
+    {
+      "shipId": "4188976592",
+      "shipClass": "Cruiser",
+      "tier": 1
+    },
+    {
+      "shipId": "4188976880",
+      "shipClass": "Cruiser",
+      "tier": 1
+    },
+    {
+      "shipId": "4188976912",
+      "shipClass": "Cruiser",
+      "tier": 1
+    },
+    {
+      "shipId": "4188976976",
+      "shipClass": "Cruiser",
+      "tier": 1
+    },
+    {
+      "shipId": "4188977104",
+      "shipClass": "Cruiser",
+      "tier": 1
+    },
+    {
+      "shipId": "4189009168",
+      "shipClass": "Battleship",
+      "tier": 10
+    },
+    {
+      "shipId": "4235113744",
+      "shipClass": "Cruiser",
+      "tier": 10
+    },
+    {
+      "shipId": "4236129552",
+      "shipClass": "Destroyer",
+      "tier": 10
+    },
+    {
+      "shipId": "4236195088",
+      "shipClass": "Battleship",
+      "tier": 10
+    },
+    {
+      "shipId": "4237243664",
+      "shipClass": "Battleship",
+      "tier": 10
+    },
+    {
+      "shipId": "4238292240",
+      "shipClass": "Battleship",
+      "tier": 11
+    },
+    {
+      "shipId": "4239340816",
+      "shipClass": "Battleship",
+      "tier": 11
+    },
+    {
+      "shipId": "4240356624",
+      "shipClass": "Cruiser",
+      "tier": 10
+    },
+    {
+      "shipId": "4241405200",
+      "shipClass": "Cruiser",
+      "tier": 11
+    },
+    {
+      "shipId": "4242453776",
+      "shipClass": "Cruiser",
+      "tier": 11
+    },
+    {
+      "shipId": "4244911376",
+      "shipClass": "Auxiliary",
+      "tier": 5
+    },
+    {
+      "shipId": "4247008528",
+      "shipClass": "Auxiliary",
+      "tier": 5
+    },
+    {
+      "shipId": "4247697392",
+      "shipClass": "Cruiser",
+      "tier": 5
+    },
+    {
+      "shipId": "4248057104",
+      "shipClass": "Auxiliary",
+      "tier": 5
+    },
+    {
+      "shipId": "4248745968",
+      "shipClass": "Cruiser",
+      "tier": 5
+    },
+    {
+      "shipId": "4249105680",
+      "shipClass": "Auxiliary",
+      "tier": 2
+    },
+    {
+      "shipId": "4249761040",
+      "shipClass": "Destroyer",
+      "tier": 10
+    },
+    {
+      "shipId": "4250809616",
+      "shipClass": "Destroyer",
+      "tier": 11
+    },
+    {
+      "shipId": "4251858192",
+      "shipClass": "Destroyer",
+      "tier": 11
+    },
+    {
+      "shipId": "4252251408",
+      "shipClass": "Auxiliary",
+      "tier": 2
+    },
+    {
+      "shipId": "4252907504",
+      "shipClass": "Destroyer",
+      "tier": 10
+    },
+    {
+      "shipId": "4253299984",
+      "shipClass": "Auxiliary",
+      "tier": 2
+    },
+    {
+      "shipId": "4253956080",
+      "shipClass": "Destroyer",
+      "tier": 9
+    },
+    {
+      "shipId": "4255004656",
+      "shipClass": "Destroyer",
+      "tier": 8
+    },
+    {
+      "shipId": "4255037136",
+      "shipClass": "Cruiser",
+      "tier": 8
+    },
+    {
+      "shipId": "4255397136",
+      "shipClass": "Auxiliary",
+      "tier": 2
+    },
+    {
+      "shipId": "4256052496",
+      "shipClass": "Destroyer",
+      "tier": 10
+    },
+    {
+      "shipId": "4256053232",
+      "shipClass": "Destroyer",
+      "tier": 7
+    },
+    {
+      "shipId": "4256085712",
+      "shipClass": "Cruiser",
+      "tier": 1
+    },
+    {
+      "shipId": "4257494288",
+      "shipClass": "Auxiliary",
+      "tier": 2
+    },
+    {
+      "shipId": "4258182864",
+      "shipClass": "Cruiser",
+      "tier": 2
+    },
+    {
+      "shipId": "4258542864",
+      "shipClass": "Auxiliary",
+      "tier": 2
+    },
+    {
+      "shipId": "4259231440",
+      "shipClass": "Cruiser",
+      "tier": 10
+    },
+    {
+      "shipId": "4259264496",
+      "shipClass": "Battleship",
+      "tier": 6
+    },
+    {
+      "shipId": "4259591440",
+      "shipClass": "Auxiliary",
+      "tier": 2
+    },
+    {
+      "shipId": "4261295376",
+      "shipClass": "Destroyer",
+      "tier": 10
+    },
+    {
+      "shipId": "4262343952",
+      "shipClass": "Destroyer",
+      "tier": 10
+    },
+    {
+      "shipId": "4263458064",
+      "shipClass": "Battleship",
+      "tier": 11
+    },
+    {
+      "shipId": "4264441840",
+      "shipClass": "Destroyer",
+      "tier": 7
+    },
+    {
+      "shipId": "4265588720",
+      "shipClass": "AirCarrier",
+      "tier": 8
+    },
+    {
+      "shipId": "4266538256",
+      "shipClass": "Destroyer",
+      "tier": 11
+    },
+    {
+      "shipId": "4266538992",
+      "shipClass": "Destroyer",
+      "tier": 3
+    },
+    {
+      "shipId": "4266571024",
+      "shipClass": "Cruiser",
+      "tier": 11
+    },
+    {
+      "shipId": "4266603792",
+      "shipClass": "Battleship",
+      "tier": 11
+    },
+    {
+      "shipId": "4266931472",
+      "shipClass": "Auxiliary",
+      "tier": 2
+    },
+    {
+      "shipId": "4267586832",
+      "shipClass": "Destroyer",
+      "tier": 10
+    },
+    {
+      "shipId": "4267587280",
+      "shipClass": "Destroyer",
+      "tier": 5
+    },
+    {
+      "shipId": "4267620048",
+      "shipClass": "Cruiser",
+      "tier": 4
+    },
+    {
+      "shipId": "4267685872",
+      "shipClass": "AirCarrier",
+      "tier": 6
+    },
+    {
+      "shipId": "4267980048",
+      "shipClass": "Auxiliary",
+      "tier": 2
+    },
+    {
+      "shipId": "4268635408",
+      "shipClass": "Destroyer",
+      "tier": 10
+    },
+    {
+      "shipId": "4268635856",
+      "shipClass": "Destroyer",
+      "tier": 5
+    },
+    {
+      "shipId": "4269028624",
+      "shipClass": "Auxiliary",
+      "tier": 2
+    },
+    {
+      "shipId": "4269683984",
+      "shipClass": "Destroyer",
+      "tier": 10
+    },
+    {
+      "shipId": "4269684432",
+      "shipClass": "Destroyer",
+      "tier": 3
+    },
+    {
+      "shipId": "4269717488",
+      "shipClass": "Cruiser",
+      "tier": 4
+    },
+    {
+      "shipId": "4270077200",
+      "shipClass": "Auxiliary",
+      "tier": 2
+    },
+    {
+      "shipId": "4270732560",
+      "shipClass": "Destroyer",
+      "tier": 9
+    },
+    {
+      "shipId": "4270798096",
+      "shipClass": "Battleship",
+      "tier": 10
+    },
+    {
+      "shipId": "4271781136",
+      "shipClass": "Destroyer",
+      "tier": 10
+    },
+    {
+      "shipId": "4271813904",
+      "shipClass": "Cruiser",
+      "tier": 10
+    },
+    {
+      "shipId": "4272829712",
+      "shipClass": "Destroyer",
+      "tier": 10
+    },
+    {
+      "shipId": "4272830448",
+      "shipClass": "Destroyer",
+      "tier": 9
+    },
+    {
+      "shipId": "4272862928",
+      "shipClass": "Cruiser",
+      "tier": 11
+    },
+    {
+      "shipId": "4272895248",
+      "shipClass": "Battleship",
+      "tier": 10
+    },
+    {
+      "shipId": "4272895696",
+      "shipClass": "Battleship",
+      "tier": 9
+    },
+    {
+      "shipId": "4273878288",
+      "shipClass": "Destroyer",
+      "tier": 10
+    },
+    {
+      "shipId": "4273911760",
+      "shipClass": "Cruiser",
+      "tier": 10
+    },
+    {
+      "shipId": "4273911792",
+      "shipClass": "Cruiser",
+      "tier": 10
+    },
+    {
+      "shipId": "4273943824",
+      "shipClass": "Battleship",
+      "tier": 11
+    },
+    {
+      "shipId": "4273977328",
+      "shipClass": "AirCarrier",
+      "tier": 10
+    },
+    {
+      "shipId": "4274926864",
+      "shipClass": "Destroyer",
+      "tier": 10
+    },
+    {
+      "shipId": "4274926928",
+      "shipClass": "Destroyer",
+      "tier": 9
+    },
+    {
+      "shipId": "4274927440",
+      "shipClass": "Destroyer",
+      "tier": 9
+    },
+    {
+      "shipId": "4274927600",
+      "shipClass": "Destroyer",
+      "tier": 4
+    },
+    {
+      "shipId": "4274959664",
+      "shipClass": "Cruiser",
+      "tier": 9
+    },
+    {
+      "shipId": "4274959728",
+      "shipClass": "Cruiser",
+      "tier": 9
+    },
+    {
+      "shipId": "4274960144",
+      "shipClass": "Cruiser",
+      "tier": 9
+    },
+    {
+      "shipId": "4274960176",
+      "shipClass": "Cruiser",
+      "tier": 9
+    },
+    {
+      "shipId": "4274960368",
+      "shipClass": "Cruiser",
+      "tier": 10
+    },
+    {
+      "shipId": "4274992432",
+      "shipClass": "Battleship",
+      "tier": 9
+    },
+    {
+      "shipId": "4274992464",
+      "shipClass": "Battleship",
+      "tier": 9
+    },
+    {
+      "shipId": "4274992912",
+      "shipClass": "Battleship",
+      "tier": 9
+    },
+    {
+      "shipId": "4275975440",
+      "shipClass": "Destroyer",
+      "tier": 9
+    },
+    {
+      "shipId": "4275975504",
+      "shipClass": "Destroyer",
+      "tier": 8
+    },
+    {
+      "shipId": "4275976016",
+      "shipClass": "Destroyer",
+      "tier": 8
+    },
+    {
+      "shipId": "4276008240",
+      "shipClass": "Cruiser",
+      "tier": 8
+    },
+    {
+      "shipId": "4276008304",
+      "shipClass": "Cruiser",
+      "tier": 8
+    },
+    {
+      "shipId": "4276008656",
+      "shipClass": "Cruiser",
+      "tier": 8
+    },
+    {
+      "shipId": "4276008720",
+      "shipClass": "Cruiser",
+      "tier": 8
+    },
+    {
+      "shipId": "4276008752",
+      "shipClass": "Cruiser",
+      "tier": 8
+    },
+    {
+      "shipId": "4276041008",
+      "shipClass": "Battleship",
+      "tier": 8
+    },
+    {
+      "shipId": "4276041040",
+      "shipClass": "Battleship",
+      "tier": 8
+    },
+    {
+      "shipId": "4276041424",
+      "shipClass": "Battleship",
+      "tier": 10
+    },
+    {
+      "shipId": "4276041488",
+      "shipClass": "Battleship",
+      "tier": 8
+    },
+    {
+      "shipId": "4276041712",
+      "shipClass": "Battleship",
+      "tier": 9
+    },
+    {
+      "shipId": "4276368656",
+      "shipClass": "Auxiliary",
+      "tier": 2
+    },
+    {
+      "shipId": "4277024016",
+      "shipClass": "Destroyer",
+      "tier": 9
+    },
+    {
+      "shipId": "4277024080",
+      "shipClass": "Destroyer",
+      "tier": 7
+    },
+    {
+      "shipId": "4277024464",
+      "shipClass": "Destroyer",
+      "tier": 5
+    },
+    {
+      "shipId": "4277024592",
+      "shipClass": "Destroyer",
+      "tier": 7
+    },
+    {
+      "shipId": "4277056816",
+      "shipClass": "Cruiser",
+      "tier": 7
+    },
+    {
+      "shipId": "4277056880",
+      "shipClass": "Cruiser",
+      "tier": 7
+    },
+    {
+      "shipId": "4277057328",
+      "shipClass": "Cruiser",
+      "tier": 7
+    },
+    {
+      "shipId": "4277057520",
+      "shipClass": "Cruiser",
+      "tier": 9
+    },
+    {
+      "shipId": "4277089552",
+      "shipClass": "Battleship",
+      "tier": 10
+    },
+    {
+      "shipId": "4277089584",
+      "shipClass": "Battleship",
+      "tier": 7
+    },
+    {
+      "shipId": "4277090064",
+      "shipClass": "Battleship",
+      "tier": 7
+    },
+    {
+      "shipId": "4277090288",
+      "shipClass": "Battleship",
+      "tier": 10
+    },
+    {
+      "shipId": "4277122768",
+      "shipClass": "AirCarrier",
+      "tier": 10
+    },
+    {
+      "shipId": "4277417232",
+      "shipClass": "Auxiliary",
+      "tier": 2
+    },
+    {
+      "shipId": "4278072592",
+      "shipClass": "Destroyer",
+      "tier": 9
+    },
+    {
+      "shipId": "4278072656",
+      "shipClass": "Destroyer",
+      "tier": 6
+    },
+    {
+      "shipId": "4278073168",
+      "shipClass": "Destroyer",
+      "tier": 6
+    },
+    {
+      "shipId": "4278105360",
+      "shipClass": "Cruiser",
+      "tier": 10
+    },
+    {
+      "shipId": "4278105392",
+      "shipClass": "Cruiser",
+      "tier": 6
+    },
+    {
+      "shipId": "4278105456",
+      "shipClass": "Cruiser",
+      "tier": 6
+    },
+    {
+      "shipId": "4278105904",
+      "shipClass": "Cruiser",
+      "tier": 6
+    },
+    {
+      "shipId": "4278106096",
+      "shipClass": "Cruiser",
+      "tier": 10
+    },
+    {
+      "shipId": "4278138128",
+      "shipClass": "Battleship",
+      "tier": 10
+    },
+    {
+      "shipId": "4278138160",
+      "shipClass": "Battleship",
+      "tier": 6
+    },
+    {
+      "shipId": "4278138640",
+      "shipClass": "Battleship",
+      "tier": 6
+    },
+    {
+      "shipId": "4279121168",
+      "shipClass": "Destroyer",
+      "tier": 8
+    },
+    {
+      "shipId": "4279121232",
+      "shipClass": "Destroyer",
+      "tier": 5
+    },
+    {
+      "shipId": "4279121744",
+      "shipClass": "Destroyer",
+      "tier": 5
+    },
+    {
+      "shipId": "4279153968",
+      "shipClass": "Cruiser",
+      "tier": 5
+    },
+    {
+      "shipId": "4279154032",
+      "shipClass": "Cruiser",
+      "tier": 5
+    },
+    {
+      "shipId": "4279154384",
+      "shipClass": "Cruiser",
+      "tier": 3
+    },
+    {
+      "shipId": "4279186704",
+      "shipClass": "Battleship",
+      "tier": 10
+    },
+    {
+      "shipId": "4279186736",
+      "shipClass": "Battleship",
+      "tier": 5
+    },
+    {
+      "shipId": "4279219920",
+      "shipClass": "AirCarrier",
+      "tier": 9
+    },
+    {
+      "shipId": "4279220208",
+      "shipClass": "AirCarrier",
+      "tier": 10
+    },
+    {
+      "shipId": "4280169744",
+      "shipClass": "Destroyer",
+      "tier": 8
+    },
+    {
+      "shipId": "4280169808",
+      "shipClass": "Destroyer",
+      "tier": 4
+    },
+    {
+      "shipId": "4280170192",
+      "shipClass": "Destroyer",
+      "tier": 2
+    },
+    {
+      "shipId": "4280170480",
+      "shipClass": "Destroyer",
+      "tier": 5
+    },
+    {
+      "shipId": "4280202544",
+      "shipClass": "Cruiser",
+      "tier": 4
+    },
+    {
+      "shipId": "4280202608",
+      "shipClass": "Cruiser",
+      "tier": 4
+    },
+    {
+      "shipId": "4280202960",
+      "shipClass": "Cruiser",
+      "tier": 10
+    },
+    {
+      "shipId": "4280203248",
+      "shipClass": "Cruiser",
+      "tier": 8
+    },
+    {
+      "shipId": "4280235312",
+      "shipClass": "Battleship",
+      "tier": 4
+    },
+    {
+      "shipId": "4281218320",
+      "shipClass": "Destroyer",
+      "tier": 8
+    },
+    {
+      "shipId": "4281218384",
+      "shipClass": "Destroyer",
+      "tier": 3
+    },
+    {
+      "shipId": "4281219056",
+      "shipClass": "Destroyer",
+      "tier": 10
+    },
+    {
+      "shipId": "4281251088",
+      "shipClass": "Cruiser",
+      "tier": 10
+    },
+    {
+      "shipId": "4281251184",
+      "shipClass": "Cruiser",
+      "tier": 3
+    },
+    {
+      "shipId": "4281251536",
+      "shipClass": "Cruiser",
+      "tier": 4
+    },
+    {
+      "shipId": "4281284304",
+      "shipClass": "Battleship",
+      "tier": 8
+    },
+    {
+      "shipId": "4281284592",
+      "shipClass": "Battleship",
+      "tier": 4
+    },
+    {
+      "shipId": "4281317360",
+      "shipClass": "AirCarrier",
+      "tier": 9
+    },
+    {
+      "shipId": "4282266896",
+      "shipClass": "Destroyer",
+      "tier": 7
+    },
+    {
+      "shipId": "4282267344",
+      "shipClass": "Destroyer",
+      "tier": 10
+    },
+    {
+      "shipId": "4282299664",
+      "shipClass": "Cruiser",
+      "tier": 9
+    },
+    {
+      "shipId": "4282299760",
+      "shipClass": "Cruiser",
+      "tier": 2
+    },
+    {
+      "shipId": "4282300112",
+      "shipClass": "Cruiser",
+      "tier": 9
+    },
+    {
+      "shipId": "4282300400",
+      "shipClass": "Cruiser",
+      "tier": 7
+    },
+    {
+      "shipId": "4282333168",
+      "shipClass": "Battleship",
+      "tier": 8
+    },
+    {
+      "shipId": "4282365648",
+      "shipClass": "AirCarrier",
+      "tier": 8
+    },
+    {
+      "shipId": "4282365936",
+      "shipClass": "AirCarrier",
+      "tier": 8
+    },
+    {
+      "shipId": "4283315472",
+      "shipClass": "Destroyer",
+      "tier": 7
+    },
+    {
+      "shipId": "4283348240",
+      "shipClass": "Cruiser",
+      "tier": 10
+    },
+    {
+      "shipId": "4283348976",
+      "shipClass": "Cruiser",
+      "tier": 11
+    },
+    {
+      "shipId": "4283381008",
+      "shipClass": "Battleship",
+      "tier": 10
+    },
+    {
+      "shipId": "4283381456",
+      "shipClass": "Battleship",
+      "tier": 2
+    },
+    {
+      "shipId": "4283381488",
+      "shipClass": "Battleship",
+      "tier": 11
+    },
+    {
+      "shipId": "4283414224",
+      "shipClass": "AirCarrier",
+      "tier": 7
+    },
+    {
+      "shipId": "4284364048",
+      "shipClass": "Destroyer",
+      "tier": 7
+    },
+    {
+      "shipId": "4284364112",
+      "shipClass": "Destroyer",
+      "tier": 10
+    },
+    {
+      "shipId": "4284364496",
+      "shipClass": "Destroyer",
+      "tier": 9
+    },
+    {
+      "shipId": "4284364624",
+      "shipClass": "Destroyer",
+      "tier": 10
+    },
+    {
+      "shipId": "4284396816",
+      "shipClass": "Cruiser",
+      "tier": 7
+    },
+    {
+      "shipId": "4284396848",
+      "shipClass": "Cruiser",
+      "tier": 10
+    },
+    {
+      "shipId": "4284396912",
+      "shipClass": "Cruiser",
+      "tier": 10
+    },
+    {
+      "shipId": "4284397008",
+      "shipClass": "Cruiser",
+      "tier": 2
+    },
+    {
+      "shipId": "4284397328",
+      "shipClass": "Cruiser",
+      "tier": 10
+    },
+    {
+      "shipId": "4284397360",
+      "shipClass": "Cruiser",
+      "tier": 10
+    },
+    {
+      "shipId": "4284429584",
+      "shipClass": "Battleship",
+      "tier": 9
+    },
+    {
+      "shipId": "4284429616",
+      "shipClass": "Battleship",
+      "tier": 10
+    },
+    {
+      "shipId": "4284429648",
+      "shipClass": "Battleship",
+      "tier": 10
+    },
+    {
+      "shipId": "4284430032",
+      "shipClass": "Battleship",
+      "tier": 7
+    },
+    {
+      "shipId": "4284430096",
+      "shipClass": "Battleship",
+      "tier": 10
+    },
+    {
+      "shipId": "4284462352",
+      "shipClass": "AirCarrier",
+      "tier": 10
+    },
+    {
+      "shipId": "4284463088",
+      "shipClass": "AirCarrier",
+      "tier": 7
+    },
+    {
+      "shipId": "4285412624",
+      "shipClass": "Destroyer",
+      "tier": 9
+    },
+    {
+      "shipId": "4285445392",
+      "shipClass": "Cruiser",
+      "tier": 9
+    },
+    {
+      "shipId": "4285445840",
+      "shipClass": "Cruiser",
+      "tier": 8
+    },
+    {
+      "shipId": "4285478160",
+      "shipClass": "Battleship",
+      "tier": 10
+    },
+    {
+      "shipId": "4285511376",
+      "shipClass": "AirCarrier",
+      "tier": 6
+    },
+    {
+      "shipId": "4286461200",
+      "shipClass": "Destroyer",
+      "tier": 9
+    },
+    {
+      "shipId": "4286461936",
+      "shipClass": "Destroyer",
+      "tier": 8
+    },
+    {
+      "shipId": "4286494416",
+      "shipClass": "Cruiser",
+      "tier": 7
+    },
+    {
+      "shipId": "4286526736",
+      "shipClass": "Battleship",
+      "tier": 9
+    },
+    {
+      "shipId": "4286527184",
+      "shipClass": "Battleship",
+      "tier": 4
+    },
+    {
+      "shipId": "4286527472",
+      "shipClass": "Battleship",
+      "tier": 7
+    },
+    {
+      "shipId": "4286559504",
+      "shipClass": "AirCarrier",
+      "tier": 11
+    },
+    {
+      "shipId": "4287509776",
+      "shipClass": "Destroyer",
+      "tier": 5
+    },
+    {
+      "shipId": "4287510224",
+      "shipClass": "Destroyer",
+      "tier": 8
+    },
+    {
+      "shipId": "4287542544",
+      "shipClass": "Cruiser",
+      "tier": 7
+    },
+    {
+      "shipId": "4287542992",
+      "shipClass": "Cruiser",
+      "tier": 6
+    },
+    {
+      "shipId": "4287543280",
+      "shipClass": "Cruiser",
+      "tier": 6
+    },
+    {
+      "shipId": "4287575312",
+      "shipClass": "Battleship",
+      "tier": 7
+    },
+    {
+      "shipId": "4287575760",
+      "shipClass": "Battleship",
+      "tier": 5
+    },
+    {
+      "shipId": "4288558800",
+      "shipClass": "Destroyer",
+      "tier": 7
+    },
+    {
+      "shipId": "4288559088",
+      "shipClass": "Destroyer",
+      "tier": 7
+    },
+    {
+      "shipId": "4288591120",
+      "shipClass": "Cruiser",
+      "tier": 7
+    },
+    {
+      "shipId": "4288591856",
+      "shipClass": "Cruiser",
+      "tier": 7
+    },
+    {
+      "shipId": "4288623888",
+      "shipClass": "Battleship",
+      "tier": 7
+    },
+    {
+      "shipId": "4288624336",
+      "shipClass": "Battleship",
+      "tier": 6
+    },
+    {
+      "shipId": "4288624624",
+      "shipClass": "Battleship",
+      "tier": 5
+    },
+    {
+      "shipId": "4288657104",
+      "shipClass": "AirCarrier",
+      "tier": 5
+    },
+    {
+      "shipId": "4288657392",
+      "shipClass": "AirCarrier",
+      "tier": 6
+    },
+    {
+      "shipId": "4288952304",
+      "shipClass": "Auxiliary",
+      "tier": 5
+    },
+    {
+      "shipId": "4289606928",
+      "shipClass": "Destroyer",
+      "tier": 7
+    },
+    {
+      "shipId": "4289607376",
+      "shipClass": "Destroyer",
+      "tier": 6
+    },
+    {
+      "shipId": "4289607664",
+      "shipClass": "Destroyer",
+      "tier": 6
+    },
+    {
+      "shipId": "4289639696",
+      "shipClass": "Cruiser",
+      "tier": 7
+    },
+    {
+      "shipId": "4289640144",
+      "shipClass": "Cruiser",
+      "tier": 5
+    },
+    {
+      "shipId": "4289640432",
+      "shipClass": "Cruiser",
+      "tier": 5
+    },
+    {
+      "shipId": "4289672464",
+      "shipClass": "Battleship",
+      "tier": 9
+    },
+    {
+      "shipId": "4289705232",
+      "shipClass": "AirCarrier",
+      "tier": 7
+    },
+    {
+      "shipId": "4290000144",
+      "shipClass": "Auxiliary",
+      "tier": 5
+    },
+    {
+      "shipId": "4290655504",
+      "shipClass": "Destroyer",
+      "tier": 7
+    },
+    {
+      "shipId": "4290655952",
+      "shipClass": "Destroyer",
+      "tier": 5
+    },
+    {
+      "shipId": "4290688272",
+      "shipClass": "Cruiser",
+      "tier": 7
+    },
+    {
+      "shipId": "4290688720",
+      "shipClass": "Cruiser",
+      "tier": 4
+    },
+    {
+      "shipId": "4290689008",
+      "shipClass": "Cruiser",
+      "tier": 3
+    },
+    {
+      "shipId": "4290721040",
+      "shipClass": "Battleship",
+      "tier": 10
+    },
+    {
+      "shipId": "4290721776",
+      "shipClass": "Battleship",
+      "tier": 4
+    },
+    {
+      "shipId": "4290753808",
+      "shipClass": "AirCarrier",
+      "tier": 8
+    },
+    {
+      "shipId": "4290754544",
+      "shipClass": "AirCarrier",
+      "tier": 4
+    },
+    {
+      "shipId": "4291049456",
+      "shipClass": "Auxiliary",
+      "tier": 5
+    },
+    {
+      "shipId": "4291704080",
+      "shipClass": "Destroyer",
+      "tier": 10
+    },
+    {
+      "shipId": "4291704528",
+      "shipClass": "Destroyer",
+      "tier": 4
+    },
+    {
+      "shipId": "4291736848",
+      "shipClass": "Cruiser",
+      "tier": 10
+    },
+    {
+      "shipId": "4291737040",
+      "shipClass": "Cruiser",
+      "tier": 5
+    },
+    {
+      "shipId": "4291737584",
+      "shipClass": "Cruiser",
+      "tier": 2
+    },
+    {
+      "shipId": "4291769616",
+      "shipClass": "Battleship",
+      "tier": 2
+    },
+    {
+      "shipId": "4291770064",
+      "shipClass": "Battleship",
+      "tier": 4
+    },
+    {
+      "shipId": "4291802384",
+      "shipClass": "AirCarrier",
+      "tier": 8
+    },
+    {
+      "shipId": "4292752656",
+      "shipClass": "Destroyer",
+      "tier": 9
+    },
+    {
+      "shipId": "4292753104",
+      "shipClass": "Destroyer",
+      "tier": 2
+    },
+    {
+      "shipId": "4292753392",
+      "shipClass": "Destroyer",
+      "tier": 2
+    },
+    {
+      "shipId": "4292785424",
+      "shipClass": "Cruiser",
+      "tier": 9
+    },
+    {
+      "shipId": "4292785616",
+      "shipClass": "Cruiser",
+      "tier": 2
+    },
+    {
+      "shipId": "4292785968",
+      "shipClass": "Cruiser",
+      "tier": 2
+    },
+    {
+      "shipId": "4292786160",
+      "shipClass": "Cruiser",
+      "tier": 2
+    },
+    {
+      "shipId": "4292818192",
+      "shipClass": "Battleship",
+      "tier": 9
+    },
+    {
+      "shipId": "4292818736",
+      "shipClass": "Battleship",
+      "tier": 8
+    },
+    {
+      "shipId": "4292818896",
+      "shipClass": "Battleship",
+      "tier": 6
+    },
+    {
+      "shipId": "4292850960",
+      "shipClass": "AirCarrier",
+      "tier": 4
+    },
+    {
+      "shipId": "4292851408",
+      "shipClass": "AirCarrier",
+      "tier": 4
+    },
+    {
+      "shipId": "4292851696",
+      "shipClass": "AirCarrier",
+      "tier": 5
+    },
+    {
+      "shipId": "4293145872",
+      "shipClass": "Auxiliary",
+      "tier": 5
+    },
+    {
+      "shipId": "4293146608",
+      "shipClass": "Auxiliary",
+      "tier": 5
+    },
+    {
+      "shipId": "4293801232",
+      "shipClass": "Destroyer",
+      "tier": 3
+    },
+    {
+      "shipId": "4293801424",
+      "shipClass": "Destroyer",
+      "tier": 5
+    },
+    {
+      "shipId": "4293801680",
+      "shipClass": "Destroyer",
+      "tier": 2
+    },
+    {
+      "shipId": "4293834000",
+      "shipClass": "Cruiser",
+      "tier": 3
+    },
+    {
+      "shipId": "4293834096",
+      "shipClass": "Cruiser",
+      "tier": 1
+    },
+    {
+      "shipId": "4293834192",
+      "shipClass": "Cruiser",
+      "tier": 3
+    },
+    {
+      "shipId": "4293834544",
+      "shipClass": "Cruiser",
+      "tier": 1
+    },
+    {
+      "shipId": "4293834736",
+      "shipClass": "Cruiser",
+      "tier": 1
+    },
+    {
+      "shipId": "4293866768",
+      "shipClass": "Battleship",
+      "tier": 3
+    },
+    {
+      "shipId": "4293866960",
+      "shipClass": "Battleship",
+      "tier": 4
+    },
+    {
+      "shipId": "4293867216",
+      "shipClass": "Battleship",
+      "tier": 3
+    },
+    {
+      "shipId": "4293867504",
+      "shipClass": "Battleship",
+      "tier": 3
+    },
+    {
+      "shipId": "4293899536",
+      "shipClass": "AirCarrier",
+      "tier": 4
+    }
+  ]
+}
