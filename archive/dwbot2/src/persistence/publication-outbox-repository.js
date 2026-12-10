@@ -1,0 +1,383 @@
+import { createHash, randomUUID } from 'node:crypto';
+
+const ID = /^[A-Za-z0-9_-]{1,80}$/;
+const SHA256 = /^[a-f0-9]{64}$/;
+const DISCORD_ID = /^\d{17,24}$/;
+function required(value, label) { if (typeof value !== 'string' || !value.trim() || value.length > 500) throw new Error(label + ' is invalid.'); return value.trim(); }
+function eventId(value) { const id = required(value, 'Event ID'); if (!ID.test(id)) throw new Error('Event ID is invalid.'); return id; }
+function timestamp(value, label) { if (typeof value !== 'string' || Number.isNaN(Date.parse(value))) throw new Error(label + ' is invalid.'); return new Date(value).toISOString(); }
+function validateFeedEndpoint(value) {
+  const url = required(value, 'Feed endpoint');
+  const parsed = new URL(url);
+  if (parsed.protocol !== 'https:' && !['localhost', '127.0.0.1', '[::1]'].includes(parsed.hostname)) throw new Error('Feed endpoint must use HTTPS.');
+  if (parsed.username || parsed.password || parsed.search || parsed.hash) throw new Error('Feed endpoint must not contain credentials or query parameters.');
+  return url;
+}
+function recordConfigurationAudit(callback, value) {
+  if (callback === undefined) return;
+  if (typeof callback !== 'function') throw new Error('Publication configuration audit callback is invalid.');
+  const result = callback(Object.freeze(value));
+  if (result && typeof result.then === 'function') throw new Error('Publication configuration audit callback must be synchronous.');
+}
+
+export function createPublicationRefreshToken({ destinationPreviewToken, projectionSha256 } = {}) {
+  if (!SHA256.test(destinationPreviewToken || '') || !SHA256.test(projectionSha256 || '')) throw new Error('Publication preview digest is invalid.');
+  return createHash('sha256').update(JSON.stringify({ destinationPreviewToken, projectionSha256 }), 'utf8').digest('hex');
+}
+
+export function createPublicationOutboxRepository({ db } = {}) {
+  if (!db || typeof db.prepare !== 'function' || typeof db.exec !== 'function') throw new Error('An open DWBOT database is required.');
+
+  const feedTargetByEvent = db.prepare('SELECT event_id,endpoint,enabled,status,source_version,published_version,last_published_at FROM participant_feed_targets WHERE event_id=?');
+  function getFeedTarget({ eventId: event } = {}) {
+    const row = feedTargetByEvent.get(eventId(event));
+    return row ? Object.freeze({ eventId: row.event_id, endpoint: row.endpoint, enabled: Boolean(row.enabled), status: row.status,
+      sourceVersion: row.source_version, publishedVersion: row.published_version, lastPublishedAt: row.last_published_at }) : null;
+  }
+
+  function listEventPublicationTargets({ eventId: event } = {}) {
+    const id = eventId(event);
+    const feed = db.prepare('SELECT enabled,status,source_version,published_version,last_published_at FROM participant_feed_targets WHERE event_id=?').get(id);
+    const discord = db.prepare('SELECT publication_id,purpose,visibility,enabled,status,source_version,published_version,last_published_at FROM discord_publications WHERE event_id=? ORDER BY purpose,publication_id').all(id);
+    const targets = [];
+    if (feed) targets.push(Object.freeze({ targetKey: 'feed', destination: 'participant_feed', purpose: null, visibility: null,
+      enabled: Boolean(feed.enabled), status: feed.status, sourceVersion: feed.source_version, publishedVersion: feed.published_version,
+      lastPublishedAt: feed.last_published_at }));
+    for (const row of discord) targets.push(Object.freeze({ targetKey: row.publication_id, destination: 'discord', purpose: row.purpose,
+      visibility: row.visibility, enabled: Boolean(row.enabled), status: row.status, sourceVersion: row.source_version,
+      publishedVersion: row.published_version, lastPublishedAt: row.last_published_at }));
+    return Object.freeze({ eventId: id, targets: Object.freeze(targets) });
+  }
+
+  function configureFeedTarget({ eventId: event, endpoint, enabled = true, now = new Date().toISOString(), onConfigured } = {}) {
+    const id = eventId(event); const url = validateFeedEndpoint(endpoint);
+    const at = timestamp(now, 'Configuration time');
+    if (onConfigured !== undefined && typeof onConfigured !== 'function') throw new Error('Publication configuration audit callback is invalid.');
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      const previous = feedTargetByEvent.get(id) || null;
+      const sharedVersion = Math.max(1,
+        Number(db.prepare('SELECT COALESCE(MAX(source_version),0) AS v FROM participant_feed_targets WHERE event_id=?').get(id).v),
+        Number(db.prepare('SELECT COALESCE(MAX(source_version),0) AS v FROM discord_publications WHERE event_id=?').get(id).v));
+      db.prepare(`INSERT INTO participant_feed_targets (event_id, endpoint, enabled, source_version, published_version, status, created_at, updated_at)
+        VALUES (?, ?, ?, ?, 0, ?, ?, ?)
+        ON CONFLICT(event_id) DO UPDATE SET endpoint=excluded.endpoint, enabled=excluded.enabled,
+          source_version=MAX(participant_feed_targets.source_version,excluded.source_version), status=CASE WHEN excluded.enabled=1 THEN 'pending' ELSE 'disabled' END,
+          updated_at=excluded.updated_at`).run(id, url, enabled ? 1 : 0, sharedVersion, enabled ? 'pending' : 'disabled', at, at);
+      const target = db.prepare('SELECT source_version FROM participant_feed_targets WHERE event_id=?').get(id);
+      if (enabled) enqueueFeedInTransaction({ eventId: id, sourceVersion: target.source_version, now: at });
+      const configured = Object.freeze({ eventId: id, endpoint: url, enabled: Boolean(enabled), sourceVersion: target.source_version });
+      recordConfigurationAudit(onConfigured, { before: previous, after: configured });
+      db.exec('COMMIT');
+      return configured;
+    } catch (error) { db.exec('ROLLBACK'); throw error; }
+  }
+  function enqueueFeedInTransaction({ eventId: event, sourceVersion, now }) {
+    db.prepare("UPDATE participant_feed_outbox SET state='superseded', completed_at=? WHERE event_id=? AND state IN ('queued','retry')").run(now, event);
+    db.prepare("UPDATE participant_feed_outbox SET state='queued',attempt_count=0,next_attempt_at=?,created_at=?,completed_at=NULL,redacted_error_code=NULL,projection_sha256=NULL WHERE event_id=? AND source_version=?")
+      .run(now, now, event, sourceVersion);
+    db.prepare(`INSERT OR IGNORE INTO participant_feed_outbox (feed_job_id,event_id,source_version,idempotency_key,state,attempt_count,next_attempt_at,created_at)
+      VALUES (?,?,?,?, 'queued',0,?,?)`).run('feed_' + cryptoId(), event, sourceVersion, event + ':' + sourceVersion, now, now);
+  }
+  function enqueueFeed({ eventId: event, now = new Date().toISOString() } = {}) {
+    const id = eventId(event); const at = timestamp(now, 'Queue time');
+    const target = db.prepare('SELECT source_version, enabled FROM participant_feed_targets WHERE event_id=?').get(id);
+    if (!target?.enabled) return false;
+    db.exec('BEGIN IMMEDIATE');
+    try { enqueueFeedInTransaction({ eventId: id, sourceVersion: target.source_version, now: at }); db.exec('COMMIT'); return true; }
+    catch (error) { db.exec('ROLLBACK'); throw error; }
+  }
+  function claimNextFeedJob({ now = new Date().toISOString() } = {}) {
+    const at = timestamp(now, 'Claim time');
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      const row = db.prepare(`SELECT o.feed_job_id,o.event_id,o.source_version,o.idempotency_key,o.attempt_count,o.created_at,t.endpoint,
+        (SELECT trace_id FROM publication_traces WHERE destination='feed' AND job_id=o.feed_job_id) AS trace_id
+        FROM participant_feed_outbox o JOIN participant_feed_targets t ON t.event_id=o.event_id
+        WHERE o.state IN ('queued','retry') AND o.next_attempt_at<=? AND t.enabled=1
+        ORDER BY o.next_attempt_at,o.created_at,o.feed_job_id LIMIT 1`).get(at);
+      if (!row) { db.exec('COMMIT'); return null; }
+      db.prepare("UPDATE participant_feed_outbox SET state='processing',attempt_count=attempt_count+1 WHERE feed_job_id=? AND state IN ('queued','retry')").run(row.feed_job_id);
+      db.exec('COMMIT');
+      return Object.freeze({ jobId: row.feed_job_id, traceId: row.trace_id || row.feed_job_id, eventId: row.event_id, sourceVersion: row.source_version, idempotencyKey: row.idempotency_key, attemptCount: row.attempt_count + 1, createdAt: row.created_at, endpoint: row.endpoint });
+    } catch (error) { db.exec('ROLLBACK'); throw error; }
+  }
+  function finishFeedJob({ jobId, status, sha256 = null, errorCode = null, now = new Date().toISOString() } = {}) {
+    if (!ID.test(jobId || '') || !['sent','stale','retry','failed'].includes(status)) throw new Error('Feed job outcome is invalid.');
+    if (sha256 !== null && !SHA256.test(sha256)) throw new Error('Feed snapshot hash is invalid.');
+    const at = timestamp(now, 'Feed completion time');
+    const row = db.prepare('SELECT event_id,source_version,attempt_count FROM participant_feed_outbox WHERE feed_job_id=?').get(jobId);
+    if (!row) throw new Error('Feed job was not found.');
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      if (status === 'retry' && row.attempt_count < 8) {
+        const delay = Math.min(300000, 1000 * (2 ** Math.min(row.attempt_count - 1, 8)));
+        db.prepare("UPDATE participant_feed_outbox SET state='retry',next_attempt_at=?,redacted_error_code=? WHERE feed_job_id=?").run(new Date(Date.parse(at) + delay).toISOString(), errorCode || 'feed_unavailable', jobId);
+        db.prepare("UPDATE participant_feed_targets SET status='failed',last_error_code=?,updated_at=? WHERE event_id=?").run(errorCode || 'feed_unavailable', at, row.event_id);
+      } else if (status === 'retry') {
+        db.prepare("UPDATE participant_feed_outbox SET state='failed',completed_at=?,redacted_error_code=? WHERE feed_job_id=?").run(at, errorCode || 'retry_limit_reached', jobId);
+        db.prepare("UPDATE participant_feed_targets SET status='failed',last_error_code=?,updated_at=? WHERE event_id=?").run(errorCode || 'retry_limit_reached', at, row.event_id);
+      } else {
+        const state = status === 'sent' ? 'sent' : status === 'stale' ? 'superseded' : 'failed';
+        db.prepare('UPDATE participant_feed_outbox SET state=?,completed_at=?,projection_sha256=?,redacted_error_code=? WHERE feed_job_id=?')
+          .run(state, at, sha256, errorCode, jobId);
+        if (status === 'sent') db.prepare("UPDATE participant_feed_targets SET published_version=MAX(published_version,?),status=CASE WHEN source_version=? THEN 'published' ELSE 'pending' END,last_published_at=?,last_error_code=NULL,updated_at=? WHERE event_id=?")
+          .run(row.source_version, row.source_version, at, at, row.event_id);
+        else if (status === 'failed') db.prepare("UPDATE participant_feed_targets SET status='failed',last_error_code=?,updated_at=? WHERE event_id=?").run(errorCode || 'feed_rejected', at, row.event_id);
+      }
+      db.exec('COMMIT');
+    } catch (error) { db.exec('ROLLBACK'); throw error; }
+  }
+
+  function configureDiscordPublication({ publicationId, eventId: event, channelId, purpose = 'participant_hub', visibility = 'public', enabled = true, enqueueInitial = true, now = new Date().toISOString(), onConfigured } = {}) {
+    const pubId = required(publicationId, 'Publication ID'); if (!ID.test(pubId)) throw new Error('Publication ID is invalid.');
+    const eventKey = eventId(event); const channel = required(channelId, 'Discord channel ID');
+    if (!DISCORD_ID.test(channel)) throw new Error('Discord channel ID is invalid.');
+    if (!['participant_hub','status','standings','schedule','announcement','admin_operations'].includes(purpose)) throw new Error('Discord publication purpose is invalid.');
+    if (!['public','administrator'].includes(visibility)) throw new Error('Discord publication visibility is invalid.');
+    if (purpose === 'admin_operations' && visibility !== 'administrator') throw new Error('Administrator operations publication must be private.');
+    const at = timestamp(now, 'Configuration time');
+    if (onConfigured !== undefined && typeof onConfigured !== 'function') throw new Error('Publication configuration audit callback is invalid.');
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      const previous = db.prepare('SELECT publication_id,event_id,channel_id,purpose,visibility,enabled,source_version,published_version,status,last_published_at,updated_at FROM discord_publications WHERE event_id=? AND channel_id=? AND purpose=?').get(eventKey,channel,purpose) || null;
+      const sharedVersion = Math.max(1,
+        Number(db.prepare('SELECT COALESCE(MAX(source_version),0) AS v FROM participant_feed_targets WHERE event_id=?').get(eventKey).v),
+        Number(db.prepare('SELECT COALESCE(MAX(source_version),0) AS v FROM discord_publications WHERE event_id=?').get(eventKey).v));
+      db.prepare(`INSERT INTO discord_publications (publication_id,event_id,channel_id,purpose,visibility,enabled,source_version,published_version,status,created_at,updated_at)
+        VALUES (?,?,?,?,?,?,?,0,?,?,?) ON CONFLICT(event_id,channel_id,purpose) DO UPDATE SET visibility=excluded.visibility,enabled=excluded.enabled,
+        source_version=MAX(discord_publications.source_version,excluded.source_version),status=CASE WHEN excluded.enabled=1 THEN 'pending' ELSE 'disabled' END,updated_at=excluded.updated_at`)
+        .run(pubId,eventKey,channel,purpose,visibility,enabled?1:0,sharedVersion,enabled?'pending':'disabled',at,at);
+      const row = db.prepare('SELECT publication_id,source_version FROM discord_publications WHERE event_id=? AND channel_id=? AND purpose=?').get(eventKey,channel,purpose);
+      if (enabled && enqueueInitial) enqueueDiscordInTransaction({ publicationId: row.publication_id, eventId: eventKey, sourceVersion: row.source_version, now: at });
+      const configured = Object.freeze({ publicationId: row.publication_id, eventId: eventKey, channelId: channel,
+        purpose, visibility, enabled: Boolean(enabled), sourceVersion: row.source_version });
+      recordConfigurationAudit(onConfigured, { before: previous, after: configured });
+      db.exec('COMMIT');
+      return configured;
+    } catch (error) { db.exec('ROLLBACK'); throw error; }
+  }
+  function updatePublicationTarget({ eventId: event, targetKey, enabled, reason, feedEndpoint, discordChannelId, purpose, visibility,
+    now = new Date().toISOString(), onConfigured } = {}) {
+    const eventKey = eventId(event);
+    const key = required(targetKey, 'Publication target key');
+    if (key !== 'feed' && !ID.test(key)) throw new Error('Publication target key is invalid.');
+    if (typeof enabled !== 'boolean') throw new Error('Publication target enabled state is invalid.');
+    const why = required(reason, 'Publication configuration reason');
+    if (why.length > 500 || /[\u0000-\u001f\u007f]/.test(why)) throw new Error('Publication configuration reason is invalid.');
+    const at = timestamp(now, 'Configuration time');
+    if (onConfigured !== undefined && typeof onConfigured !== 'function') throw new Error('Publication configuration audit callback is invalid.');
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      let before; let after;
+      if (key === 'feed') {
+        if (discordChannelId !== undefined || purpose !== undefined || visibility !== undefined) throw new Error('Discord publication options cannot update the feed target.');
+        before = feedTargetByEvent.get(eventKey) || null;
+        if (!before) throw new Error('Publication target was not found.');
+        const endpoint = feedEndpoint === undefined ? before.endpoint : validateFeedEndpoint(feedEndpoint);
+        db.prepare('UPDATE participant_feed_targets SET endpoint=?,enabled=?,status=?,last_error_code=NULL,updated_at=? WHERE event_id=?')
+          .run(endpoint, enabled ? 1 : 0, enabled ? 'pending' : 'disabled', at, eventKey);
+        if (enabled) enqueueFeedInTransaction({ eventId: eventKey, sourceVersion: before.source_version, now: at });
+        else db.prepare("UPDATE participant_feed_outbox SET state='superseded',completed_at=? WHERE event_id=? AND state IN ('queued','retry')").run(at, eventKey);
+        after = Object.freeze({ targetKey: 'feed', destination: 'participant_feed', endpoint, enabled,
+          status: enabled ? 'pending' : 'disabled', sourceVersion: before.source_version });
+      } else {
+        if (feedEndpoint !== undefined) throw new Error('Feed endpoint cannot update a Discord publication target.');
+        before = db.prepare('SELECT publication_id,event_id,channel_id,purpose,visibility,enabled,source_version,published_version,status,last_published_at,updated_at FROM discord_publications WHERE event_id=? AND publication_id=?').get(eventKey, key) || null;
+        if (!before) throw new Error('Publication target was not found.');
+        const channel = discordChannelId === undefined ? before.channel_id : required(discordChannelId, 'Discord channel ID');
+        if (!DISCORD_ID.test(channel)) throw new Error('Discord channel ID is invalid.');
+        const nextPurpose = purpose === undefined ? before.purpose : purpose;
+        const nextVisibility = visibility === undefined ? before.visibility : visibility;
+        if (!['participant_hub','status','standings','schedule','announcement','admin_operations'].includes(nextPurpose)) throw new Error('Discord publication purpose is invalid.');
+        if (!['public','administrator'].includes(nextVisibility)) throw new Error('Discord publication visibility is invalid.');
+        if (nextPurpose === 'admin_operations' && nextVisibility !== 'administrator') throw new Error('Administrator operations publication must be private.');
+        const collision = db.prepare('SELECT publication_id FROM discord_publications WHERE event_id=? AND channel_id=? AND purpose=? AND publication_id<>?').get(eventKey, channel, nextPurpose, key);
+        if (collision) throw new Error('Publication target configuration conflicts with another destination.');
+        db.prepare('UPDATE discord_publications SET channel_id=?,purpose=?,visibility=?,enabled=?,status=?,last_error_code=NULL,updated_at=? WHERE event_id=? AND publication_id=?')
+          .run(channel, nextPurpose, nextVisibility, enabled ? 1 : 0, enabled ? 'pending' : 'disabled', at, eventKey, key);
+        if (enabled) enqueueDiscordInTransaction({ publicationId: key, eventId: eventKey, sourceVersion: before.source_version, now: at });
+        else db.prepare("UPDATE discord_publication_outbox SET state='superseded',completed_at=? WHERE publication_id=? AND state IN ('queued','retry')").run(at, key);
+        after = Object.freeze({ targetKey: key, publicationId: key, destination: 'discord', channelId: channel,
+          purpose: nextPurpose, visibility: nextVisibility, enabled, status: enabled ? 'pending' : 'disabled', sourceVersion: before.source_version });
+      }
+      recordConfigurationAudit(onConfigured, { before, after });
+      db.exec('COMMIT');
+      return Object.freeze({ targetKey: after.targetKey, destination: after.destination, purpose: after.purpose ?? null,
+        visibility: after.visibility ?? null, enabled: after.enabled, status: after.status, sourceVersion: after.sourceVersion });
+    } catch (error) { db.exec('ROLLBACK'); throw error; }
+  }
+
+  function enqueueDiscordInTransaction({ publicationId, eventId: event, sourceVersion, now }) {
+    db.prepare("UPDATE discord_publication_outbox SET state='superseded',completed_at=? WHERE publication_id=? AND state IN ('queued','retry')").run(now, publicationId);
+    db.prepare("UPDATE discord_publication_outbox SET state='queued',attempt_count=0,next_attempt_at=?,created_at=?,completed_at=NULL,redacted_error_code=NULL,projection_sha256=NULL WHERE publication_id=? AND source_version=?")
+      .run(now,now,publicationId,sourceVersion);
+    db.prepare(`INSERT OR IGNORE INTO discord_publication_outbox (outbox_id,publication_id,event_id,source_version,idempotency_key,state,attempt_count,next_attempt_at,created_at)
+      VALUES (?,?,?,?,?,'queued',0,?,?)`).run('discord_' + cryptoId(),publicationId,event,sourceVersion,publicationId+':'+sourceVersion,now,now);
+  }
+  function recoverInterrupted({ now = new Date().toISOString() } = {}) {
+    const at = timestamp(now, 'Recovery time');
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      const feed = db.prepare("UPDATE participant_feed_outbox SET state='retry',next_attempt_at=?,redacted_error_code='process_interrupted' WHERE state='processing'").run(at).changes;
+      const discord = db.prepare("UPDATE discord_publication_outbox SET state='retry',next_attempt_at=?,redacted_error_code='process_interrupted' WHERE state='processing'").run(at).changes;
+      db.exec('COMMIT');
+      return Object.freeze({ feed, discord });
+    } catch (error) { db.exec('ROLLBACK'); throw error; }
+  }
+  function claimNextDiscordPublication({ now = new Date().toISOString() } = {}) {
+    const at = timestamp(now, 'Claim time');
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      const row = db.prepare(`SELECT o.outbox_id,o.publication_id,o.event_id,o.source_version,o.attempt_count,o.created_at,o.redacted_error_code,
+        (SELECT trace_id FROM publication_traces WHERE destination='discord' AND job_id=o.outbox_id) AS trace_id,
+        p.channel_id,p.message_id,p.purpose,p.visibility FROM discord_publication_outbox o
+        JOIN discord_publications p ON p.publication_id=o.publication_id WHERE o.state IN ('queued','retry') AND o.next_attempt_at<=? AND p.enabled=1
+        ORDER BY o.next_attempt_at,o.created_at,o.outbox_id LIMIT 1`).get(at);
+      if (!row) { db.exec('COMMIT'); return null; }
+      db.prepare("UPDATE discord_publication_outbox SET state='processing',attempt_count=attempt_count+1 WHERE outbox_id=? AND state IN ('queued','retry')").run(row.outbox_id);
+      db.exec('COMMIT');
+      return Object.freeze({ outboxId: row.outbox_id, traceId: row.trace_id || row.outbox_id, publicationId: row.publication_id, eventId: row.event_id, sourceVersion: row.source_version,
+        attemptCount: row.attempt_count+1, createdAt: row.created_at, channelId: row.channel_id, messageId: row.message_id,
+        purpose: row.purpose, visibility: row.visibility, interrupted: row.redacted_error_code === 'process_interrupted' ||
+          row.redacted_error_code === 'discord_publication_reconciliation_unavailable' });
+    } catch (error) { db.exec('ROLLBACK'); throw error; }
+  }
+  function finishDiscordPublication({ outboxId, status, messageId = null, sha256 = null, errorCode = null, now = new Date().toISOString() } = {}) {
+    if (!ID.test(outboxId || '') || !['sent','retry','failed','stale'].includes(status)) throw new Error('Discord publication outcome is invalid.');
+    if (messageId !== null && !DISCORD_ID.test(messageId)) throw new Error('Discord message ID is invalid.');
+    if (sha256 !== null && !SHA256.test(sha256)) throw new Error('Discord content hash is invalid.');
+    const at = timestamp(now, 'Discord publication time');
+    const row = db.prepare('SELECT publication_id,event_id,source_version,attempt_count FROM discord_publication_outbox WHERE outbox_id=?').get(outboxId);
+    if (!row) throw new Error('Discord publication job was not found.');
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      if (status === 'retry' && row.attempt_count < 8) {
+        const delay = Math.min(300000,1000*(2**Math.min(row.attempt_count-1,8)));
+        db.prepare("UPDATE discord_publication_outbox SET state='retry',next_attempt_at=?,redacted_error_code=? WHERE outbox_id=?").run(new Date(Date.parse(at)+delay).toISOString(),errorCode||'discord_unavailable',outboxId);
+        db.prepare("UPDATE discord_publications SET status='failed',last_error_code=?,updated_at=? WHERE publication_id=?").run(errorCode||'discord_unavailable',at,row.publication_id);
+      } else if (status === 'retry') {
+        db.prepare("UPDATE discord_publication_outbox SET state='failed',completed_at=?,redacted_error_code=? WHERE outbox_id=?").run(at,errorCode||'retry_limit_reached',outboxId);
+        db.prepare("UPDATE discord_publications SET status='failed',last_error_code=?,updated_at=? WHERE publication_id=?").run(errorCode||'retry_limit_reached',at,row.publication_id);
+      } else {
+        const state = status==='sent'?'sent':status==='stale'?'superseded':'failed';
+        db.prepare('UPDATE discord_publication_outbox SET state=?,completed_at=?,projection_sha256=?,redacted_error_code=? WHERE outbox_id=?').run(state,at,sha256,errorCode,outboxId);
+        if (status==='sent') db.prepare("UPDATE discord_publications SET message_id=COALESCE(?,message_id),published_version=MAX(published_version,?),content_sha256=?,status=CASE WHEN source_version=? THEN 'published' ELSE 'pending' END,last_published_at=?,last_error_code=NULL,updated_at=? WHERE publication_id=?")
+          .run(messageId,row.source_version,sha256,row.source_version,at,at,row.publication_id);
+        else if (status==='failed') db.prepare("UPDATE discord_publications SET status='failed',last_error_code=?,updated_at=? WHERE publication_id=?").run(errorCode||'discord_rejected',at,row.publication_id);
+      }
+      db.exec('COMMIT');
+    } catch (error) { db.exec('ROLLBACK'); throw error; }
+  }
+
+  function publicationPreviewToken(id) {
+    const feed = db.prepare('SELECT endpoint,source_version FROM participant_feed_targets WHERE event_id=? AND enabled=1').get(id);
+    const discord = db.prepare('SELECT publication_id,channel_id,purpose,visibility,source_version FROM discord_publications WHERE event_id=? AND enabled=1 ORDER BY purpose,publication_id').all(id);
+    const destinations = {
+      eventId: id,
+      feed: feed ? { endpoint: feed.endpoint, sourceVersion: feed.source_version } : null,
+      discord: discord.map((row) => ({ publicationId: row.publication_id, channelId: row.channel_id,
+        purpose: row.purpose, visibility: row.visibility, sourceVersion: row.source_version })),
+    };
+    return createHash('sha256').update(JSON.stringify(destinations)).digest('hex');
+  }
+
+  const feedQueueStatus = db.prepare(`SELECT
+    SUM(CASE WHEN state='queued' THEN 1 ELSE 0 END) AS queued,
+    SUM(CASE WHEN state='retry' THEN 1 ELSE 0 END) AS retry,
+    SUM(CASE WHEN state='processing' THEN 1 ELSE 0 END) AS processing,
+    SUM(CASE WHEN state='failed' THEN 1 ELSE 0 END) AS failed,
+    SUM(CASE WHEN state='superseded' THEN 1 ELSE 0 END) AS superseded,
+    MIN(CASE WHEN state IN ('queued','retry','processing') THEN created_at END) AS oldest_pending_at,
+    MIN(CASE WHEN state IN ('queued','retry') THEN next_attempt_at END) AS next_retry_at
+    FROM participant_feed_outbox WHERE event_id=?`);
+  const discordQueueStatus = db.prepare(`SELECT
+    SUM(CASE WHEN state='queued' THEN 1 ELSE 0 END) AS queued,
+    SUM(CASE WHEN state='retry' THEN 1 ELSE 0 END) AS retry,
+    SUM(CASE WHEN state='processing' THEN 1 ELSE 0 END) AS processing,
+    SUM(CASE WHEN state='failed' THEN 1 ELSE 0 END) AS failed,
+    SUM(CASE WHEN state='superseded' THEN 1 ELSE 0 END) AS superseded,
+    MIN(CASE WHEN state IN ('queued','retry','processing') THEN created_at END) AS oldest_pending_at,
+    MIN(CASE WHEN state IN ('queued','retry') THEN next_attempt_at END) AS next_retry_at
+    FROM discord_publication_outbox WHERE publication_id=?`);
+
+  function mapQueueStatus(row, { enabled, sourceVersion, publishedVersion, updatedAt, at }) {
+    const queued = Number(row.queued || 0); const retry = Number(row.retry || 0); const processing = Number(row.processing || 0);
+    const versionLag = Math.max(0, Number(sourceVersion || 0) - Number(publishedVersion || 0));
+    const staleSince = enabled && versionLag > 0 ? (row.oldest_pending_at || updatedAt || null) : null;
+    const staleAgeSeconds = staleSince ? Math.max(0, Math.floor((Date.parse(at) - Date.parse(staleSince)) / 1000)) : null;
+    return Object.freeze({ queueDepth: queued + retry + processing, queued, retry, processing, failed: Number(row.failed || 0),
+      superseded: Number(row.superseded || 0), versionLag, oldestPendingAt: row.oldest_pending_at || null,
+      nextRetryAt: row.next_retry_at || null, staleSince, staleAgeSeconds });
+  }
+
+  function getEventPublicationStatus({ eventId: event, now = new Date().toISOString() } = {}) {
+    const id = eventId(event); const at = timestamp(now, 'Publication status time');
+    const feed = db.prepare('SELECT enabled,status,source_version,published_version,last_published_at,updated_at FROM participant_feed_targets WHERE event_id=?').get(id);
+    const discord = db.prepare('SELECT publication_id,purpose,visibility,enabled,status,source_version,published_version,last_published_at,updated_at FROM discord_publications WHERE event_id=? ORDER BY purpose,publication_id').all(id);
+    const feedQueue = feed ? mapQueueStatus(feedQueueStatus.get(id), { enabled: Boolean(feed.enabled), sourceVersion: feed.source_version,
+      publishedVersion: feed.published_version, updatedAt: feed.updated_at, at }) : null;
+    return Object.freeze({
+      eventId: id,
+      previewToken: publicationPreviewToken(id),
+      feed: feed ? Object.freeze({ enabled: Boolean(feed.enabled), status: feed.status, sourceVersion: feed.source_version,
+        publishedVersion: feed.published_version, lastPublishedAt: feed.last_published_at, queue: feedQueue }) : null,
+      discord: Object.freeze(discord.map((row) => Object.freeze({ purpose: row.purpose, visibility: row.visibility,
+        enabled: Boolean(row.enabled), status: row.status, sourceVersion: row.source_version,
+        publishedVersion: row.published_version, lastPublishedAt: row.last_published_at,
+        queue: mapQueueStatus(discordQueueStatus.get(row.publication_id), { enabled: Boolean(row.enabled), sourceVersion: row.source_version,
+          publishedVersion: row.published_version, updatedAt: row.updated_at, at }) }))),
+    });
+  }
+
+  function queueEventRefresh({ eventId: event, now = new Date().toISOString(), expectedPreviewToken, getCurrentProjectionSha256, onQueued } = {}) {
+    const id = eventId(event);
+    const at = timestamp(now, 'Publication refresh time');
+    if (onQueued !== undefined && typeof onQueued !== 'function') throw new Error('Publication refresh callback is invalid.');
+    if (expectedPreviewToken !== undefined && (!SHA256.test(expectedPreviewToken) || typeof getCurrentProjectionSha256 !== 'function')) throw new Error('Publication preview token is invalid.');
+    if (getCurrentProjectionSha256 !== undefined && typeof getCurrentProjectionSha256 !== 'function') throw new Error('Publication projection callback is invalid.');
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      if (expectedPreviewToken !== undefined) {
+        const projectionSha256 = getCurrentProjectionSha256();
+        if (projectionSha256 && typeof projectionSha256.then === 'function') throw new Error('Publication projection callback must be synchronous.');
+        const currentDestinationPreviewToken = publicationPreviewToken(id);
+        const currentRefreshToken = createPublicationRefreshToken({ destinationPreviewToken: currentDestinationPreviewToken, projectionSha256 });
+        if (!SHA256.test(projectionSha256 || '') || currentRefreshToken !== expectedPreviewToken) throw new Error('publication_preview_stale');
+      }
+      const feed = db.prepare('SELECT source_version FROM participant_feed_targets WHERE event_id=? AND enabled=1').get(id);
+      const discord = db.prepare('SELECT publication_id,source_version FROM discord_publications WHERE event_id=? AND enabled=1').all(id);
+      if (!feed && discord.length === 0) {
+        db.exec('COMMIT');
+        return Object.freeze({ eventId: id, queued: false, sourceVersion: null, feedJobs: 0, discordJobs: 0 });
+      }
+      const sourceVersion = Math.max(0, Number(feed?.source_version || 0), ...discord.map((row) => Number(row.source_version))) + 1;
+      let feedJobs = 0;
+      if (feed) {
+        db.prepare("UPDATE participant_feed_outbox SET state='superseded',completed_at=? WHERE event_id=? AND state IN ('queued','retry')").run(at, id);
+        db.prepare("UPDATE participant_feed_targets SET source_version=?,status='pending',last_error_code=NULL,updated_at=? WHERE event_id=? AND enabled=1").run(sourceVersion, at, id);
+        db.prepare(`INSERT INTO participant_feed_outbox (feed_job_id,event_id,source_version,idempotency_key,state,attempt_count,next_attempt_at,created_at)
+          VALUES (?,?,?,?, 'queued',0,?,?)`).run('feed_' + cryptoId(), id, sourceVersion, id + ':' + sourceVersion, at, at);
+        feedJobs = 1;
+      }
+      for (const row of discord) {
+        db.prepare("UPDATE discord_publication_outbox SET state='superseded',completed_at=? WHERE publication_id=? AND state IN ('queued','retry')").run(at, row.publication_id);
+        db.prepare("UPDATE discord_publications SET source_version=?,status='pending',last_error_code=NULL,updated_at=? WHERE publication_id=? AND enabled=1").run(sourceVersion, at, row.publication_id);
+        db.prepare(`INSERT INTO discord_publication_outbox (outbox_id,publication_id,event_id,source_version,idempotency_key,state,attempt_count,next_attempt_at,created_at)
+          VALUES (?,?,?,?,?,'queued',0,?,?)`).run('discord_' + cryptoId(), row.publication_id, id, sourceVersion,
+            row.publication_id + ':' + sourceVersion, at, at);
+      }
+      const result = Object.freeze({ eventId: id, queued: true, sourceVersion, feedJobs, discordJobs: discord.length });
+      if (onQueued) {
+        const callbackResult = onQueued(result);
+        if (callbackResult && typeof callbackResult.then === 'function') throw new Error('Publication refresh callback must be synchronous.');
+      }
+      db.exec('COMMIT');
+      return result;
+    } catch (error) { db.exec('ROLLBACK'); throw error; }
+  }
+
+  return Object.freeze({ getFeedTarget, listEventPublicationTargets, updatePublicationTarget, getEventPublicationStatus, queueEventRefresh, configureFeedTarget, enqueueFeed, claimNextFeedJob,
+    finishFeedJob, configureDiscordPublication, claimNextDiscordPublication, finishDiscordPublication, recoverInterrupted });
+}
+function cryptoId() { return randomUUID().replaceAll('-', ''); }

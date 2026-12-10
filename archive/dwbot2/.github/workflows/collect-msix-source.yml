@@ -1,0 +1,897 @@
+name: MSIX pinned upstream source collection
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - release/0.1.14-source-compliance
+    paths:
+      - 'scripts/collect-msix-source.mjs'
+      - 'scripts/verify-msix-linkage.mjs'
+      - 'scripts/lib/msix-stage.mjs'
+      - 'scripts/prepare-signpath-runtimes.ps1'
+      - 'scripts/stage-windows-runtime-root.ps1'
+      - 'packaging/windows/runtime-lock.json'
+      - 'package.json'
+      - 'package-lock.json'
+      - 'third-party/source-materials/provenance.json'
+      - 'third-party/source-materials/librsvg-2.63.2/Cargo.lock'
+      - '.github/workflows/collect-msix-source.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  collect-pinned-source:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 70
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: 26.15.0
+      - name: Install source RPM extraction tool (no package installation from downloaded sources)
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends libarchive-tools
+      - name: Inspect historical libvips base image for the original fontconfig archive
+        timeout-minutes: 15
+        shell: bash
+        run: |
+          set -euo pipefail
+          image=ghcr.io/libvips/build-win64-mxe:sha-d759095
+          work=$(mktemp -d "$RUNNER_TEMP/fontconfig-cache.XXXXXXXX")
+          cid=
+          trap 'if [ -n "$cid" ]; then docker rm -f "$cid" >/dev/null; fi' EXIT
+          if ! docker pull --platform linux/amd64 "$image"; then echo 'Historical base image unavailable; continue original HTTPS acquisition.'; exit 0; fi
+          digest=$(docker image inspect --format '{{index .RepoDigests 0}}' "$image")
+          [[ "$digest" =~ ^ghcr\.io/libvips/build-win64-mxe@sha256:[a-f0-9]{64}$ ]]
+          echo "Historical base image digest: $digest"
+          cid=$(docker create --platform linux/amd64 "$digest")
+          archive="$work/fontconfig-2.18.3.tar.bz2"
+          if docker cp "$cid:/usr/local/mxe/pkg/fontconfig-2.18.3.tar.bz2" "$archive" && [ -f "$archive" ] && [ ! -L "$archive" ] && [ "$(stat -c %s "$archive")" -le 16777216 ] && echo '8d28f79d2017cbe1fbb7da84b2502c86421b4f45860234d2f4ab5b35564c8d01  '"$archive" | sha256sum -c -; then
+            printf 'DWBOT_FONTCONFIG_ARCHIVE=%s\n' "$archive" >> "$GITHUB_ENV"
+          else
+            rm -f -- "$archive"
+            echo 'No exact archive in ordinary image filesystem; BuildKit cache mounts are separate. Continue original HTTPS acquisition.'
+          fi
+      - name: Collect independently pinned upstream source archives
+        run: node scripts/collect-msix-source.mjs --output="$RUNNER_TEMP/dwbot-pinned-source" --notice-output="$RUNNER_TEMP/dwbot-native-notices"
+      - name: Upload partial source collection and verification receipt
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: dwbot-partial-source-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/dwbot-pinned-source
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload separate partial notice evidence (not a source release)
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: dwbot-partial-native-notices-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/dwbot-native-notices
+          if-no-files-found: warn
+          retention-days: 14
+
+  collect-pinned-rust:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 70
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: 26.15.0
+      - name: Collect all pinned librsvg registry source crates
+        run: node scripts/collect-msix-source.mjs --output="$RUNNER_TEMP/dwbot-pinned-rust" --rust --notice-output="$RUNNER_TEMP/dwbot-rust-notices"
+      - name: Upload verified partial Rust source collection
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: dwbot-partial-rust-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/dwbot-pinned-rust
+          if-no-files-found: error
+          retention-days: 14
+      - name: Upload separate Rust notice and source-identification evidence
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: dwbot-partial-rust-notices-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/dwbot-rust-notices
+          include-hidden-files: true
+          if-no-files-found: warn
+          retention-days: 14
+
+  reconcile-combined-source:
+    needs: [collect-pinned-source, collect-pinned-rust]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: dwbot-partial-source-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/dwbot-combined-source/native
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: dwbot-partial-rust-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/dwbot-combined-source/rust
+      - name: Independently reconcile every original source archive before combining
+        shell: bash
+        run: |
+          python3 -I - <<'PY'
+          import hashlib, json, os, pathlib, tarfile, tomllib
+          root=pathlib.Path(os.environ['RUNNER_TEMP'])/'dwbot-combined-source'
+          ledger_path=pathlib.Path('third-party/source-materials/provenance.json')
+          ledger=json.loads(ledger_path.read_bytes())
+          cargo=pathlib.Path('third-party/source-materials/librsvg-2.63.2/Cargo.lock').read_bytes()
+          assert hashlib.sha1(b'blob '+str(len(cargo)).encode()+b'\0'+cargo).hexdigest()=='c78cf09e12e2a998a5ffdb4528772f95b414d73c'
+          native={x['name']:x['sha256'] for x in ledger['upstreamRecipeArchivePins']}
+          rust={x['name']+'-'+x['version']+'.crate':x['checksum'] for x in tomllib.loads(cargo.decode())['package'] if x.get('source')=='registry+https://github.com/rust-lang/crates.io-index'}
+          assert len(native)==32 and len(rust)==357
+          for name,pins,extras in [('native',native,{'SOURCE-COLLECTION-RECEIPT.json'}),('rust',rust,{'SOURCE-COLLECTION-RECEIPT.json','Cargo.lock'})]:
+              directory=root/name
+              assert {x.name for x in directory.iterdir()}==set(pins)|extras
+              receipt=json.loads((directory/'SOURCE-COLLECTION-RECEIPT.json').read_bytes())
+              assert receipt['sourceRevision']==os.environ['GITHUB_SHA'] and receipt['provenanceLedgerSha256']==hashlib.sha256(ledger_path.read_bytes()).hexdigest()
+              for filename,digest in pins.items():
+                  file=directory/filename
+                  assert file.is_file() and not file.is_symlink() and 0<file.stat().st_size<=512*1024*1024
+                  with file.open('rb') as f: assert hashlib.file_digest(f,'sha256').hexdigest()==digest, filename
+          assert (root/'rust'/'Cargo.lock').read_bytes()==cargo
+          with tarfile.open(root/'native'/'fontconfig-2.18.3.tar.bz2','r:bz2') as archive:
+              member=archive.getmember('fontconfig-2.18.3/COPYING')
+              assert member.isfile() and member.size==8616
+              notice=archive.extractfile(member).read()
+          assert hashlib.sha256(notice).hexdigest()=='51a51aa9823704fd90bccc616cdd17ebabb5b2b3e9cbde886ca02c7002288067'
+          assert notice==pathlib.Path('licenses/FONTCONFIG-COPYING.txt').read_bytes()
+          ledger_bytes=ledger_path.read_bytes()
+          ledger_copy=root/'third-party'/'source-materials'/'provenance.json'
+          ledger_copy.parent.mkdir(parents=True,exist_ok=False)
+          ledger_copy.write_bytes(ledger_bytes)
+          assert ledger_copy.read_bytes()==ledger_bytes
+          result={'sourceRevision':os.environ['GITHUB_SHA'],'nativeVerified':32,'rustVerified':357,'provenanceLedgerSha256':hashlib.sha256(ledger_bytes).hexdigest(),'completeCorrespondingSource':False,'legalReviewVerified':False,'productionQualified':False}
+          (root/'COMBINED-ARCHIVE-RECEIPT.json').write_text(json.dumps(result,indent=2)+'\n',encoding='utf-8')
+          print(json.dumps(result))
+          PY
+      - name: Upload combined verified original archives (not a corresponding-source release)
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: dwbot-combined-original-archives-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/dwbot-combined-source
+          if-no-files-found: error
+          retention-days: 14
+
+  reproduce-libvips:
+    needs: reconcile-combined-source
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: dwbot-combined-original-archives-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/dwbot-combined-source
+      - name: Reproduce the original libvips Windows DLL using maintainer recipe
+        shell: bash
+        run: |
+          set -euo pipefail
+          work=$(mktemp -d "$RUNNER_TEMP/libvips-rebuild.XXXXXXXX")
+          git clone --no-checkout https://github.com/libvips/build-win64-mxe.git "$work/upstream"
+          cd "$work/upstream"
+          git checkout --detach ef19ca09af2453d127453d677c849ccb37cf5694
+          test "$(git log -1 --pretty=%ct)" = 1790422492
+          test "$(git rev-list -1 HEAD -- container/base.Dockerfile)" = d75909568436607fbfd73ca8da400a5553926281
+          digest=ghcr.io/libvips/build-win64-mxe@sha256:306f986a3e9daea18a03f30694a9843524e2ccdf90a0b5833cb51120186375bd
+          docker pull --platform linux/amd64 "$digest"
+          test "$(docker image inspect --format '{{index .RepoDigests 0}}' "$digest")" = "$digest"
+          echo "Rebuild base image digest: $digest"
+          sed -i "s|ghcr.io/libvips/build-win64-mxe:latest|$digest|" build.sh
+          grep -F "image=\"$digest\"" build.sh
+          sed -i '/GH_CONF/a $(PKG)_URL_2    := https://0f.nl/pkgs/$(PKG)/$($(PKG)_CHECKSUM)/$(PKG)-$($(PKG)_VERSION).tar.gz' build/libimagequant.mk
+          mkdir build/dwbot-source-cache
+          cp -- "$RUNNER_TEMP"/dwbot-combined-source/native/*.tar.* build/dwbot-source-cache/
+          python3 -I - <<'PY'
+          from pathlib import Path
+          p=Path('container/Dockerfile')
+          s=p.read_text()
+          needle='  make gendef $PKGS '
+          assert s.count(needle)==1
+          p.write_text(s.replace(needle,'  cp /data/dwbot-source-cache/*.tar.* /usr/local/mxe/pkg/ && '+chr(92)+'\n'+needle))
+          PY
+          git diff --check
+          ./build.sh vips-web -t x86_64-w64-mingw32.static
+          archive=packaging/vips-dev-x64-web-8.18.7-static.zip
+          unzip -p "$archive" vips-dev-8.18/bin/libvips-42.dll > "$work/libvips-42.dll"
+          test -s "$work/libvips-42.dll"
+          echo '06dab07cc386748513337a31672b1d5269fbc770a14ff403080575665bf0813f  '"$work/libvips-42.dll" | sha256sum -c -
+          echo 'Exact original libvips DLL reproduced; modified-library execution and distribution relinking still required.'
+          lab="$RUNNER_TEMP/dwbot-relink-lab"
+          mkdir "$lab"
+          mv "$archive" "$work/original.zip"
+          cat > build/patches/vips-999-dwbot-lab.patch <<'PATCH'
+          --- a/libvips/iofuncs/init.c
+          +++ b/libvips/iofuncs/init.c
+          @@ -1244,7 +1244,7 @@
+           const char *
+           vips_version_string(void)
+           {
+          -	return VIPS_VERSION_STRING;
+          +	return VIPS_VERSION_STRING " DWBOT-LAB-RELINK";
+           }
+           
+           /**
+          PATCH
+          cp build/patches/vips-999-dwbot-lab.patch "$lab/"
+          ./build.sh vips-web -t x86_64-w64-mingw32.static
+          unzip -p "$archive" vips-dev-8.18/bin/libvips-42.dll > "$lab/libvips-42.dll"
+          test -s "$lab/libvips-42.dll"
+          modified=$(sha256sum "$lab/libvips-42.dll" | cut -d' ' -f1)
+          test "$modified" != '06dab07cc386748513337a31672b1d5269fbc770a14ff403080575665bf0813f'
+          printf '%s\n' "$modified" > "$lab/DLL-SHA256.txt"
+          printf '{"sourceRevision":"%s","originalDllSha256":"06dab07cc386748513337a31672b1d5269fbc770a14ff403080575665bf0813f","modifiedDllSha256":"%s","productionQualified":false}\n' "$GITHUB_SHA" "$modified" > "$lab/REBUILD-RECEIPT.json"
+          cat "$lab/REBUILD-RECEIPT.json"
+      - name: Retain isolated source-built replacement laboratory inputs only
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: dwbot-libvips-relink-lab-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/dwbot-relink-lab
+          if-no-files-found: error
+          retention-days: 14
+
+  exercise-source-replacement:
+    needs: reproduce-libvips
+    runs-on: windows-2025
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: 26.15.0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: 3.15.2
+      - name: Install locked dependencies
+        run: npm ci
+      - name: Prepare exact original runtime inputs
+        shell: pwsh
+        run: |
+          ./scripts/prepare-signpath-runtimes.ps1
+          ./scripts/stage-windows-runtime-root.ps1 -OutputDirectory "$PWD/packaging/windows/dist/runtime-root-ci" -RequireVerifiedNodeShasums
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: dwbot-libvips-relink-lab-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/dwbot-relink-lab
+          digest-mismatch: error
+      - name: Exercise source-modified DLL and restore the exact original (isolated inputs only)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $lab = Join-Path $env:RUNNER_TEMP 'dwbot-relink-lab'
+          $receipt = Get-Content -Raw -LiteralPath (Join-Path $lab 'REBUILD-RECEIPT.json') | ConvertFrom-Json
+          if ($receipt.sourceRevision -ne $env:GITHUB_SHA -or $receipt.originalDllSha256 -ne '06dab07cc386748513337a31672b1d5269fbc770a14ff403080575665bf0813f' -or $receipt.productionQualified -ne $false) { throw 'Unexpected source rebuild receipt.' }
+          $env:DWBOT_RELINK_LAB_DLL = (Resolve-Path -LiteralPath (Join-Path $lab 'libvips-42.dll')).Path
+          $env:DWBOT_RELINK_LAB_SHA256 = $receipt.modifiedDllSha256
+          if ((Get-FileHash -LiteralPath $env:DWBOT_RELINK_LAB_DLL -Algorithm SHA256).Hash.ToLowerInvariant() -ne $env:DWBOT_RELINK_LAB_SHA256) { throw 'Modified DLL checksum mismatch.' }
+          $env:DWBOT_RELINK_PYTHON = (Get-Command python.exe -ErrorAction Stop).Source
+          $env:DWBOT_RELINK_PWSH = (Resolve-Path -LiteralPath (Join-Path $PSHOME 'pwsh.exe')).Path
+          node scripts/verify-msix-linkage.mjs --windows-replacement
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node scripts/windows-application-stage.js --runtime-stage runtime-root-ci --output application-stage-ci
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node scripts/verify-msix-linkage.mjs --windows-distributions
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+  collect-repository-snapshots:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Collect pinned upstream Git snapshots and authenticate every tracked source member
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -I - <<'PY'
+          import hashlib, json, os, pathlib, re, subprocess, tarfile, tempfile
+          root=pathlib.Path(os.environ['RUNNER_TEMP'])/'dwbot-repository-snapshots'
+          root.mkdir()
+          ledger_path=pathlib.Path('third-party/source-materials/provenance.json')
+          raw=ledger_path.read_bytes()
+          ledger=json.loads(raw)
+          original_candidates=ledger['sourceArchiveCandidates']
+          extra=ledger['msixReadinessReview']['runtimeDependencySourceAcquisition']
+          extra_candidates=extra['sourceCandidates']
+          assert len(original_candidates)==8 and len({c['repository'] for c in original_candidates})==8
+          assert len(extra_candidates)==13
+          candidates=original_candidates+extra_candidates
+          assert len({(c['repository'],c['revision']) for c in candidates})==21
+          env={**os.environ,'GIT_CONFIG_NOSYSTEM':'1','GIT_CONFIG_GLOBAL':'/dev/null','GIT_TERMINAL_PROMPT':'0'}
+          def git(repo,*args,capture=False):
+              return subprocess.run(['git','-C',str(repo),*args],env=env,check=True,stdout=subprocess.PIPE if capture else subprocess.DEVNULL,timeout=900).stdout
+          def digest(file):
+              with file.open('rb') as f: return hashlib.file_digest(f,'sha256').hexdigest()
+          results=[]
+          with tempfile.TemporaryDirectory(prefix='dwbot-source-git-',dir=os.environ['RUNNER_TEMP']) as scratch:
+              for row in candidates:
+                  name,rev,tree=row['repository'],row['revision'],row['expectedGitTreeSha1']
+                  assert re.fullmatch(r'[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+',name) and re.fullmatch(r'[a-f0-9]{40}',rev) and re.fullmatch(r'[a-f0-9]{40}',tree)
+                  slug=name.replace('/','-')
+                  repo=pathlib.Path(scratch)/(slug+'-'+rev)
+                  repo.mkdir()
+                  git(repo,'init','--bare','--quiet')
+                  git(repo,'fetch','--quiet','--no-tags','--depth=1','https://github.com/'+name+'.git',rev)
+                  assert git(repo,'rev-parse','FETCH_HEAD',capture=True).decode().strip()==rev
+                  assert git(repo,'rev-parse',rev+'^{tree}',capture=True).decode().strip()==tree
+                  git(repo,'fsck','--full','--no-reflogs',rev)
+                  entries={}
+                  submodules={}
+                  for entry in git(repo,'ls-tree','-rz','--full-tree',rev,capture=True).split(b'\0'):
+                      if not entry: continue
+                      header,filename=entry.split(b'\t',1)
+                      mode,kind,sha=header.decode('ascii').split()
+                      key=filename.decode('utf-8','surrogateescape')
+                      assert key not in entries and key not in submodules and all(part not in ('','.','..') for part in key.split('/'))
+                      if mode=='160000':
+                          assert kind=='commit'
+                          submodules[key]=sha
+                      else:
+                          assert mode in ('100644','100755','120000') and kind=='blob'
+                          entries[key]=(mode,sha)
+                  (repo/'info'/'attributes').write_text('* -export-ignore -export-subst -text !eol -ident !filter !working-tree-encoding\n',encoding='ascii')
+                  prefix=slug+'-'+rev+'/'
+                  file=root/(prefix[:-1]+'.tar.gz')
+                  git(repo,'archive','--format=tar.gz','--prefix='+prefix,'--output='+str(file),rev)
+                  assert 0<file.stat().st_size<=512*1024*1024
+                  seen=set()
+                  with tarfile.open(file,'r|gz') as archive:
+                      for member in archive:
+                          if member.isdir():
+                              assert member.name==prefix[:-1] or member.name.startswith(prefix)
+                              continue
+                          assert member.name.startswith(prefix)
+                          key=member.name[len(prefix):]
+                          assert key in entries and key not in seen
+                          mode,expected=entries[key]
+                          if mode=='120000':
+                              assert member.issym()
+                              value=member.linkname.encode('utf-8','surrogateescape')
+                              actual=hashlib.sha1(b'blob '+str(len(value)).encode()+b'\0'+value).hexdigest()
+                          else:
+                              assert member.isfile() and bool(member.mode&0o111)==(mode=='100755')
+                              h=hashlib.sha1(b'blob '+str(member.size).encode()+b'\0')
+                              f=archive.extractfile(member)
+                              assert f is not None
+                              for block in iter(lambda:f.read(1024*1024),b''): h.update(block)
+                              actual=h.hexdigest()
+                          assert actual==expected,(name,key)
+                          seen.add(key)
+                  assert seen==set(entries),(name,'Missing tracked Git blobs',len(set(entries)-seen))
+                  result={'repository':name,'revision':rev,'gitTreeSha1':tree,'archive':file.name,'bytes':file.stat().st_size,'sha256':digest(file),'trackedBlobsVerified':len(seen),'gitlinks':submodules,'gitlinkContentsIncluded':False,'completeCorrespondingSource':False}
+                  results.append(result)
+                  print(json.dumps(result),flush=True)
+                  subprocess.run(['rm','-rf','--',str(repo)],check=True)
+          node=next(c for c in candidates if c['repository']=='nodejs/node')
+          version=ledger['nodeSecurityReview']['candidate']['version']
+          assert re.fullmatch(r'\d+\.\d+\.\d+',version)
+          source=root/('node-v'+version+'.tar.gz')
+          expected=ledger['nodeSecurityReview']['candidate']['sourceTarGzSha256']
+          url='https://nodejs.org/dist/v'+version+'/'+source.name
+          assert node['officialSourceArchiveUrl']==url and node['officialSourceArchiveSha256']==expected
+          subprocess.run(['curl','--fail','--silent','--show-error','--location','--proto','=https','--proto-redir','=https','--retry','2','--max-time','600','--max-filesize','536870912','--output',str(source),url],check=True,timeout=900)
+          assert 0<source.stat().st_size<=512*1024*1024 and digest(source)==expected
+          official_node={'filename':source.name,'url':url,'bytes':source.stat().st_size,'sha256':expected,'previouslyAuthenticatedPinMatched':True}
+          from urllib.parse import urlsplit
+          python_sources=[]
+          python_pins=extra['pythonSourceDistributions']
+          assert len(python_pins)==4 and len({x['filename'] for x in python_pins})==4
+          for row in python_pins:
+              project,version,filename,expected=row['project'],row['version'],row['filename'],row['sha256']
+              assert re.fullmatch(r'[a-z][a-z0-9-]+',project) and re.fullmatch(r'\d+\.\d+\.\d+',version)
+              assert filename==project.replace('-','_')+'-'+version+'.tar.gz' and re.fullmatch(r'[a-f0-9]{64}',expected)
+              target=root/filename
+              assert not target.exists()
+              metadata=subprocess.check_output(['curl','--fail','--silent','--show-error','--proto','=https','--retry','2','--max-time','60','--max-filesize','8388608','https://pypi.org/pypi/'+project+'/'+version+'/json'],timeout=90)
+              matches=[x for x in json.loads(metadata)['urls'] if x['filename']==filename and x['packagetype']=='sdist']
+              assert len(matches)==1 and matches[0]['digests']['sha256']==expected
+              download=matches[0]['url']
+              endpoint=urlsplit(download)
+              assert endpoint.scheme=='https' and endpoint.netloc=='files.pythonhosted.org' and endpoint.path.rsplit('/',1)[-1]==filename
+              subprocess.run(['curl','--fail','--silent','--show-error','--location','--proto','=https','--proto-redir','=https','--retry','2','--max-time','180','--max-filesize','67108864','--output',str(target),download],check=True,timeout=240)
+              assert 0<target.stat().st_size<=64*1024*1024 and target.stat().st_size==matches[0]['size'] and digest(target)==expected,filename
+              with tarfile.open(target,'r|gz') as archive:
+                  members=sum(1 for member in archive)
+              assert members>0
+              python_sources.append({'project':project,'version':version,'filename':filename,'url':download,'sha256':expected,'bytes':target.stat().st_size,'archiveEntries':members,'publishedSha256Matched':True})
+              print(json.dumps(python_sources[-1]),flush=True)
+          receipt={'sourceRevision':os.environ['GITHUB_SHA'],'ledgerSha256':hashlib.sha256(raw).hexdigest(),'repositorySnapshots':results,'officialNodeSource':official_node,'pythonSourceDistributions':python_sources,'completeCorrespondingSource':False,'legalReviewVerified':False,'productionQualified':False}
+          (root/'REPOSITORY-SOURCE-RECEIPT.json').write_text(json.dumps(receipt,indent=2)+'\n',encoding='utf-8')
+          print(json.dumps({'repositorySnapshotsVerified':len(results),'officialNodeSourceVerified':True,'pythonSourceDistributionsVerified':len(python_sources),'completeCorrespondingSource':False}),flush=True)
+          PY
+      - name: Retain verified repository snapshots and source receipt
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: dwbot-repository-source-snapshots-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/dwbot-repository-snapshots
+          if-no-files-found: error
+          retention-days: 14
+
+  collect-pinned-build-toolchain:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Collect checksum-pinned build inputs separately from redistributed-library sources
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -I - <<'PY'
+          import concurrent.futures, hashlib, json, os, pathlib, re, subprocess, tomllib, urllib.parse
+          root=pathlib.Path(os.environ['RUNNER_TEMP'])/'dwbot-build-toolchain'
+          root.mkdir()
+          raw=pathlib.Path('third-party/source-materials/provenance.json').read_bytes()
+          review=json.loads(raw)['msixReadinessReview']['toolchainSourceAcquisition']
+          assert review['recipeRevision']=='c36160b231e66e1cbe032ed54aef7617e8b259da'
+          pins=review['archivePins']
+          assert len(pins)==12 and len({x['filename'] for x in pins})==12
+          allowed={'github.com','www.samba.org','www.cmake.org','ftp.gnu.org','static.rust-lang.org','www.nasm.us','fossies.org'}
+          def download(name,expected,urls,max_bytes,expected_size=None):
+              assert re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._-]+',name) and re.fullmatch(r'[a-f0-9]{64}',expected)
+              target=root/name
+              assert not target.exists()
+              errors=[]
+              for url in urls:
+                  parsed=urllib.parse.urlsplit(url)
+                  assert parsed.scheme=='https' and parsed.netloc in allowed and not parsed.query and not parsed.fragment
+                  try:
+                      subprocess.run(['curl','--fail','--silent','--show-error','--location','--proto','=https','--proto-redir','=https','--retry','2','--max-time','600','--max-filesize',str(max_bytes),'--output',str(target),url],check=True,timeout=660)
+                      size=target.stat().st_size
+                      assert 0<size<=max_bytes and (expected_size is None or size==expected_size)
+                      with target.open('rb') as f: actual=hashlib.file_digest(f,'sha256').hexdigest()
+                      if actual!=expected: raise ValueError('Pinned SHA-256 mismatch')
+                      return {'filename':name,'url':url,'bytes':size,'sha256':actual,'pinnedSha256Matched':True}
+                  except (subprocess.SubprocessError,OSError,ValueError,AssertionError) as exc:
+                      target.unlink(missing_ok=True)
+                      errors.append(type(exc).__name__)
+              raise RuntimeError(name+': all pinned download candidates failed: '+','.join(errors))
+          def collect(row):
+              result=download(row['filename'],row['sha256'],row['urls'],768*1024*1024)
+              result.update(package=row['packageName'],version=row['version'],recipePath=row['recipePath'])
+              print(json.dumps(result),flush=True)
+              return result
+          with concurrent.futures.ThreadPoolExecutor(max_workers=3) as pool:
+              results=list(pool.map(collect,pins))
+          lock=review['cargoCReleaseLock']
+          lock_receipt=download(lock['filename'],lock['sha256'],[lock['url']],1024*1024,lock['bytes'])
+          cargo=tomllib.loads((root/lock['filename']).read_text(encoding='utf-8'))
+          registry=[x for x in cargo['package'] if str(x.get('source','')).startswith('registry+')]
+          assert all(re.fullmatch(r'[a-f0-9]{64}',x['checksum']) for x in registry)
+          lock_receipt['registryPackageCount']=len(registry)
+          lock_receipt['nonRegistrySourcePackages']=[{'name':x['name'],'version':x['version'],'source':x['source']} for x in cargo['package'] if x.get('source') and not x['source'].startswith('registry+')]
+          lock_receipt['transitiveArchivesCollected']=False
+          receipt={'sourceRevision':os.environ['GITHUB_SHA'],'ledgerSha256':hashlib.sha256(raw).hexdigest(),'recipeRevision':review['recipeRevision'],'archives':results,'cargoCReleaseLock':lock_receipt,'toolchainArchiveCount':len(results),'completeCorrespondingSource':False,'legalReviewVerified':False,'productionQualified':False}
+          (root/'TOOLCHAIN-SOURCE-RECEIPT.json').write_text(json.dumps(receipt,indent=2)+'\n',encoding='utf-8')
+          print(json.dumps({'toolchainArchivesVerified':len(results),'cargoCReleaseLockVerified':True,'cargoCRegistryPackages':len(registry),'completeCorrespondingSource':False}),flush=True)
+          PY
+      - name: Retain verified toolchain source evidence (not a production release)
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: dwbot-build-toolchain-sources-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/dwbot-build-toolchain
+          if-no-files-found: error
+          retention-days: 14
+      - name: Reconcile vendored toolchain sources and collect only unmatched locked registry archives
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -I - <<'PY'
+          import collections, concurrent.futures, hashlib, json, os, pathlib, re, subprocess, tarfile, tomllib
+          temp=pathlib.Path(os.environ['RUNNER_TEMP'])
+          inputs=temp/'dwbot-build-toolchain'
+          output=temp/'dwbot-cargo-c-registry-sources'
+          output.mkdir()
+          ledger=json.loads(pathlib.Path('third-party/source-materials/provenance.json').read_bytes())
+          toolchain=ledger['msixReadinessReview']['toolchainSourceAcquisition']
+          expected=toolchain['cargoCVendoredSourceReconciliation']
+          def sha(file):
+              with file.open('rb') as f: return hashlib.file_digest(f,'sha256').hexdigest()
+          def identities(raw):
+              rows={}
+              for p in tomllib.loads(raw.decode('utf-8'))['package']:
+                  source=p.get('source')
+                  if source is None: continue
+                  assert source=='registry+https://github.com/rust-lang/crates.io-index',source
+                  k=(p['name'],p['version'])
+                  assert k not in rows and re.fullmatch(r'[A-Za-z0-9_-]+',k[0]) and re.fullmatch(r'[A-Za-z0-9.+_-]+',k[1]) and re.fullmatch(r'[a-f0-9]{64}',p['checksum'])
+                  rows[k]=p['checksum']
+              return rows
+          lock=inputs/toolchain['cargoCReleaseLock']['filename']
+          assert sha(lock)==expected['cargoCLockSha256']
+          target=identities(lock.read_bytes())
+          raw=pathlib.Path(ledger['rustSourceEvidence']['cargoLockPath']).read_bytes()
+          assert hashlib.sha1(b'blob '+str(len(raw)).encode()+b'\0'+raw).hexdigest()==expected['originalLibrsvgLockGitBlobSha1']
+          original=identities(raw)
+          assert len(target)==410 and len(original)==357
+          overlap=set(target)&set(original)
+          assert all(target[k]==original[k] for k in overlap)
+          pending=set(target)-overlap
+          by_dir={'-'.join(k):k for k in pending}
+          assert len(by_dir)==len(pending)
+          archive=inputs/expected['sourceArchive']
+          assert sha(archive)==expected['sourceArchiveSha256']
+          meta={}; manifests={}; file_hashes=collections.defaultdict(dict)
+          with tarfile.open(archive,'r|xz') as tf:
+              for m in tf:
+                  parts=m.name.split('/')
+                  if len(parts)<4 or parts[:2]!=['rustc-nightly-src','vendor'] or parts[2] not in by_dir or m.isdir(): continue
+                  assert m.isfile() and all(p not in ('','.','..') for p in parts)
+                  key=by_dir[parts[2]]; rel='/'.join(parts[3:])
+                  assert rel not in file_hashes[key]
+                  f=tf.extractfile(m)
+                  assert f is not None
+                  with f:
+                      if rel=='.cargo-checksum.json':
+                          assert key not in meta
+                          meta[key]=json.load(f)
+                      elif rel=='Cargo.toml':
+                          b=f.read()
+                          manifests[key]=tomllib.loads(b.decode('utf-8'))['package']
+                          file_hashes[key][rel]=hashlib.sha256(b).hexdigest()
+                      else: file_hashes[key][rel]=hashlib.file_digest(f,'sha256').hexdigest()
+          matched={k for k,m in meta.items() if m.get('package')==target[k]}
+          count=0
+          for k in matched:
+              p=manifests[k]
+              assert (p['name'],p['version'])==k
+              assert meta[k]['files']==file_hashes[k],k
+              count+=len(file_hashes[k])
+          missing=pending-matched
+          def fingerprint(keys):
+              return hashlib.sha256(json.dumps([[n,v,target[n,v]] for n,v in sorted(keys)],separators=(',',':'),ensure_ascii=True).encode()).hexdigest()
+          assert len(overlap)==expected['originalArchiveOverlap'] and fingerprint(overlap)==expected['originalOverlapIdentitySha256']
+          assert len(matched)==expected['additionalVerifiedVendoredIdentities'] and fingerprint(matched)==expected['vendoredIdentitySha256'] and count==expected['verifiedVendorRegularFiles']
+          assert len(missing)==expected['unmatchedRegistryIdentities'] and fingerprint(missing)==expected['unmatchedIdentitySha256']
+          def collect(k):
+              name,version=k
+              filename=name+'-'+version+'.crate'
+              url='https://static.crates.io/crates/'+name+'/'+filename
+              dest=output/filename
+              subprocess.run(['curl','--fail','--silent','--show-error','--location','--proto','=https','--proto-redir','=https','--retry','2','--max-time','180','--max-filesize','134217728','--output',str(dest),url],check=True,timeout=240)
+              assert 0<dest.stat().st_size<=128*1024*1024 and sha(dest)==target[k],filename
+              return {'name':name,'version':version,'filename':filename,'bytes':dest.stat().st_size,'sha256':target[k],'url':url,'originalRegistryArchiveVerified':True}
+          with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
+              collected=list(pool.map(collect,sorted(missing)))
+          assert len(collected)==79
+          receipt={'sourceRevision':os.environ['GITHUB_SHA'],'toolchainSourceArchiveSha256':expected['sourceArchiveSha256'],'cargoCLockSha256':expected['cargoCLockSha256'],'originalLibrsvgLockGitBlobSha1':expected['originalLibrsvgLockGitBlobSha1'],'originalOverlappingArchiveIdentities':len(overlap),'originalOverlapIdentitySha256':fingerprint(overlap),'additionalVendoredIdentities':len(matched),'vendoredIdentitySha256':fingerprint(matched),'vendoredFileHashesVerified':count,'unmatchedIdentitySha256':fingerprint(missing),'additionalRegistryArchives':collected,'vendoredOriginalCompressedCrateBytesVerified':False,'compiledDependencyApplicabilityVerified':False,'completeCorrespondingSource':False,'legalReviewVerified':False,'productionQualified':False}
+          (output/'CARGO-C-REGISTRY-SOURCE-RECEIPT.json').write_text(json.dumps(receipt,indent=2)+'\n',encoding='utf-8')
+          print(json.dumps({'registryLockIdentities':len(target),'priorArchiveIdentities':len(overlap),'vendoredSourceIdentities':len(matched),'vendoredFileHashesVerified':count,'newRegistryArchivesVerified':len(collected),'completeCorrespondingSource':False}),flush=True)
+          PY
+      - name: Retain only additional locked cargo-c registry source archives
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: dwbot-cargo-c-additional-registry-sources-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/dwbot-cargo-c-registry-sources
+          if-no-files-found: error
+          retention-days: 14
+
+  exercise-lxml-static-relink:
+    needs: collect-repository-snapshots
+    runs-on: windows-2025
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: 3.15.2
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: dwbot-repository-source-snapshots-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/dwbot-lxml-source-inputs
+          digest-mismatch: error
+      - name: Rebuild lxml against verified Windows static inputs and exercise a source-modified libiconv
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          @'
+          import contextlib, difflib, hashlib, json, os, pathlib, re, shutil, subprocess, sys, tarfile, tempfile, time, urllib.parse, urllib.request, zipfile
+          from pathlib import Path
+          assert sys.platform == 'win32' and sys.version_info[:3] == (3,15,2) and os.environ['GITHUB_ACTIONS']=='true'
+          repo=Path.cwd()
+          ledger=json.loads((repo/'third-party/source-materials/provenance.json').read_bytes())
+          review=ledger['msixReadinessReview']['lxmlStaticRelinkLaboratory']
+          inputs=Path(os.environ['RUNNER_TEMP'])/'dwbot-lxml-source-inputs'
+          output=Path(os.environ['RUNNER_TEMP'])/'dwbot-lxml-relink-receipt'
+          output.mkdir()
+          def sha(path):
+              with path.open('rb') as f: return hashlib.file_digest(f,'sha256').hexdigest()
+          def download(url,dest,expected,size=None):
+              assert urllib.parse.urlsplit(url).scheme=='https' and re.fullmatch(r'[a-f0-9]{64}',expected)
+              with urllib.request.urlopen(urllib.request.Request(url,headers={'User-Agent':'DWBOT-source-verification'}),timeout=120) as r,dest.open('xb') as f:
+                  assert urllib.parse.urlsplit(r.geturl()).scheme=='https'
+                  total=0
+                  while chunk:=r.read(1024*1024):
+                      total+=len(chunk)
+                      assert total<=64*1024*1024
+                      f.write(chunk)
+              assert total>0 and (size is None or total==size) and sha(dest)==expected,dest.name
+              return dest
+          def pypi(project,version,filename,expected,directory):
+              url='https://pypi.org/pypi/'+project+'/'+version+'/json'
+              with urllib.request.urlopen(url,timeout=60) as response:
+                  meta=json.loads(response.read(8*1024*1024))
+              rows=[x for x in meta['urls'] if x['filename']==filename and x['digests']['sha256']==expected and not x['yanked']]
+              assert len(rows)==1
+              item=rows[0]
+              assert urllib.parse.urlsplit(item['url']).netloc=='files.pythonhosted.org'
+              return download(item['url'],directory/filename,expected,item['size'])
+          def run(args,cwd=None,env=None):
+              r=subprocess.run([str(x) for x in args],cwd=cwd,env=env,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,encoding='utf-8',errors='replace',timeout=1500)
+              if r.returncode:
+                  print(r.stdout[-12000:],flush=True)
+                  raise RuntimeError('Laboratory subprocess failed: '+str(args[0])+' ('+str(r.returncode)+')')
+              return r.stdout
+          def unpack_tar(src,dest,expected):
+              assert sha(src)==expected
+              dest.mkdir()
+              with tarfile.open(src,'r:gz') as t:
+                  members=t.getmembers()
+                  assert all(m.isfile() or m.isdir() for m in members)
+                  assert all(all(p not in ('','.','..') and ':' not in p and '\\' not in p for p in m.name.rstrip('/').split('/')) for m in members)
+                  t.extractall(dest,filter='data')
+              roots=list(dest.iterdir())
+              assert len(roots)==1 and roots[0].is_dir()
+              return roots[0]
+          def unpack_zip(src,dest):
+              dest.mkdir()
+              with zipfile.ZipFile(src) as z:
+                  names=set()
+                  for info in z.infolist():
+                      name=info.filename.rstrip('/')
+                      assert all(p not in ('','.','..') and ':' not in p and '\\' not in p for p in name.split('/')) and name.lower() not in names
+                      assert (info.external_attr>>16)&0o170000 != 0o120000
+                      names.add(name.lower())
+                  z.extractall(dest)
+              roots=list(dest.iterdir())
+              assert len(roots)==1 and roots[0].is_dir()
+              return roots[0]
+          source_pin=review['sourceDistribution']
+          iconv_pin=review['libiconvSource']
+          source_tar=inputs/source_pin['filename']
+          iconv_tar=inputs/iconv_pin['filename']
+          assert sha(source_tar)==source_pin['sha256'] and sha(iconv_tar)==iconv_pin['sha256']
+          original_inputs={source_tar:sha(source_tar),iconv_tar:sha(iconv_tar)}
+          @contextlib.contextmanager
+          def isolated_lab():
+              local=Path(os.environ['LOCALAPPDATA']).resolve(strict=True)
+              work=Path(tempfile.mkdtemp(prefix='dwbot-lxml-',dir=local))
+              assert work.parent==local and work.name.startswith('dwbot-lxml-')
+              try:
+                  yield work
+              finally:
+                  for attempt in range(15):
+                      try:
+                          shutil.rmtree(work)
+                          break
+                      except FileNotFoundError:
+                          break
+                      except OSError:
+                          if attempt==14:
+                              raise
+                          time.sleep(1)
+                  assert not work.exists(), 'Laboratory cleanup incomplete'
+          with isolated_lab() as temporary:
+              lab=Path(temporary)
+              profile=lab/'profile'
+              profile.mkdir()
+              for name in ['Local','Roaming','Temp']: (profile/name).mkdir()
+              env=dict(os.environ)
+              env.update(LOCALAPPDATA=str(profile/'Local'),APPDATA=str(profile/'Roaming'),USERPROFILE=str(profile),HOME=str(profile),TEMP=str(profile/'Temp'),TMP=str(profile/'Temp'),PYTHONDONTWRITEBYTECODE='1',PIP_DISABLE_PIP_VERSION_CHECK='1')
+              env.update(MSBUILDDISABLENODEREUSE='1',MSBUILD_USE_SERVER='0',DOTNET_CLI_USE_MSBUILD_SERVER='0')
+              for name in ('STATICBUILD','STATIC','STATIC_DEPS','WITHOUT_CYTHON','WITH_CYTHON','INCLUDE','LIBRARY','CFLAGS','PYTHONPATH','PYTHONHOME'): env.pop(name,None)
+              assets={}
+              asset_receipts=[]
+              for row in review['candidateStaticLibraryAssets']:
+                  file=download(row['url'],lab/row['filename'],row['sha256'],row['bytes'])
+                  location=unpack_zip(file,lab/('archive-'+row['library']))
+                  assert (location/'include').is_dir() and (location/'lib').is_dir()
+                  assets[row['library']]=location
+                  asset_receipts.append({**row,'sha256Verified':True})
+                  original_inputs[file]=row['sha256']
+              wheel_pin=review['lockedOriginalWheel']
+              locked=next(x for x in json.loads((repo/'packaging/windows/runtime-lock.json').read_bytes())['replayParser']['wheels'] if x['file']==wheel_pin['filename'])
+              assert locked['sha256']==wheel_pin['sha256']
+              original_wheel=pypi('lxml','6.1.3',locked['file'],locked['sha256'],lab)
+              original_inputs[original_wheel]=locked['sha256']
+              build_pin=review['buildHost']
+              setuptools=pypi('setuptools',build_pin['setuptoolsVersion'],'setuptools-'+build_pin['setuptoolsVersion']+'-py3-none-any.whl',build_pin['setuptoolsWheelSha256'],lab)
+              run([sys.executable,'-I','-m','venv',lab/'venv'],env=env)
+              python=lab/'venv'/'Scripts'/'python.exe'
+              run([python,'-I','-m','pip','--isolated','install','--no-deps','--no-index',setuptools],env=env)
+              assert run([python,'-I','-c','import setuptools;print(setuptools.__version__)'],env=env).strip()==build_pin['setuptoolsVersion']
+              native=unpack_tar(iconv_tar,lab/'iconv-src',iconv_pin['sha256'])
+              source=native/iconv_pin['modifiedMember']
+              before=source.read_bytes()
+              assert sha(source)==iconv_pin['originalMemberSha256']
+              anchor=b'iconv_t iconv_open (const char* tocode, const char* fromcode)\n{'
+              assert before.count(anchor)==1
+              begin=before.index(anchor)
+              idx=before.index(b'#include "iconv_open1.h"',begin)
+              addition=b'  /* DWBOT laboratory-only encoding alias. */\n  if (strcmp(fromcode, "DWBOT-LAB-UTF8") == 0) fromcode = "UTF-8";\n  if (strcmp(tocode, "DWBOT-LAB-UTF8") == 0) tocode = "UTF-8";\n\n'
+              source.write_bytes(before[:idx]+addition+before[idx:])
+              patch=''.join(difflib.unified_diff(before.decode('utf-8').splitlines(True),source.read_text(encoding='utf-8').splitlines(True),fromfile='a/source/lib/iconv.c',tofile='b/source/lib/iconv.c'))
+              (output/'libiconv-lab.patch').write_text(patch,encoding='utf-8',newline='\n')
+              vswhere=Path(os.environ['ProgramFiles(x86)'])/'Microsoft Visual Studio'/'Installer'/'vswhere.exe'
+              find_args=[vswhere,'-latest','-products','*','-requires','Microsoft.Component.MSBuild','Microsoft.VisualStudio.Component.VC.Tools.x86.x64']
+              pattern=['-find',r'MSBuild\**\Bin\MSBuild.exe']
+              found=run([*find_args,'-version','[17.0,18.0)',*pattern],env=env).splitlines()
+              if not found: found=run([*find_args,*pattern],env=env).splitlines()
+              assert found
+              msbuild=Path(found[0].strip()).resolve(strict=True)
+              assert msbuild.is_file()
+              msbuild_version=run([msbuild,'/nologo','/version'],env=env).strip()
+              vsroot=msbuild.parents[3]
+              vcvars=vsroot/'VC'/'Auxiliary'/'Build'/'vcvarsall.bat'
+              assert vcvars.is_file()
+              versions=[p.name for p in (vsroot/'VC'/'Tools'/'MSVC').iterdir() if p.is_dir() and re.fullmatch(r'14\.[34]\d\.\d+',p.name) and (p/'bin'/'Hostx64'/'x64'/'cl.exe').is_file()]
+              assert versions,'No compatible installed v143 x64 compiler'
+              selected=max(versions,key=lambda x:tuple(map(int,x.split('.'))))
+              cmd=Path(os.environ['SystemRoot'])/'System32'/'cmd.exe'
+              command='"'+str(cmd)+'" /d /s /c "call "'+str(vcvars)+'" x64 -vcvars_ver='+selected+' >nul && set"'
+              captured=subprocess.run(command,env=env,stdout=subprocess.PIPE,stderr=subprocess.PIPE,encoding='utf-8',errors='replace',timeout=120,check=True)
+              vcenv={}
+              for line in captured.stdout.splitlines():
+                  if '=' in line and not line.startswith('='):
+                      key,value=line.split('=',1)
+                      vcenv[key.upper()]=value
+              assert vcenv.get('VCTOOLSVERSION','').rstrip('\\/')==selected and vcenv.get('VSCMD_ARG_TGT_ARCH','').lower()=='x64'
+              env.update(vcenv)
+              env.update(DISTUTILS_USE_SDK='1',MSSdk='1',CL='/GL-',MSBUILDDISABLENODEREUSE='1',MSBUILD_USE_SERVER='0',DOTNET_CLI_USE_MSBUILD_SERVER='0')
+              compiler=Path(shutil.which('cl.exe',path=env['PATH'])).resolve(strict=True)
+              nmake=Path(shutil.which('nmake.exe',path=env['PATH'])).resolve(strict=True)
+              assert compiler== (vsroot/'VC'/'Tools'/'MSVC'/selected/'bin'/'Hostx64'/'x64'/'cl.exe').resolve() or compiler.is_relative_to(vsroot/'VC'/'Tools'/'MSVC'/selected)
+              cscript=Path(os.environ['SystemRoot'])/'System32'/'cscript.exe'
+              project=native/'MSVC17'/'libiconv_static'/'libiconv_static.vcxproj'
+              build_args=['/nologo','/m:1','/nr:false','/t:Rebuild','/p:Configuration=Release','/p:Platform=x64','/p:TrackFileAccess=false','/p:MinimalRebuildFromTracking=false','/p:UseMultiToolTask=false','/p:BuildInParallel=false','/p:WholeProgramOptimization=false','/p:VCToolsVersion='+selected,'/p:WindowsTargetPlatformVersion='+build_pin['windowsSdkVersion']]
+              print(json.dumps({'phase':'libiconv-clean-build','msbuildVersion':msbuild_version,'msbuildSha256':sha(msbuild),'arguments':build_args}),flush=True)
+              run([msbuild,project,*build_args],cwd=project.parent,env=env)
+              newlib=native/'MSVC17'/'x64'/'lib'/'libiconv_a.lib'
+              assert newlib.is_file()
+              original_lib=assets['iconv']/'lib'/'iconv_a.lib'
+              assert original_lib.is_file() and sha(newlib)!=sha(original_lib)
+              print(json.dumps({'phase':'libiconv-clean-build-complete','modifiedLibraryBytes':newlib.stat().st_size,'modifiedLibrarySha256':sha(newlib),'historicalLibrarySha256':sha(original_lib)}),flush=True)
+              # Rebuild the full baseline static dependency set from the exact verified source snapshots.
+              source_pins={row['repository'].split('/')[-1]:row for row in review['consistentCompilerRebuild']['sourceArchives']}
+              assert set(source_pins)=={'libiconv','zlib','libxml2','libxslt'}
+              def source_for(name,label):
+                  pin=source_pins[name]
+                  archive=inputs/pin['filename']
+                  original_inputs[archive]=pin['sha256']
+                  return unpack_tar(archive,lab/label,pin['sha256'])
+              baseline_iconv=source_for('libiconv','baseline-iconv')
+              base_project=baseline_iconv/'MSVC17'/'libiconv_static'/'libiconv_static.vcxproj'
+              run([msbuild,base_project,*build_args],cwd=base_project.parent,env=env)
+              base_iconv_lib=baseline_iconv/'MSVC17'/'x64'/'lib'/'libiconv_a.lib'
+              assert base_iconv_lib.is_file() and sha(base_iconv_lib)!=sha(newlib)
+              zlib=source_for('zlib','native-zlib')
+              xml=source_for('libxml2','native-xml2')
+              xslt=source_for('libxslt','native-xslt')
+              run([nmake,'/f','win32/Makefile.msc','zlib_a.lib'],cwd=zlib,env=env)
+              assert (zlib/'zlib_a.lib').is_file()
+              shutil.copyfile(zlib/'zlib_a.lib',zlib/'zlib.lib')
+              iconv_inc=baseline_iconv/'source'/'include'
+              iconv_lib=base_iconv_lib.parent
+              xml_win=xml/'win32'
+              run([cscript,'//nologo','configure.js','lib='+str(zlib)+';'+str(iconv_lib),'include='+str(zlib)+';'+str(iconv_inc),'vcmanifest=yes','zlib=yes'],cwd=xml_win,env=env)
+              run([nmake,'libxmla'],cwd=xml_win,env=env)
+              xml_lib=xml_win/'bin.msvc'
+              xml_inc=xml/'include'
+              xslt_win=xslt/'win32'
+              run([cscript,'//nologo','configure.js','lib='+str(zlib)+';'+str(iconv_lib)+';'+str(xml_lib),'include='+str(zlib)+';'+str(iconv_inc)+';'+str(xml_inc),'vcmanifest=yes','zlib=yes'],cwd=xslt_win,env=env)
+              run([nmake,'libxslta','libexslta'],cwd=xslt_win,env=env)
+              def bundle(label,headers,libraries):
+                  target=lab/label
+                  (target/'include').mkdir(parents=True)
+                  (target/'lib').mkdir()
+                  for source_dir,prefix in headers:
+                      for header in source_dir.rglob('*.h'):
+                          assert header.is_file()
+                          dest=target/'include'/prefix/header.relative_to(source_dir)
+                          dest.parent.mkdir(parents=True,exist_ok=True)
+                          assert not dest.exists()
+                          shutil.copyfile(header,dest)
+                  for name,original in libraries.items():
+                      assert original.is_file() and original.stat().st_size>0,original.name
+                      shutil.copyfile(original,target/'lib'/name)
+                  return target
+              rebuilt={
+                  'iconv':bundle('rebuilt-iconv',[(iconv_inc,'')],{'iconv_a.lib':base_iconv_lib}),
+                  'zlib':bundle('rebuilt-zlib',[(zlib,'')],{'zlib.lib':zlib/'zlib.lib'}),
+                  'libxml2':bundle('rebuilt-xml2',[(xml_inc/'libxml','libxml')],{'libxml2_a.lib':xml_lib/'libxml2_a.lib'}),
+                  'libxslt':bundle('rebuilt-xslt',[(xslt/'libxslt','libxslt'),(xslt/'libexslt','libexslt')],{'libxslt_a.lib':xslt_win/'bin.msvc'/'libxslt_a.lib','libexslt_a.lib':xslt_win/'bin.msvc'/'libexslt_a.lib'})
+              }
+              # Restrict zlib include bundle to the upstream recipe's public headers.
+              for header in (rebuilt['zlib']/'include').rglob('*.h'):
+                  if header.name not in ('zlib.h','zconf.h') or header.parent!=rebuilt['zlib']/'include': header.unlink()
+              assert (rebuilt['zlib']/'include'/'zlib.h').is_file() and (rebuilt['zlib']/'include'/'zconf.h').is_file()
+              modified_iconv=lab/'modified-iconv'
+              shutil.copytree(rebuilt['iconv'],modified_iconv)
+              shutil.copyfile(newlib,modified_iconv/'lib'/'iconv_a.lib')
+              rebuilt_lib_hashes={p.name:sha(p) for b in rebuilt.values() for p in (b/'lib').glob('*.lib')}
+              assert len(rebuilt_lib_hashes)==5
+              print(json.dumps({'phase':'all-native-static-libraries-rebuilt','compilerVersion':selected,'compilerSha256':sha(compiler),'librarySha256':rebuilt_lib_hashes}),flush=True)
+              build_code='import json,os,runpy,sys; sys.path.insert(0,os.getcwd()); import buildlibxml; buildlibxml.download_and_extract_windows_binaries=lambda destdir,arch=None:json.loads(os.environ["DWBOT_VERIFIED_STATIC_DIRS"]); sys.argv=["setup.py","bdist_wheel","--dist-dir",os.environ["DWBOT_WHEEL_OUTPUT"]]; runpy.run_path("setup.py",run_name="__main__")'
+              def build(label,libraries):
+                  project=unpack_tar(source_tar,lab/(label+'-source'),source_pin['sha256'])
+                  assert len(list((project/'src'/'lxml').rglob('*.c')))>=7
+                  wheel_dir=lab/(label+'-wheel')
+                  wheel_dir.mkdir()
+                  flags={**env,'STATIC_DEPS':'true','WITHOUT_CYTHON':'true','DWBOT_VERIFIED_STATIC_DIRS':json.dumps({k:str(v) for k,v in libraries.items()}),'DWBOT_WHEEL_OUTPUT':str(wheel_dir)}
+                  run([python,'-I','-B','-c',build_code],cwd=project,env=flags)
+                  wheels=list(wheel_dir.glob('*.whl'))
+                  assert len(wheels)==1 and wheels[0].name==wheel_pin['filename'],wheels
+                  return wheels[0]
+              baseline=build('baseline',rebuilt)
+              print(json.dumps({'phase':'lxml-baseline-wheel-built','sha256':sha(baseline),'bytes':baseline.stat().st_size}),flush=True)
+              modified=build('modified',{**rebuilt,'iconv':modified_iconv})
+              print(json.dumps({'phase':'lxml-modified-wheel-built','sha256':sha(modified),'bytes':modified.stat().st_size}),flush=True)
+              probe_code='''import hashlib,json,pathlib,sys
+          root=pathlib.Path(sys.argv[1]).resolve()
+          sys.path.insert(0,str(root))
+          from lxml import etree,objectify
+          for module in [etree,objectify]:
+              assert pathlib.Path(module.__file__).resolve().is_relative_to(root)
+          standard=etree.fromstring(b'<?xml version="1.0" encoding="windows-1252"?><root>caf\\xe9</root>')
+          assert standard.text=='caf\\u00e9'
+          xsl=etree.XSLT(etree.XML(b'<xsl:stylesheet xmlns:xsl="http://www.w3.org/1999/XSL/Transform" version="1.0"><xsl:template match="/"><out><xsl:value-of select="/root"/></out></xsl:template></xsl:stylesheet>'))
+          assert xsl(standard).getroot().text==standard.text
+          assert int(objectify.fromstring(b'<n>42</n>'))==42
+          try:
+              custom=etree.fromstring(b'<?xml version="1.0" encoding="DWBOT-LAB-UTF8"?><root>caf\\xc3\\xa9</root>')
+              marker=custom.text
+          except (etree.XMLSyntaxError,LookupError):
+              marker=None
+          print(json.dumps(dict(lxml=list(etree.LXML_VERSION),xml=list(etree.LIBXML_VERSION),xmlCompiled=list(etree.LIBXML_COMPILED_VERSION),xslt=list(etree.LIBXSLT_VERSION),xsltCompiled=list(etree.LIBXSLT_COMPILED_VERSION),features=sorted(etree.LIBXML_FEATURES),standardText=standard.text,marker=marker,native={str(p.relative_to(root)).replace("\\\\","/"):hashlib.sha256(p.read_bytes()).hexdigest() for p in sorted(root.rglob("*.pyd"))})))'''
+              def probe(label,wheel):
+                  target=lab/(label+'-installed')
+                  run([python,'-I','-m','pip','--isolated','install','--no-deps','--no-index','--target',target,wheel],env=env)
+                  result=json.loads(run([python,'-I','-B','-c',probe_code,target],cwd=profile,env=env))
+                  assert result['lxml'][:3]==[6,1,3] and result['xml']==result['xmlCompiled']==[2,11,9] and result['xslt']==result['xsltCompiled']==[1,1,45]
+                  assert len(result['native'])==7 and 'iconv' in result['features']
+                  return result
+              first=probe('original',original_wheel)
+              base_result=probe('baseline',baseline)
+              variant=probe('modified',modified)
+              restored=probe('restored',original_wheel)
+              assert first==restored and first['marker'] is None and base_result['marker'] is None and variant['marker']=='caf\u00e9'
+              assert first['standardText']==base_result['standardText']==variant['standardText'] and first['features']==base_result['features']==variant['features']
+              assert first['native'].keys()==base_result['native'].keys()==variant['native'].keys()
+              assert any(variant['native'][k]!=base_result['native'][k] for k in variant['native'])
+              for p,digest in original_inputs.items(): assert sha(p)==digest,p
+              receipt={'check':'lxml-source-modified-static-relink','sourceRevision':os.environ['GITHUB_SHA'],'historicalStaticLibraryAssets':asset_receipts,'originalWheelSha256':sha(original_wheel),'baselineWheelSha256':sha(baseline),'modifiedWheelSha256':sha(modified),'originalIconvStaticLibrarySha256':sha(original_lib),'modifiedIconvStaticLibrarySha256':sha(newlib),'originalIconvSourceSha256':iconv_pin['originalMemberSha256'],'modifiedIconvSourceSha256':sha(source),'sourcePatchSha256':sha(output/'libiconv-lab.patch'),'original':first,'baseline':base_result,'modified':variant,'restored':restored,'originalNativeExtensionsBitForBitReproduced':first['native']==base_result['native'],'originalWheelBitForBitReproduced':sha(original_wheel)==sha(baseline),'sourceModifiedStaticRelinkingVerified':True,'originalInputsUnchanged':True,'actualWheelCorrespondenceVerified':first['native']==base_result['native'],'completeCorrespondingSource':False,'legalReviewVerified':False,'productionQualified':False}
+          receipt['isolatedProfileRemoved']=True
+          receipt['nativeBuildHost']={'msbuildVersion':msbuild_version,'msbuildSha256':sha(msbuild),'arguments':build_args,'selectedCompilerVersion':selected,'selectedCompilerSha256':sha(compiler),'historicalCompilerIdentityVerified':False}
+          receipt['rebuiltStaticLibrarySha256']=rebuilt_lib_hashes
+          receipt['historicalStaticLibrariesUsedForLinking']=False
+          receipt['rebuiltBaselineIconvSha256']=rebuilt_lib_hashes['iconv_a.lib']
+          (output/'LXML-RELINK-RECEIPT.json').write_text(json.dumps(receipt,indent=2,ensure_ascii=True)+'\n',encoding='utf-8')
+          print(json.dumps(receipt,ensure_ascii=True),flush=True)
+          '@ | python -I -
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Retain lxml reconstruction and laboratory relinking receipt only
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: dwbot-lxml-static-relink-receipt-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/dwbot-lxml-relink-receipt
+          if-no-files-found: error
+          retention-days: 14

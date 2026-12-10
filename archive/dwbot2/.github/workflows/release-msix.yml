@@ -1,0 +1,304 @@
+name: MSIX development candidate
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - release/0.1.14-msix-identity
+      - release/0.1.14-source-compliance
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: msix-development-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  source-provenance:
+    if: github.ref == 'refs/heads/release/0.1.14-source-compliance'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: 26.15.0
+      - name: Verify exact retained upstream bytes and locked archive identities
+        run: |
+          node --check scripts/verify-msix-linkage.mjs
+          node --check scripts/collect-msix-source.mjs
+          node scripts/verify-msix-linkage.mjs --source-only
+
+      - name: Check Store identity and storage manifest contract without building a production package
+        shell: bash
+        run: |
+          node --input-type=module -e 'import assert from "node:assert/strict"; import {renderMsixManifest,assertMsixSingleApplication} from "./scripts/lib/msix-manifest.mjs"; const prod=renderMsixManifest({mode:"prod",env:{},applicationVersion:"0.1.14"}), dev=renderMsixManifest({mode:"dev",env:{},applicationVersion:"0.1.14"}); assert.equal(prod.identity.name,"dwbot.dwbot"); assert.equal(prod.identity.publisher,"CN=05B2F5E6-AC45-4AD0-A80F-D968736A980A"); assert.equal(prod.packageVersion,"1.1.14.0"); assert.equal(dev.identity.name,"DWBOT.DevTest"); assert.notEqual(prod.identity.publisher,dev.identity.publisher); assert(prod.manifest.includes("<desktop6:FileSystemWriteVirtualization>disabled</desktop6:FileSystemWriteVirtualization>")); assert(prod.manifest.includes("Name=\"unvirtualizedResources\"")); for(const name of ["DWBOT","dwbot2"]) assert(prod.manifest.includes("$(KnownFolder:LocalAppData)\\"+name+"</virtualization:ExcludedDirectory>")); assert(!dev.manifest.includes("<desktop6:FileSystemWriteVirtualization>")); assert(!dev.manifest.includes("Name=\"unvirtualizedResources\"")); assert(!dev.manifest.includes("<virtualization:ExcludedDirectory>")); assert(prod.manifest.includes("MinVersion=\"10.0.18362.0\"")); for(const rendered of [prod,dev]) {assert(rendered.manifest.includes("Name=\"runFullTrust\"")); assert.equal(assertMsixSingleApplication(rendered.manifest,rendered.readerAlias),1); assert(!rendered.manifest.includes("Id=\"ParticipantReader\"")); assert(rendered.manifest.includes("Executable=\"DWBOTParticipantReader.exe\"")); assert(rendered.manifest.includes("TaskId=\"DWBOTStartupTask\" Enabled=\"false\""));} console.log(JSON.stringify({check:"msix-manifest-storage-contract",productionIdentityMatched:true,developmentIdentityIsolated:true,windows10FallbackDeclared:true,windows11ExclusionsDeclared:true,actualPackagedPersistenceVerified:false,restrictedCapabilityApproved:false,productionQualified:false}));'
+
+  node-security-candidate:
+    if: github.ref == 'refs/heads/release/0.1.14-source-compliance'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Authenticate and verify the published Node 26.15.0 candidate (no runtime update)
+        shell: bash
+        run: |
+          set -euo pipefail
+          work=$(mktemp -d)
+          trap 'rm -rf -- "$work"' EXIT
+          export GNUPGHOME="$work/gnupg"
+          mkdir -m 700 "$GNUPGHOME"
+          fetch() { curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --max-time 240 --max-filesize 536870912 --output "$2" "$1"; }
+          base=https://nodejs.org/dist/v26.15.0
+          fetch https://raw.githubusercontent.com/nodejs/release-keys/481637f813e912c4aa3622d7964ab426c97b8e8d/gpg/pubring.kbx "$GNUPGHOME/trustedkeys.kbx"
+          test "$(git hash-object --no-filters "$GNUPGHOME/trustedkeys.kbx")" = f42ff8dcad7213a059a7b797e110f3532fdf7ea9
+          test "$(wc -c < "$GNUPGHOME/trustedkeys.kbx")" -eq 95960
+          fetch "$base/SHASUMS256.txt" "$work/SHASUMS256.txt"
+          fetch "$base/SHASUMS256.txt.sig" "$work/SHASUMS256.txt.sig"
+          test "$(wc -c < "$work/SHASUMS256.txt")" -lt 1048576
+          test "$(wc -c < "$work/SHASUMS256.txt.sig")" -lt 1048576
+          gpgv --status-fd 1 "$work/SHASUMS256.txt.sig" "$work/SHASUMS256.txt" > "$work/status"
+          test "$(grep -Ec '^\[GNUPG:\] VALIDSIG [A-F0-9]{40,64} ' "$work/status")" -eq 1
+          if grep -Eq '^\[GNUPG:\] (BADSIG|ERRSIG|NO_PUBKEY|REVKEYSIG|EXPKEYSIG|EXPSIG|KEYREVOKED|KEYEXPIRED|SIGEXPIRED)( |$)' "$work/status"; then exit 1; fi
+          fetch "$base/node-v26.15.0-win-x64.zip" "$work/node-v26.15.0-win-x64.zip"
+          fetch "$base/win-x64/node.exe" "$work/node-standalone.exe"
+          fetch "$base/node-v26.15.0.tar.gz" "$work/node-v26.15.0.tar.gz"
+          python3 -I - "$work" "$PWD/third-party/source-materials/node-26.15.0/LICENSE" <<'PY'
+          import hashlib, json, pathlib, re, sys, tarfile, zipfile
+          work, retained = map(pathlib.Path, sys.argv[1:])
+          expected = {
+              'node-v26.15.0-win-x64.zip': '879421a4c4fc4c77a55c8e12ac1e1dadb3c4d4a52292d89d86a853468ba97f53',
+              'win-x64/node.exe': '833569f1bb586ea2e7547383f02b5f1fc3fb70fd9204399c40625603c3794588',
+              'node-v26.15.0.tar.gz': '8f9969be7f77b5814ac1981cd1f1c1b5bb1dce45f48f9d7632670f41611c648c',
+              'node-v26.15.0-x64.msi': '602cbdabc96eee5791ce5240c335d93932787ce746d35a48016ac16ddd734ca4'
+          }
+          sums = (work/'SHASUMS256.txt').read_text(encoding='ascii').splitlines()
+          for name, digest in expected.items():
+              matches = [s for s in sums if s.endswith('  '+name)]
+              assert matches == [digest+'  '+name], name
+          def filehash(p):
+              with p.open('rb') as f: return hashlib.file_digest(f, 'sha256').hexdigest()
+          for name in ('node-v26.15.0-win-x64.zip','node-v26.15.0.tar.gz'):
+              assert filehash(work/name) == expected[name], name
+          assert filehash(work/'node-standalone.exe') == expected['win-x64/node.exe'], 'Standalone Windows executable checksum mismatch'
+          with zipfile.ZipFile(work/'node-v26.15.0-win-x64.zip') as z:
+              names = z.namelist()
+              def member(name):
+                  full = 'node-v26.15.0-win-x64/'+name
+                  assert names.count(full)==1
+                  row = z.getinfo(full)
+                  assert 0 < row.file_size < 256*1024*1024
+                  return row
+              exe = member('node.exe')
+              # The signed ZIP authenticates its own executable, not the separate download.
+              with z.open(exe) as f: zip_exe_hash = hashlib.file_digest(f,'sha256').hexdigest()
+              winlic = z.read(member('LICENSE'))
+          with tarfile.open(work/'node-v26.15.0.tar.gz','r:gz') as t:
+              members = [m for m in t if m.name in ('node-v26.15.0/LICENSE','node-v26.15.0/deps/sqlite/sqlite3.h')]
+              def read_member(name):
+                  ms=[m for m in members if m.name==name]
+                  assert len(ms)==1 and ms[0].isfile() and 0<ms[0].size<8*1024*1024
+                  return t.extractfile(ms[0]).read()
+              srcl = read_member('node-v26.15.0/LICENSE')
+              header = read_member('node-v26.15.0/deps/sqlite/sqlite3.h')
+          assert srcl == retained.read_bytes(), 'Official source LICENSE differs from retained commit'
+          sqlite = re.search(rb'^#define SQLITE_VERSION\s+"([^"]+)"',header,re.M)
+          assert sqlite and sqlite.group(1)==b'3.54.1'
+          signer=re.search(r'^\[GNUPG:\] VALIDSIG ([A-F0-9]{40,64}) ',(work/'status').read_text(),re.M).group(1)
+          print(json.dumps({'check':'node-security-candidate','version':'26.15.0','signerFingerprint':signer,'signedShasumsSha256':filehash(work/'SHASUMS256.txt'),'signatureSha256':filehash(work/'SHASUMS256.txt.sig'),'zipSha256':expected['node-v26.15.0-win-x64.zip'],'zipBytes':(work/'node-v26.15.0-win-x64.zip').stat().st_size,'zipNodeExeSha256':zip_exe_hash,'zipNodeExeBytes':exe.file_size,'standaloneNodeExeSha256':expected['win-x64/node.exe'],'standaloneNodeExeBytes':(work/'node-standalone.exe').stat().st_size,'zipAndStandaloneExeIdentical':zip_exe_hash==expected['win-x64/node.exe'],'sourceSha256':expected['node-v26.15.0.tar.gz'],'sourceBytes':(work/'node-v26.15.0.tar.gz').stat().st_size,'windowsLicenseSha256':hashlib.sha256(winlic).hexdigest(),'windowsLicenseBytes':len(winlic),'sourceLicenseMatched':True,'sourceSqliteVersion':'3.54.1','windowsExecutableRun':False,'runtimePinsUpdated':False,'productionQualified':False},separators=(',',':')))
+          PY
+
+  stage-windows:
+    runs-on: windows-2025
+    timeout-minutes: 90
+    outputs:
+      stage-sha256: ${{ steps.stage-pin.outputs.sha256 }}
+      artifact-id: ${{ steps.stage-upload.outputs.artifact-id }}
+    steps:
+      - name: Check out exact source revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up pinned Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26.15.0
+          cache: npm
+
+      - name: Set up pinned Python build host
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: 3.15.2
+
+      - name: Install locked Node dependencies
+        run: npm ci
+
+      - name: Prepare pinned test runtimes
+        shell: pwsh
+        run: |
+          ./scripts/prepare-signpath-runtimes.ps1
+          ./scripts/stage-windows-runtime-root.ps1 -OutputDirectory "$PWD/packaging/windows/dist/runtime-root-ci" -RequireVerifiedNodeShasums
+          $dist = Join-Path $PWD 'packaging/windows/dist'
+          $runtime = Join-Path $dist 'runtime-root-ci'
+          $readerTestRoot = Join-Path $dist 'application-stage-r103'
+          $replayTestRoot = Join-Path $dist 'application-stage-final-candidate'
+          foreach ($target in @($readerTestRoot, $replayTestRoot)) {
+            if (Test-Path -LiteralPath $target) { throw 'Refusing to overwrite an existing regression runtime directory.' }
+            New-Item -ItemType Directory -Path $target | Out-Null
+          }
+          Copy-Item -LiteralPath (Join-Path $runtime 'node') -Destination $readerTestRoot -Recurse -ErrorAction Stop
+          Copy-Item -LiteralPath (Join-Path $runtime 'python') -Destination $replayTestRoot -Recurse -ErrorAction Stop
+
+      - name: Run repository test suite
+        shell: pwsh
+        run: |
+          # Resolve the runner's Local AppData path before creating isolated test storage.
+          # Do not use RUNNER_TEMP: it may be on a different volume outside LOCALAPPDATA.
+          $localAppData = node -e "process.stdout.write(require('node:fs').realpathSync.native(process.env.LOCALAPPDATA))"
+          if ($LASTEXITCODE -ne 0 -or -not [IO.Path]::IsPathFullyQualified($localAppData)) { throw 'Could not resolve runner LOCALAPPDATA.' }
+          $testTemp = Join-Path $localAppData "dwbot-regression-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT"
+          if (Test-Path -LiteralPath $testTemp) { throw 'Refusing to reuse an existing regression profile.' }
+          New-Item -ItemType Directory -Path $testTemp -ErrorAction Stop | Out-Null
+          $env:TEMP = $testTemp
+          $env:TMP = $testTemp
+          npm.cmd test
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Verify Sharp and lxml native PE linkage from locked Windows inputs
+        if: github.ref == 'refs/heads/release/0.1.14-source-compliance'
+        run: node scripts/verify-msix-linkage.mjs --windows-inputs
+
+      - name: Verify isolated DLL replacement, image processing and integrity rejection
+        if: github.ref == 'refs/heads/release/0.1.14-source-compliance'
+        run: node scripts/verify-msix-linkage.mjs --windows-replacement
+
+      - name: Inspect Windows App Certification Kit host readiness (no install or certification)
+        if: github.ref == 'refs/heads/release/0.1.14-source-compliance'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $os = Get-CimInstance Win32_OperatingSystem
+          $session = [Diagnostics.Process]::GetCurrentProcess().SessionId
+          $principal = [Security.Principal.WindowsPrincipal]::new([Security.Principal.WindowsIdentity]::GetCurrent())
+          $admin = $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+          $kits = Join-Path ([Environment]::GetFolderPath('ProgramFilesX86')) 'Windows Kits\10\App Certification Kit'
+          $tool = Join-Path $kits 'appcert.exe'
+          $found = Test-Path -LiteralPath $tool -PathType Leaf
+          $version = $null; $digest = $null; $signature = $null
+          if ($found) {
+            $version = (Get-Item -LiteralPath $tool).VersionInfo.FileVersion
+            $digest = (Get-FileHash -LiteralPath $tool -Algorithm SHA256).Hash.ToLowerInvariant()
+            $signature = (Get-AuthenticodeSignature -LiteralPath $tool).Status.ToString()
+          }
+          $appxCmdlets = @('Add-AppxPackage','Remove-AppxPackage','Get-AppxPackage','Invoke-CommandInDesktopPackage') | ForEach-Object { [ordered]@{name=$_;present=[bool](Get-Command $_ -ErrorAction SilentlyContinue)} }
+          $appxService = Get-Service -Name AppXSvc -ErrorAction SilentlyContinue
+          [ordered]@{check='appx-deployment-host-discovery';cmdlets=@($appxCmdlets);appxServicePresent=[bool]$appxService;appxServiceStatus=$(if($appxService){$appxService.Status.ToString()}else{$null});installedLifecycleExecuted=$false;productionPersistenceVerified=$false} | ConvertTo-Json -Compress -Depth 4
+          $client = ($os.ProductType -eq 1 -and [int]$os.BuildNumber -ge 22000)
+          $active = ($session -ne 0 -and [Environment]::UserInteractive)
+          [ordered]@{check='wack-host-readiness';osCaption=$os.Caption;osVersion=$os.Version;productType=$os.ProductType;sessionId=$session;interactive=$active;elevated=$admin;appcertPresent=$found;appcertVersion=$version;appcertSha256=$digest;authenticodeStatus=$signature;windows11Client=$client;hostPrerequisitesObserved=($client -and $active -and $admin -and $found);certificationExecuted=$false;certificationPassed=$false;productionQualified=$false} | ConvertTo-Json -Compress
+
+      - name: Prepare application stage
+        shell: pwsh
+        run: |
+          node ./scripts/windows-application-stage.js --runtime-stage runtime-root-ci --output application-stage-ci
+      - name: Pin and check the canonical stage
+        id: stage-pin
+        shell: bash
+        run: |
+          node --input-type=module -e 'import {readFileSync,appendFileSync} from "node:fs"; import {createHash} from "node:crypto"; import path from "node:path"; import {verifyCanonicalApplicationStage} from "./scripts/lib/msix-stage.mjs"; const root=path.resolve("packaging/windows/dist/application-stage-ci"); const digest=createHash("sha256").update(readFileSync(path.join(root,"application-stage-manifest.json"))).digest("hex"); const stage=await verifyCanonicalApplicationStage({root,expectedManifestSha256:digest,expectedSourceRevision:process.env.GITHUB_SHA}); if(!stage.files.some(f=>f.path==="src/runtime/msix-startup-preference.mjs")) throw new Error("Missing MSIX runtime adapter"); for(const f of stage.files) if(f.path.split("/").some(part=>part.startsWith(".")) && f.path!=="node_modules/.package-lock.json") throw new Error("Unexpected hidden stage file"); appendFileSync(process.env.GITHUB_OUTPUT,"sha256="+digest+"\n"); console.log(JSON.stringify({sourceRevision:stage.sourceRevision,manifestSha256:digest,files:stage.files.length}));'
+      - name: Validate and reconcile isolated unsigned MSIX on integrated branch (no upload)
+        if: github.ref == 'refs/heads/release/0.1.14-source-compliance'
+        shell: bash
+        env:
+          STAGE_PIN: ${{ steps.stage-pin.outputs.sha256 }}
+        run: |
+          node --input-type=module -e 'import assert from "node:assert/strict"; import path from "node:path"; import {buildMsix,parseMsixArgs} from "./scripts/build-msix.mjs"; const base=["--mode=dev","--stage="+path.resolve("packaging/windows/dist/application-stage-ci"),"--stage-sha256="+process.env.STAGE_PIN,"--source-revision="+process.env.GITHUB_SHA]; const pre=await buildMsix(parseMsixArgs([...base,"--validate-only"])); assert.equal(pre.status,"preflight-only"); assert.equal(pre.pinnedToolVersionsMatch,true); assert.equal(pre.brandingFiles.length,7); assert.equal(pre.applicationCount,1); assert.equal(pre.metadataPreflight.observedBlockedToolMetadataReferences,0); assert.equal(pre.productionQualified,false); console.log(JSON.stringify({check:"integrated-msix-preflight",sourceRevision:pre.sourceRevision,canonicalFileCount:pre.canonicalFileCount,brandingFiles:pre.brandingFiles.length,pinnedToolVersionsMatch:pre.pinnedToolVersionsMatch,productionQualified:false})); const built=await buildMsix(parseMsixArgs([...base,"--output="+path.resolve("packaging/windows/dist/msix-dev-ci"),"--sdk-version=10.0.26100.0"])); assert.equal(built.status,"dev-unsigned"); assert.equal(built.windowsSdkValidated,true); assert.equal(built.signedForDevelopment,false); assert.equal(built.productionQualified,false); assert.deepEqual(built.brandingBuild.files,pre.brandingFiles,"Repeated branding inventory differs"); assert.equal(built.applicationCount,1); assert.equal(built.launcherDpiAwarenessVerified,true); assert.equal(built.metadataValidation.observedBlockedToolMetadataReferences,0); assert.match(built.sourceComplianceLedgerSha256,/^[a-f0-9]{64}$/); assert.equal(built.sourceComplianceLedgerSha256,pre.sourceComplianceLedgerSha256); assert(!built.excludedBuildMetadata.some(row=>row.path.startsWith("third-party/source-materials/"))); assert.equal(built.unpackedLauncherDpiAwarenessVerified,true); assert(!built.payloadFiles.some(row=>row.path.startsWith("third-party/source-materials/"))); assert(built.payloadFiles.some(row=>row.path==="DWBOTParticipantReader.exe")); console.log(JSON.stringify({check:"integrated-msix-pack-unpack",sourceRevision:built.sourceRevision,package:built.package,payloadFiles:built.payloadFiles.length,applicationCount:built.applicationCount,readerAlias:built.readerAlias,excludedBuildMetadata:built.excludedBuildMetadata,metadataValidation:built.metadataValidation,launcherDpiAwarenessVerified:built.launcherDpiAwarenessVerified,unpackedLauncherDpiAwarenessVerified:built.unpackedLauncherDpiAwarenessVerified,sourceComplianceLedgerSha256:built.sourceComplianceLedgerSha256,windowsSdkValidated:true,signedForDevelopment:false,productionQualified:false,uploaded:false}));'
+
+      - name: Transfer canonical stage for gated MSIX development
+        if: github.ref != 'refs/heads/release/0.1.14-source-compliance'
+        id: stage-upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: msix-canonical-stage-${{ github.sha }}-${{ github.run_attempt }}
+          path: packaging/windows/dist/application-stage-ci
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 3
+
+  linux-preflight:
+    if: github.ref != 'refs/heads/release/0.1.14-source-compliance'
+    needs: stage-windows
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Check out exact source revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up pinned Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26.15.0
+          cache: npm
+      - name: Install locked Node dependencies
+        run: npm ci
+      - name: Retrieve the exact Windows stage
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.stage-windows.outputs.artifact-id }}
+          path: packaging/windows/dist/application-stage-ci
+          merge-multiple: true
+          digest-mismatch: error
+      - name: Validate MSIX source and assets on Linux
+        shell: bash
+        env:
+          STAGE_PIN: ${{ needs.stage-windows.outputs.stage-sha256 }}
+        run: |
+          node --input-type=module -e 'import path from "node:path"; import {buildMsix,parseMsixArgs} from "./scripts/build-msix.mjs"; const args=parseMsixArgs(["--mode=dev","--validate-only","--stage="+path.resolve("packaging/windows/dist/application-stage-ci"),"--stage-sha256="+process.env.STAGE_PIN,"--source-revision="+process.env.GITHUB_SHA]); const receipt=await buildMsix(args); if(receipt.status!=="preflight-only"||receipt.pinnedToolVersionsMatch!==true||receipt.brandingFiles.length!==7||receipt.productionQualified!==false) throw new Error("MSIX preflight gate failed"); console.log(JSON.stringify(receipt));'
+
+  windows-msix:
+    if: github.ref != 'refs/heads/release/0.1.14-source-compliance'
+    needs: [stage-windows, linux-preflight]
+    runs-on: windows-2025
+    timeout-minutes: 45
+    steps:
+      - name: Check out exact source revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up pinned Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26.15.0
+          cache: npm
+      - name: Install locked Node dependencies
+        run: npm ci
+      - name: Retrieve the exact verified Windows stage
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.stage-windows.outputs.artifact-id }}
+          path: packaging/windows/dist/application-stage-ci
+          merge-multiple: true
+          digest-mismatch: error
+      - name: Compile and reconcile unsigned development MSIX
+        shell: bash
+        env:
+          STAGE_PIN: ${{ needs.stage-windows.outputs.stage-sha256 }}
+        run: |
+          node --input-type=module -e 'import path from "node:path"; import {buildMsix,parseMsixArgs} from "./scripts/build-msix.mjs"; const args=parseMsixArgs(["--mode=dev","--stage="+path.resolve("packaging/windows/dist/application-stage-ci"),"--stage-sha256="+process.env.STAGE_PIN,"--source-revision="+process.env.GITHUB_SHA,"--output="+path.resolve("packaging/windows/dist/msix-dev-ci"),"--sdk-version=10.0.26100.0"]); try { const receipt=await buildMsix(args); if(receipt.status!=="dev-unsigned"||receipt.windowsSdkValidated!==true||receipt.signedForDevelopment!==false||receipt.productionQualified!==false) throw new Error("Unexpected candidate status"); console.log(JSON.stringify({status:receipt.status,package:receipt.package,sourceRevision:receipt.sourceRevision})); } catch(error) { for(const value of [error.stdout,error.stderr]) if(typeof value==="string"&&value) console.error(value.slice(-4000)); throw error; }'
+      - name: Upload unsigned development package and build receipt
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dwbot-msix-dev-unsigned-${{ github.sha }}-${{ github.run_attempt }}
+          path: |
+            packaging/windows/dist/msix-dev-ci/*.msix
+            packaging/windows/dist/msix-dev-ci/MSIX-BUILD-RECEIPT.json
+          if-no-files-found: error
+          retention-days: 7

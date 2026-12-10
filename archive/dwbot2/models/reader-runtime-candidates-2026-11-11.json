@@ -1,0 +1,393 @@
+{
+  "schemaVersion": 1,
+  "manifestId": "reader-runtime-candidates-2026-11-11",
+  "recordedDate": "2026-11-11",
+  "status": "candidate-inventory; release pins pending",
+  "target": {
+    "operatingSystem": "Windows 11 x64",
+    "node": {
+      "version": "26.15.0",
+      "source": "package.json engines.node and .nvmrc",
+      "status": "active development pin; official Windows x64 ZIP and embedded executable independently authenticated; updated Windows regression and release compatibility review remain required"
+    },
+    "python": {
+      "candidateVersion": "3.11.x",
+      "architecture": "x64",
+      "status": "working assumption only; wheel and adapter compatibility not verified"
+    },
+    "device": "CPU baseline; GPU packages, drivers, and models require a separate compatible profile"
+  },
+  "policy": {
+    "runtimeDownloadsDuringRecognition": false,
+    "modelsStoredInSourceCheckout": false,
+    "sha256RequiredBeforeRelease": true,
+    "releaseRequiresPinnedPackagesAndAssets": true,
+    "settingsAndModelsRemainConfigurable": true,
+    "reservedWorkflowChoicesRemainUnselected": [
+      "provider dispatch order and concurrency",
+      "per-reader post-original image mapping",
+      "transformation order",
+      "OCR.Space options",
+      "PDF workflow position",
+      "measurement thresholds"
+    ]
+  },
+  "readers": {
+    "tesseract-js": {
+      "kind": "local-reader",
+      "adapterPath": "src/ocr/adapters/tesseract-js.js",
+      "compatibilityStatus": "candidate only; package, core, worker, and language data are not installed or runtime-tested",
+      "packages": [
+        {
+          "name": "tesseract.js",
+          "candidateVersion": "7.0.0",
+          "status": "official upstream release candidate",
+          "license": "Apache-2.0",
+          "sourceUrl": "https://github.com/naptha/tesseract.js/releases"
+        },
+        {
+          "name": "tesseract.js-core",
+          "candidateVersion": "7.0.0",
+          "status": "matching major candidate referenced by tesseract.js upstream package metadata",
+          "license": "Apache-2.0",
+          "sourceUrl": "https://github.com/naptha/tesseract.js-core/releases"
+        }
+      ],
+      "runtimeAssets": [
+        {
+          "relativePath": "dist/worker.min.js",
+          "sha256": null,
+          "status": "not installed"
+        },
+        {
+          "relativePath": "tesseract-core.wasm.js",
+          "sha256": null,
+          "status": "not installed"
+        },
+        {
+          "relativePath": "tesseract-core-simd.wasm.js",
+          "sha256": null,
+          "status": "not installed"
+        },
+        {
+          "relativePath": "tesseract-core-lstm.wasm.js",
+          "sha256": null,
+          "status": "not installed"
+        },
+        {
+          "relativePath": "tesseract-core-simd-lstm.wasm.js",
+          "sha256": null,
+          "status": "not installed"
+        }
+      ],
+      "models": [
+        {
+          "role": "language-data",
+          "candidateName": "eng",
+          "relativePath": "eng.traineddata",
+          "candidateSource": "tesseract-ocr/tessdata_best main",
+          "sourceRevision": null,
+          "sha256": null,
+          "license": "Apache-2.0",
+          "status": "candidate source is mutable; pin exact repository revision and file hash before release",
+          "sourceUrl": "https://github.com/tesseract-ocr/tessdata_best"
+        }
+      ],
+      "settings": [
+        {
+          "name": "languages",
+          "value": [
+            "eng"
+          ],
+          "configurable": true
+        },
+        {
+          "name": "pageSegmentationMode",
+          "value": null,
+          "configurable": true
+        },
+        {
+          "name": "langPath",
+          "value": "absolute local path required",
+          "configurable": true
+        },
+        {
+          "name": "corePath",
+          "value": "absolute local path required",
+          "configurable": true
+        },
+        {
+          "name": "workerPath",
+          "value": "absolute local path required",
+          "configurable": true
+        }
+      ],
+      "sources": [
+        "https://github.com/naptha/tesseract.js/releases",
+        "https://github.com/naptha/tesseract.js/blob/master/package.json",
+        "https://github.com/naptha/tesseract.js/blob/master/docs/local-installation.md",
+        "https://github.com/naptha/tesseract.js-core/releases",
+        "https://github.com/tesseract-ocr/tessdata_best"
+      ]
+    },
+    "tesseract-native": {
+      "kind": "local-reader",
+      "adapterPath": "src/ocr/adapters/native-tesseract.js",
+      "compatibilityStatus": "core release candidate identified; exact Windows x64 package and matching traineddata are not installed or verified",
+      "packages": [
+        {
+          "name": "tesseract",
+          "candidateVersion": "5.5.4",
+          "architecture": "Windows x64",
+          "status": "upstream engine candidate; exact Windows distribution and binary hash pending",
+          "license": "Apache-2.0",
+          "sourceUrl": "https://github.com/tesseract-ocr/tesseract/releases",
+          "windowsInstallerGuidance": "Tesseract documentation points Windows users to UB Mannheim installers",
+          "windowsInstallerSourceUrl": "https://github.com/tesseract-ocr/tessdoc/blob/main/Installation.md"
+        }
+      ],
+      "models": [
+        {
+          "role": "language-data",
+          "candidateName": "eng",
+          "relativePath": "eng.traineddata",
+          "candidateSource": "tesseract-ocr/tessdata_best main",
+          "sourceRevision": null,
+          "sha256": null,
+          "license": "Apache-2.0",
+          "status": "candidate source is mutable; pin exact repository revision and file hash before release",
+          "sourceUrl": "https://github.com/tesseract-ocr/tessdata_best"
+        }
+      ],
+      "settings": [
+        {
+          "name": "language",
+          "value": "eng",
+          "configurable": true
+        },
+        {
+          "name": "pageSegmentationMode",
+          "value": null,
+          "configurable": true
+        },
+        {
+          "name": "output",
+          "value": "TSV",
+          "configurable": false
+        },
+        {
+          "name": "executable",
+          "value": "absolute local executable path required",
+          "configurable": true
+        },
+        {
+          "name": "dataDirectory",
+          "value": "private DWBOT temporary directory required",
+          "configurable": true
+        }
+      ],
+      "sources": [
+        "https://github.com/tesseract-ocr/tesseract/releases",
+        "https://github.com/tesseract-ocr/tessdoc/blob/main/Installation.md",
+        "https://github.com/tesseract-ocr/tessdata_best"
+      ]
+    },
+    "paddleocr": {
+      "kind": "local-reader",
+      "adapterPath": "src/ocr/adapters/python-bridge.js and src/ocr/bridges/local_ocr_bridge.py",
+      "compatibilityStatus": "source-backed candidate profile; exact Python/PaddlePaddle Windows CPU wheel combination and downloaded model hashes are pending",
+      "runtime": {
+        "pythonCandidateVersion": "3.11.x",
+        "architecture": "x64",
+        "device": "cpu",
+        "sourceMinimumPython": "3.8",
+        "status": "candidate only; verify Windows wheel support for the pinned package set"
+      },
+      "packages": [
+        {
+          "name": "paddleocr",
+          "candidateVersion": "3.7.0",
+          "status": "official release candidate",
+          "license": "Apache-2.0",
+          "sourceUrl": "https://github.com/PaddlePaddle/PaddleOCR/releases"
+        },
+        {
+          "name": "paddlex[ocr-core]",
+          "candidateVersion": ">=3.7.0,<3.8.0",
+          "status": "upstream compatibility range; exact resolved version pending lock"
+        },
+        {
+          "name": "paddlepaddle",
+          "candidateVersion": ">=3.0.0",
+          "status": "upstream minimum; exact Windows CPU wheel version and hash pending"
+        }
+      ],
+      "models": [
+        {
+          "role": "text-detection",
+          "candidateName": "PP-OCRv6_medium_det",
+          "candidateVersion": "PaddleOCR 3.7.0 default OCR pipeline",
+          "relativePath": "local model directory selected at install",
+          "sourceRevision": "PaddleOCR v3.7.0",
+          "sha256": null,
+          "license": null,
+          "status": "candidate; exact downloaded file and license record required before release",
+          "sourceUrl": "https://github.com/PaddlePaddle/PaddleOCR/blob/v3.7.0/docs/version3.x/pipeline_usage/OCR.en.md"
+        },
+        {
+          "role": "text-recognition",
+          "candidateName": "PP-OCRv6_medium_rec",
+          "candidateVersion": "PaddleOCR 3.7.0 default OCR pipeline",
+          "relativePath": "local model directory selected at install",
+          "sourceRevision": "PaddleOCR v3.7.0",
+          "sha256": null,
+          "license": null,
+          "status": "candidate; exact downloaded file and license record required before release",
+          "sourceUrl": "https://github.com/PaddlePaddle/PaddleOCR/blob/v3.7.0/docs/version3.x/pipeline_usage/OCR.en.md"
+        }
+      ],
+      "settings": [
+        {
+          "name": "device",
+          "value": "cpu",
+          "configurable": true
+        },
+        {
+          "name": "textDetectionModelName",
+          "value": "PP-OCRv6_medium_det",
+          "configurable": true
+        },
+        {
+          "name": "textDetectionModelDir",
+          "value": "explicit local model directory required",
+          "configurable": true
+        },
+        {
+          "name": "textRecognitionModelName",
+          "value": "PP-OCRv6_medium_rec",
+          "configurable": true
+        },
+        {
+          "name": "textRecognitionModelDir",
+          "value": "explicit local model directory required",
+          "configurable": true
+        },
+        {
+          "name": "use_doc_orientation_classify",
+          "value": false,
+          "configurable": true
+        },
+        {
+          "name": "use_doc_unwarping",
+          "value": false,
+          "configurable": true
+        },
+        {
+          "name": "use_textline_orientation",
+          "value": false,
+          "configurable": true
+        }
+      ],
+      "sources": [
+        "https://github.com/PaddlePaddle/PaddleOCR/releases",
+        "https://github.com/PaddlePaddle/PaddleOCR/blob/v3.7.0/pyproject.toml",
+        "https://github.com/PaddlePaddle/PaddleOCR/blob/v3.7.0/docs/version3.x/pipeline_usage/OCR.en.md",
+        "https://github.com/PaddlePaddle/PaddleOCR/blob/v3.7.0/docs/version3.x/installation.en.md"
+      ]
+    },
+    "openocr": {
+      "kind": "local-reader",
+      "adapterPath": "src/ocr/adapters/python-bridge.js and src/ocr/bridges/local_ocr_bridge.py",
+      "compatibilityStatus": "unverified",
+      "compatibilityNote": "The official 0.1.5 quick start documents OpenOCR(mode='mobile', backend='onnx') and ONNX inference, but does not document the custom ONNX model-path constructor arguments currently sent by the bridge. Verify or adjust the bridge against the pinned wheel before enabling this reader.",
+      "runtime": {
+        "pythonCandidateVersion": "3.11.x",
+        "architecture": "x64",
+        "device": "cpu",
+        "sourceMinimumPython": "3.8",
+        "status": "candidate only; verify Windows ONNX Runtime wheel compatibility"
+      },
+      "packages": [
+        {
+          "name": "openocr-python",
+          "candidateVersion": "0.1.5",
+          "status": "official installation example; not installed or pinned in a Python lock",
+          "license": "Apache-2.0",
+          "sourceUrl": "https://github.com/Topdu/OpenOCR/blob/main/docs/openocr.md"
+        },
+        {
+          "name": "onnxruntime",
+          "candidateVersion": null,
+          "status": "CPU runtime required by ONNX candidate; exact version and wheel hash pending"
+        }
+      ],
+      "models": [
+        {
+          "role": "text-detection",
+          "candidateName": "openocr_det_model.onnx",
+          "candidateVersion": "develop0.0.1; mobile RepViT detector",
+          "relativePath": "explicit local ONNX model path required",
+          "sourceRevision": "develop0.0.1",
+          "sha256": null,
+          "license": null,
+          "status": "candidate; downloaded asset hash and model license review required before release",
+          "sourceUrl": "https://github.com/Topdu/OpenOCR/releases/tag/develop0.0.1"
+        },
+        {
+          "role": "text-recognition",
+          "candidateName": "openocr_rec_model.onnx",
+          "candidateVersion": "develop0.0.1; mobile RepSVTR recognizer",
+          "relativePath": "explicit local ONNX model path required",
+          "sourceRevision": "develop0.0.1",
+          "sha256": null,
+          "license": null,
+          "status": "candidate; downloaded asset hash and model license review required before release",
+          "sourceUrl": "https://github.com/Topdu/OpenOCR/releases/tag/develop0.0.1"
+        }
+      ],
+      "settings": [
+        {
+          "name": "task",
+          "value": "ocr",
+          "configurable": true
+        },
+        {
+          "name": "mode",
+          "value": "mobile",
+          "configurable": true
+        },
+        {
+          "name": "backend",
+          "value": "onnx",
+          "configurable": true
+        },
+        {
+          "name": "device",
+          "value": "cpu",
+          "configurable": true
+        },
+        {
+          "name": "auto_download",
+          "value": false,
+          "configurable": false
+        },
+        {
+          "name": "onnxDetModelPath",
+          "value": "explicit local model path required",
+          "configurable": true
+        },
+        {
+          "name": "onnxRecModelPath",
+          "value": "explicit local model path required",
+          "configurable": true
+        }
+      ],
+      "sources": [
+        "https://github.com/Topdu/OpenOCR/blob/main/docs/openocr.md",
+        "https://github.com/Topdu/OpenOCR/blob/main/QUICKSTART.md",
+        "https://github.com/Topdu/OpenOCR/releases/tag/develop0.0.1",
+        "https://github.com/Topdu/OpenOCR/blob/main/setup.py"
+      ]
+    }
+  }
+}

@@ -1,0 +1,4711 @@
+{
+  "schemaVersion": 1,
+  "registryVersion": "2026-11-13.13",
+  "title": "DWBOT Tournament Setup Questionnaire",
+  "sourceMatrix": "docs/sources/YOLODOCUMENTS-SOURCE-REVIEW.md",
+  "sources": [
+    {
+      "id": "project-plan",
+      "name": "dwbotPlans.txt",
+      "status": "project_requirement"
+    },
+    {
+      "id": "user-scoring-governance-2026-11-12",
+      "name": "User-confirmed scoring scope and event-night rule (2026-11-12)",
+      "status": "current_non_overridable_project_rule"
+    },
+    {
+      "id": "rules-example",
+      "name": "yolo_rules_xmpl.docx",
+      "status": "unapproved_example"
+    },
+    {
+      "id": "pilot-example",
+      "name": "yolo_event.docx",
+      "status": "unapproved_example"
+    },
+    {
+      "id": "description-summary",
+      "name": "yolo_description.pdf",
+      "status": "clipped_summary_unapproved"
+    },
+    {
+      "id": "workbook-notes",
+      "name": "how yolo wkbk work discord.txt",
+      "status": "scenario_explanation_unapproved"
+    },
+    {
+      "id": "scoring-guide",
+      "name": "yolo scoring guide discord.txt",
+      "status": "scenario_explanation_unapproved"
+    },
+    {
+      "id": "discord-summary",
+      "name": "yolo summary discord.txt",
+      "status": "conflicting_summary_unapproved"
+    },
+    {
+      "id": "central-yolo-collection",
+      "name": "DWBOT yoloDocuments source collection",
+      "status": "user_designated_ground_truth_collection"
+    },
+    {
+      "id": "participant-general-rules-v322",
+      "name": "General Tournament Rule Set — Participant Guide Chapter 1 (v3.22 package; embedded v3.19 filename)",
+      "status": "governing_general_rule_source"
+    },
+    {
+      "id": "operations-decisions-v322",
+      "name": "Event Operations Manual Appendix A Decision Register D01-D52 (v3.22 package; embedded v3.19 filename)",
+      "status": "governing_admin_decision_catalog"
+    },
+    {
+      "id": "v317-package",
+      "name": "Grand Tournament Instruction Set v3.17 Reorganized Release Package",
+      "status": "historical_superseded_or_conflicting_source"
+    },
+    {
+      "id": "admiralty-future",
+      "name": "Admiralty handbook, narratives, mock tournament proposals and visuals",
+      "status": "future_narrative_reference_not_tournament_rules"
+    },
+    {
+      "id": "tier-x-cb-strategy-future",
+      "name": "Tier X Clan Battles Competitive Strategy",
+      "status": "future_strategy_reference_not_tournament_rules"
+    },
+    {
+      "id": "admiralty-proposals",
+      "name": "Admiralty × YOLO draft/mock narrative materials",
+      "status": "proposal_or_mock_material_not_approved_tournament_rules"
+    },
+    {
+      "id": "legacy-grand-yolo-html-v1.3",
+      "name": "grandYoloInstruct.html — revision 1.3, Pilot/Full lifecycle and scoring draft",
+      "status": "mixed_audience_draft_unverified_implementation_claims"
+    }
+  ],
+  "discoveryScreenId": "general-discovery",
+  "eventShapePaths": {
+    "one_night_pilot": [
+      "calendar",
+      "match-structure",
+      "maps-modes",
+      "teams-bots",
+      "ships-mods",
+      "registration-eligibility",
+      "scoring-prizes",
+      "scoring-coefficients-damage",
+      "scoring-coefficients-kills",
+      "scoring-coefficients-classWeights",
+      "evidence-requirements-screenshots",
+      "evidence-requirements-files",
+      "evidence-incidents",
+      "discord-operations",
+      "publication",
+      "final-review"
+    ],
+    "single_event": [
+      "calendar",
+      "match-structure",
+      "maps-modes",
+      "teams-bots",
+      "ships-mods",
+      "registration-eligibility",
+      "scoring-prizes",
+      "scoring-coefficients-damage",
+      "scoring-coefficients-kills",
+      "scoring-coefficients-classWeights",
+      "evidence-requirements-screenshots",
+      "evidence-requirements-files",
+      "evidence-incidents",
+      "discord-operations",
+      "publication",
+      "final-review"
+    ],
+    "recurring_series": [
+      "calendar",
+      "season-structure",
+      "match-structure",
+      "advancement",
+      "maps-modes",
+      "teams-bots",
+      "ships-mods",
+      "registration-eligibility",
+      "scoring-prizes",
+      "scoring-coefficients-damage",
+      "scoring-coefficients-kills",
+      "scoring-coefficients-classWeights",
+      "evidence-requirements-screenshots",
+      "evidence-requirements-files",
+      "evidence-incidents",
+      "discord-operations",
+      "publication",
+      "final-review"
+    ],
+    "multi_week_season": [
+      "calendar",
+      "season-structure",
+      "match-structure",
+      "advancement",
+      "maps-modes",
+      "teams-bots",
+      "ships-mods",
+      "registration-eligibility",
+      "scoring-prizes",
+      "scoring-coefficients-damage",
+      "scoring-coefficients-kills",
+      "scoring-coefficients-classWeights",
+      "evidence-requirements-screenshots",
+      "evidence-requirements-files",
+      "evidence-incidents",
+      "discord-operations",
+      "publication",
+      "final-review"
+    ],
+    "custom_calendar": [
+      "calendar",
+      "season-structure",
+      "match-structure",
+      "advancement",
+      "maps-modes",
+      "teams-bots",
+      "ships-mods",
+      "registration-eligibility",
+      "scoring-prizes",
+      "scoring-coefficients-damage",
+      "scoring-coefficients-kills",
+      "scoring-coefficients-classWeights",
+      "evidence-requirements-screenshots",
+      "evidence-requirements-files",
+      "evidence-incidents",
+      "discord-operations",
+      "publication",
+      "final-review"
+    ]
+  },
+  "optionalScreens": [
+    {
+      "screenId": "scoring-side-prizes",
+      "questionId": "side_prizes_enabled",
+      "choiceId": "yes",
+      "afterScreenId": "scoring-prizes"
+    },
+    {
+      "screenId": "scoring-coefficients-race",
+      "questionId": "includes_race",
+      "choiceId": "yes",
+      "afterScreenId": "scoring-prizes"
+    },
+    {
+      "screenId": "scoring-coefficients-grand",
+      "questionId": "phase_profile",
+      "choiceId": "regular_postseason_final",
+      "afterScreenId": "scoring-prizes"
+    },
+    {
+      "screenId": "training-room",
+      "questionId": "uses_training_room",
+      "choiceId": "yes",
+      "afterScreenId": "registration-eligibility"
+    },
+    {
+      "screenId": "race",
+      "questionId": "includes_race",
+      "choiceId": "yes",
+      "afterScreenId": "scoring-prizes"
+    },
+    {
+      "screenId": "streaming",
+      "questionId": "streaming_enabled",
+      "choiceId": "yes",
+      "afterScreenId": "discord-operations"
+    },
+    {
+      "screenId": "viewer-hosting",
+      "questionId": "wants_participant_viewer",
+      "choiceId": "yes",
+      "afterScreenId": "publication"
+    },
+    {
+      "screenId": "viewer-signed-updates",
+      "questionId": "participant_viewer_sync_methods",
+      "choiceId": "signed_update",
+      "afterScreenId": "viewer-hosting"
+    },
+    {
+      "screenId": "viewer-live-connection",
+      "questionId": "participant_viewer_sync_methods",
+      "choiceId": "live_gateway",
+      "afterScreenId": "viewer-hosting"
+    },
+    {
+      "screenId": "viewer-direct-connection",
+      "questionId": "participant_connection_mode",
+      "choiceId": "direct_port_forward",
+      "afterScreenId": "viewer-live-connection"
+    },
+    {
+      "screenId": "viewer-tunnel-connection",
+      "questionId": "participant_connection_mode",
+      "choiceId": "managed_tunnel",
+      "afterScreenId": "viewer-live-connection"
+    },
+    {
+      "questionId": "direct_forwarding_method",
+      "choiceId": "manual_router_forward",
+      "screenId": "viewer-direct-port-forward-steps",
+      "afterScreenId": "viewer-direct-connection"
+    }
+  ],
+  "screens": [
+    {
+      "id": "general-discovery",
+      "stage": "general",
+      "title": "General Event Discovery",
+      "sourceTopic": "Event shape and calendar",
+      "questions": [
+        {
+          "id": "event_shape",
+          "answerType": "choice",
+          "required": true,
+          "prompt": "What kind of tournament are you planning?",
+          "sourceTopic": "Event shape and calendar",
+          "sourceRefs": [
+            "project-plan",
+            "central-yolo-collection",
+            "operations-decisions-v322",
+            "participant-general-rules-v322",
+            "legacy-grand-yolo-html-v1.3"
+          ],
+          "options": [
+            {
+              "id": "one_night_pilot",
+              "label": "One-night Pilot",
+              "status": "project_choice",
+              "sourceRefs": [
+                "project-plan"
+              ],
+              "requiresDetail": false
+            },
+            {
+              "id": "single_event",
+              "label": "One scheduled event",
+              "status": "project_choice",
+              "sourceRefs": [
+                "project-plan"
+              ],
+              "requiresDetail": false
+            },
+            {
+              "id": "recurring_series",
+              "label": "Recurring events on a chosen schedule",
+              "status": "project_choice",
+              "sourceRefs": [
+                "project-plan"
+              ],
+              "requiresDetail": false
+            },
+            {
+              "id": "multi_week_season",
+              "label": "Multi-week season with regular season, postseason, and final Grand Yolo",
+              "status": "project_choice",
+              "sourceRefs": [
+                "project-plan"
+              ],
+              "requiresDetail": false
+            },
+            {
+              "id": "custom_calendar",
+              "label": "Custom calendar or phase structure",
+              "status": "host_defined",
+              "sourceRefs": [
+                "project-plan"
+              ],
+              "requiresDetail": true
+            }
+          ],
+          "governingClauseRefs": [
+            "G1.2",
+            "G1.3",
+            "D01",
+            "D17",
+            "D18",
+            "D52"
+          ]
+        },
+        {
+          "id": "schedule_pattern",
+          "answerType": "choice",
+          "required": true,
+          "prompt": "How should sessions be scheduled?",
+          "sourceTopic": "Event shape and calendar",
+          "sourceRefs": [
+            "project-plan",
+            "rules-example",
+            "discord-summary",
+            "central-yolo-collection",
+            "operations-decisions-v322",
+            "participant-general-rules-v322",
+            "legacy-grand-yolo-html-v1.3"
+          ],
+          "options": [
+            {
+              "id": "single_date",
+              "label": "One date",
+              "status": "project_choice",
+              "sourceRefs": [
+                "project-plan"
+              ],
+              "requiresDetail": false
+            },
+            {
+              "id": "weekly",
+              "label": "Weekly, with weekday, start time, and occurrence count or end date",
+              "status": "project_choice",
+              "sourceRefs": [
+                "project-plan"
+              ],
+              "requiresDetail": true
+            },
+            {
+              "id": "biweekly",
+              "label": "Every two weeks, with start and occurrence count or end date",
+              "status": "project_choice",
+              "sourceRefs": [
+                "project-plan"
+              ],
+              "requiresDetail": true
+            },
+            {
+              "id": "listed_dates",
+              "label": "A list of individual dates",
+              "status": "project_choice",
+              "sourceRefs": [
+                "project-plan"
+              ],
+              "requiresDetail": true
+            },
+            {
+              "id": "custom_recurrence",
+              "label": "Another recurrence pattern",
+              "status": "host_defined",
+              "sourceRefs": [
+                "project-plan"
+              ],
+              "requiresDetail": true
+            }
+          ],
+          "governingClauseRefs": [
+            "G1.2",
+            "G1.3",
+            "D17",
+            "D18",
+            "D52"
+          ]
+        },
+        {
+          "id": "phase_profile",
+          "answerType": "choice",
+          "required": true,
+          "prompt": "Which broad phases are planned?",
+          "sourceTopic": "Event shape and calendar",
+          "sourceRefs": [
+            "project-plan",
+            "rules-example",
+            "description-summary",
+            "central-yolo-collection",
+            "operations-decisions-v322",
+            "participant-general-rules-v322",
+            "legacy-grand-yolo-html-v1.3"
+          ],
+          "options": [
+            {
+              "id": "pilot_only",
+              "label": "Pilot only",
+              "status": "project_choice",
+              "sourceRefs": [
+                "project-plan"
+              ],
+              "requiresDetail": false
+            },
+            {
+              "id": "regular_only",
+              "label": "Regular events only",
+              "status": "host_choice",
+              "sourceRefs": [
+                "project-plan"
+              ],
+              "requiresDetail": false
+            },
+            {
+              "id": "regular_postseason_final",
+              "label": "Regular season, postseason, final Grand Yolo",
+              "status": "project_choice",
+              "sourceRefs": [
+                "project-plan"
+              ],
+              "requiresDetail": false
+            },
+            {
+              "id": "custom_phases",
+              "label": "Other phases",
+              "status": "host_defined",
+              "sourceRefs": [
+                "project-plan"
+              ],
+              "requiresDetail": true
+            }
+          ],
+          "governingClauseRefs": [
+            "G1.2",
+            "D18",
+            "D19",
+            "D52"
+          ]
+        },
+        {
+          "id": "timezone",
+          "answerType": "text",
+          "required": true,
+          "maxLength": 100,
+          "prompt": "What IANA time zone should DWBOT use?",
+          "sourceTopic": "Event shape and calendar",
+          "sourceRefs": [
+            "project-plan",
+            "central-yolo-collection",
+            "operations-decisions-v322",
+            "participant-general-rules-v322"
+          ],
+          "governingClauseRefs": [
+            "G1.2",
+            "G1.3",
+            "D17",
+            "D52"
+          ]
+        },
+        {
+          "id": "expected_scale",
+          "answerType": "text",
+          "required": true,
+          "maxLength": 300,
+          "prompt": "About how many participants, teams, and reserve players do you expect?",
+          "sourceTopic": "Registration, eligibility, teams",
+          "sourceRefs": [
+            "rules-example",
+            "pilot-example",
+            "project-plan",
+            "central-yolo-collection",
+            "operations-decisions-v322"
+          ],
+          "governingClauseRefs": [
+            "D02",
+            "D03",
+            "D04",
+            "D05",
+            "D07",
+            "D28"
+          ]
+        },
+        {
+          "id": "uses_training_room",
+          "answerType": "choice",
+          "required": true,
+          "prompt": "Will matches use Training Rooms?",
+          "sourceTopic": "Training Room and room setup",
+          "sourceRefs": [
+            "rules-example",
+            "pilot-example",
+            "central-yolo-collection",
+            "operations-decisions-v322",
+            "participant-general-rules-v322"
+          ],
+          "options": [
+            {
+              "id": "yes",
+              "label": "Yes",
+              "status": "host_choice",
+              "sourceRefs": [
+                "rules-example",
+                "pilot-example"
+              ],
+              "requiresDetail": false
+            },
+            {
+              "id": "no",
+              "label": "No",
+              "status": "host_choice",
+              "sourceRefs": [
+                "project-plan"
+              ],
+              "requiresDetail": false
+            }
+          ],
+          "defaultChoiceId": "yes",
+          "governingClauseRefs": [
+            "G1.4",
+            "G1.5",
+            "D23",
+            "D24",
+            "D25",
+            "D26",
+            "D27",
+            "D28",
+            "D29",
+            "D30",
+            "D31",
+            "D32",
+            "D33"
+          ]
+        },
+        {
+          "id": "includes_race",
+          "answerType": "choice",
+          "required": true,
+          "prompt": "Will the event include a separate Race activity?",
+          "sourceTopic": "Optional Race",
+          "sourceRefs": [
+            "rules-example",
+            "pilot-example",
+            "workbook-notes"
+          ],
+          "options": [
+            {
+              "id": "yes",
+              "label": "Yes",
+              "status": "host_choice",
+              "sourceRefs": [
+                "rules-example",
+                "pilot-example"
+              ],
+              "requiresDetail": false
+            },
+            {
+              "id": "no",
+              "label": "No",
+              "status": "host_choice",
+              "sourceRefs": [
+                "project-plan"
+              ],
+              "requiresDetail": false
+            }
+          ],
+          "governingClauseRefs": []
+        },
+        {
+          "id": "streaming_enabled",
+          "answerType": "choice",
+          "required": true,
+          "prompt": "Will the tournament be streamed?",
+          "sourceTopic": "Discord, streaming, and publication",
+          "sourceRefs": [
+            "rules-example",
+            "pilot-example",
+            "central-yolo-collection",
+            "operations-decisions-v322"
+          ],
+          "options": [
+            {
+              "id": "yes",
+              "label": "Yes",
+              "status": "host_choice",
+              "sourceRefs": [
+                "rules-example",
+                "pilot-example"
+              ],
+              "requiresDetail": false
+            },
+            {
+              "id": "no",
+              "label": "No",
+              "status": "host_choice",
+              "sourceRefs": [
+                "project-plan"
+              ],
+              "requiresDetail": false
+            }
+          ],
+          "governingClauseRefs": [
+            "D32",
+            "D48"
+          ]
+        },
+        {
+          "id": "wants_participant_viewer",
+          "answerType": "choice",
+          "required": true,
+          "defaultChoiceId": "yes",
+          "prompt": "Offer participants a local read-only viewer for signed tournament updates shared through Discord?",
+          "sourceTopic": "Discord, streaming, and publication",
+          "sourceRefs": [
+            "project-plan",
+            "central-yolo-collection",
+            "operations-decisions-v322"
+          ],
+          "options": [
+            {
+              "id": "yes",
+              "label": "Yes, use signed update files or text shared through Discord",
+              "status": "host_choice",
+              "sourceRefs": [
+                "project-plan"
+              ],
+              "requiresDetail": false
+            },
+            {
+              "id": "no",
+              "label": "No, use Discord as the remote participant view",
+              "status": "host_choice",
+              "sourceRefs": [
+                "project-plan"
+              ],
+              "requiresDetail": false
+            }
+          ],
+          "governingClauseRefs": [
+            "D09",
+            "D11",
+            "D15"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "calendar",
+      "stage": "specific",
+      "title": "Calendar and operating window",
+      "sourceTopic": "Event shape and calendar",
+      "questions": [
+        {
+          "id": "event_dates",
+          "answerType": "text",
+          "required": true,
+          "maxLength": 2000,
+          "prompt": "Enter each date or occurrence, local start and end times, setup and closeout windows, and any exceptions.",
+          "sourceTopic": "Event shape and calendar",
+          "sourceRefs": [
+            "rules-example",
+            "pilot-example",
+            "project-plan",
+            "central-yolo-collection",
+            "operations-decisions-v322",
+            "participant-general-rules-v322",
+            "legacy-grand-yolo-html-v1.3"
+          ],
+          "governingClauseRefs": [
+            "G1.2",
+            "G1.3",
+            "D17",
+            "D52"
+          ]
+        },
+        {
+          "id": "registration_checkin",
+          "answerType": "text",
+          "required": true,
+          "maxLength": 1500,
+          "prompt": "Set registration opening/closing, check-in, late arrival, and roster lock timing.",
+          "sourceTopic": "Registration, eligibility, teams",
+          "sourceRefs": [
+            "rules-example",
+            "pilot-example",
+            "central-yolo-collection",
+            "operations-decisions-v322",
+            "participant-general-rules-v322"
+          ],
+          "governingClauseRefs": [
+            "G1.2",
+            "G1.3",
+            "D02",
+            "D04",
+            "D09",
+            "D17",
+            "D34",
+            "D35",
+            "D36"
+          ]
+        },
+        {
+          "id": "session_timing",
+          "answerType": "text",
+          "required": true,
+          "maxLength": 1500,
+          "prompt": "Set game intervals, breaks, expected session length, and the confirmed event operating window. Source estimates of about two hours and about two or three hours are unapproved estimates.",
+          "sourceTopic": "Event shape and calendar",
+          "sourceRefs": [
+            "rules-example",
+            "pilot-example",
+            "description-summary",
+            "discord-summary",
+            "central-yolo-collection",
+            "operations-decisions-v322",
+            "participant-general-rules-v322"
+          ],
+          "governingClauseRefs": [
+            "G1.2",
+            "G1.5",
+            "D17",
+            "D27",
+            "D34",
+            "D38",
+            "D52"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "season-structure",
+      "stage": "specific",
+      "title": "Season phases and occurrence structure",
+      "sourceTopic": "Rounds, games, and series",
+      "questions": [
+        {
+          "id": "phase_dates_and_order",
+          "answerType": "text",
+          "required": true,
+          "maxLength": 3000,
+          "prompt": "List each phase and occurrence in order, with dates, entry rules, and start/end conditions.",
+          "sourceTopic": "Event shape and calendar",
+          "sourceRefs": [
+            "rules-example",
+            "description-summary",
+            "discord-summary",
+            "project-plan",
+            "central-yolo-collection",
+            "operations-decisions-v322",
+            "participant-general-rules-v322"
+          ],
+          "governingClauseRefs": [
+            "G1.2",
+            "D17",
+            "D18",
+            "D22",
+            "D49",
+            "D52"
+          ]
+        },
+        {
+          "id": "regular_season_weeks",
+          "answerType": "text",
+          "required": true,
+          "maxLength": 1000,
+          "prompt": "Specify regular-season weeks or occurrence count, including any missing-week or reschedule policy.",
+          "sourceTopic": "Event shape and calendar",
+          "sourceRefs": [
+            "rules-example",
+            "project-plan",
+            "central-yolo-collection",
+            "operations-decisions-v322"
+          ],
+          "governingClauseRefs": [
+            "D17",
+            "D18",
+            "D20",
+            "D21",
+            "D22",
+            "D52"
+          ]
+        },
+        {
+          "id": "postseason_qualification",
+          "answerType": "text",
+          "required": true,
+          "maxLength": 2000,
+          "prompt": "Specify whether a postseason exists and exactly how participants qualify; choose an explicit no-postseason answer if none.",
+          "sourceTopic": "Advancement and seeding",
+          "sourceRefs": [
+            "project-plan",
+            "central-yolo-collection",
+            "operations-decisions-v322"
+          ],
+          "governingClauseRefs": [
+            "D18",
+            "D20",
+            "D21",
+            "D22",
+            "D50",
+            "D52"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "match-structure",
+      "stage": "specific",
+      "title": "Rounds, games, and series",
+      "sourceTopic": "Rounds, games, and series",
+      "questions": [
+        {
+          "id": "rounds_and_games",
+          "answerType": "text",
+          "required": true,
+          "maxLength": 3000,
+          "prompt": "Specify rounds, games per occurrence/round/player, whether all teams play each round, and whether seven games is a cap, target, or estimate.",
+          "sourceTopic": "Rounds, games, and series",
+          "sourceRefs": [
+            "rules-example",
+            "pilot-example",
+            "description-summary",
+            "discord-summary",
+            "central-yolo-collection",
+            "operations-decisions-v322",
+            "participant-general-rules-v322",
+            "legacy-grand-yolo-html-v1.3"
+          ],
+          "governingClauseRefs": [
+            "G1.2",
+            "G1.4",
+            "D18",
+            "D19",
+            "D21",
+            "D27",
+            "D52"
+          ]
+        },
+        {
+          "id": "series_format",
+          "answerType": "choice",
+          "required": true,
+          "prompt": "Choose the format for each match series.",
+          "sourceTopic": "Rounds, games, and series",
+          "sourceRefs": [
+            "rules-example",
+            "pilot-example",
+            "central-yolo-collection",
+            "operations-decisions-v322",
+            "legacy-grand-yolo-html-v1.3"
+          ],
+          "options": [
+            {
+              "id": "best_of_one",
+              "label": "Best of one",
+              "status": "source_example_unapproved",
+              "sourceRefs": [
+                "rules-example"
+              ],
+              "requiresDetail": false
+            },
+            {
+              "id": "best_of_three",
+              "label": "Best of three",
+              "status": "source_example_unapproved",
+              "sourceRefs": [
+                "rules-example"
+              ],
+              "requiresDetail": false
+            },
+            {
+              "id": "best_of_five",
+              "label": "Best of five",
+              "status": "source_example_unapproved",
+              "sourceRefs": [
+                "rules-example"
+              ],
+              "requiresDetail": false
+            },
+            {
+              "id": "host_defined",
+              "label": "Another complete series format",
+              "status": "host_defined",
+              "sourceRefs": [
+                "project-plan"
+              ],
+              "requiresDetail": true
+            }
+          ],
+          "governingClauseRefs": [
+            "D18",
+            "D19",
+            "D21",
+            "D39"
+          ]
+        },
+        {
+          "id": "placement_games",
+          "answerType": "text",
+          "required": true,
+          "maxLength": 1200,
+          "prompt": "Specify third-place or other placement matches, or explicitly state none.",
+          "sourceTopic": "Rounds, games, and series",
+          "sourceRefs": [
+            "rules-example",
+            "pilot-example",
+            "central-yolo-collection",
+            "operations-decisions-v322"
+          ],
+          "governingClauseRefs": [
+            "D18",
+            "D21",
+            "D22",
+            "D50"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "advancement",
+      "stage": "specific",
+      "title": "Advancement and seeding",
+      "sourceTopic": "Advancement and seeding",
+      "questions": [
+        {
+          "id": "advancement_policy",
+          "answerType": "choice",
+          "required": true,
+          "prompt": "Confirm the current General Tournament Rule Set policy or request a documented event-specific exception. No choice is preselected.",
+          "sourceTopic": "Advancement and seeding",
+          "sourceRefs": [
+            "rules-example",
+            "discord-summary",
+            "project-plan",
+            "central-yolo-collection",
+            "operations-decisions-v322",
+            "participant-general-rules-v322",
+            "legacy-grand-yolo-html-v1.3"
+          ],
+          "options": [
+            {
+              "id": "match_result_v317",
+              "label": "Match win/loss/forfeit result determines advancement",
+              "status": "historical_conflict_unapproved_event_exception_requires_review",
+              "sourceRefs": [
+                "rules-example",
+                "project-plan",
+                "v317-package"
+              ],
+              "requiresDetail": false,
+              "governingClauseRefs": []
+            },
+            {
+              "id": "score_derived_v322",
+              "label": "Current governing rule: verified score-derived match outcome determines bracket advancement (D21), subject to approved metrics, aggregation, and tie-breaks",
+              "status": "governing_source_rule_requires_host_confirmation",
+              "sourceRefs": [
+                "project-plan",
+                "central-yolo-collection",
+                "participant-general-rules-v322",
+                "operations-decisions-v322"
+              ],
+              "requiresDetail": false,
+              "governingClauseRefs": [
+                "G1.1",
+                "D21",
+                "D50",
+                "D52"
+              ]
+            },
+            {
+              "id": "damage_summary",
+              "label": "Damage-based bracket progress described in the Discord summary",
+              "status": "conflicting_secondary_summary_not_governing",
+              "sourceRefs": [
+                "discord-summary"
+              ],
+              "requiresDetail": true,
+              "governingClauseRefs": []
+            },
+            {
+              "id": "host_defined",
+              "label": "A complete host-defined advancement policy",
+              "status": "host_defined_event_exception_requires_review",
+              "sourceRefs": [
+                "project-plan",
+                "central-yolo-collection",
+                "operations-decisions-v322"
+              ],
+              "requiresDetail": true,
+              "governingClauseRefs": [
+                "D21",
+                "D52"
+              ]
+            }
+          ],
+          "governingClauseRefs": [
+            "G1.1",
+            "G1.2",
+            "D20",
+            "D21",
+            "D22",
+            "D50",
+            "D52"
+          ]
+        },
+        {
+          "id": "seeding_and_ties",
+          "answerType": "text",
+          "required": true,
+          "maxLength": 3000,
+          "prompt": "Specify seeding per phase, aggregation, ordered tie-breaks, forfeits, draws, void matches, disputed/missing evidence, appeals, adjudicator, and override rules.",
+          "sourceTopic": "Advancement and seeding",
+          "sourceRefs": [
+            "rules-example",
+            "pilot-example",
+            "description-summary",
+            "discord-summary",
+            "project-plan",
+            "central-yolo-collection",
+            "operations-decisions-v322",
+            "participant-general-rules-v322",
+            "legacy-grand-yolo-html-v1.3"
+          ],
+          "governingClauseRefs": [
+            "G1.1",
+            "D20",
+            "D21",
+            "D22",
+            "D43",
+            "D44",
+            "D50",
+            "D52"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "maps-modes",
+      "stage": "specific",
+      "title": "Map, battle mode, and time limit",
+      "sourceTopic": "Maps and rotation",
+      "questions": [
+        {
+          "id": "map_selection_method",
+          "answerType": "choice",
+          "required": true,
+          "prompt": "Choose a map individually for each game or define a complete dated rotation.",
+          "sourceTopic": "Maps and rotation",
+          "sourceRefs": [
+            "rules-example",
+            "pilot-example",
+            "project-plan",
+            "central-yolo-collection",
+            "operations-decisions-v322",
+            "participant-general-rules-v322"
+          ],
+          "options": [
+            {
+              "id": "per_game",
+              "label": "Choose and confirm a map for every scheduled game",
+              "status": "project_requirement",
+              "sourceRefs": [
+                "project-plan"
+              ],
+              "requiresDetail": false
+            },
+            {
+              "id": "complete_rotation",
+              "label": "Use a complete host-confirmed map rotation",
+              "status": "project_requirement",
+              "sourceRefs": [
+                "project-plan"
+              ],
+              "requiresDetail": true
+            }
+          ],
+          "governingClauseRefs": [
+            "G1.4",
+            "D25",
+            "D30"
+          ]
+        },
+        {
+          "id": "map_pool",
+          "answerType": "multi",
+          "required": true,
+          "prompt": "Select allowed maps or provide a complete custom list; confirm each name is available in the current game client.",
+          "sourceTopic": "Maps and rotation",
+          "sourceRefs": [
+            "rules-example",
+            "pilot-example",
+            "central-yolo-collection",
+            "operations-decisions-v322"
+          ],
+          "options": [
+            {
+              "id": "islands",
+              "label": "Islands",
+              "status": "source_example_unapproved",
+              "sourceRefs": [
+                "rules-example"
+              ],
+              "requiresDetail": false
+            },
+            {
+              "id": "polar",
+              "label": "Polar",
+              "status": "source_example_unapproved",
+              "sourceRefs": [
+                "rules-example"
+              ],
+              "requiresDetail": false
+            },
+            {
+              "id": "big_race",
+              "label": "Big Race",
+              "status": "source_example_unapproved",
+              "sourceRefs": [
+                "rules-example"
+              ],
+              "requiresDetail": false
+            },
+            {
+              "id": "archipelago",
+              "label": "Archipelago",
+              "status": "source_example_unapproved",
+              "sourceRefs": [
+                "rules-example"
+              ],
+              "requiresDetail": false
+            },
+            {
+              "id": "ring",
+              "label": "Ring",
+              "status": "source_example_unapproved",
+              "sourceRefs": [
+                "rules-example"
+              ],
+              "requiresDetail": false
+            },
+            {
+              "id": "straight",
+              "label": "Straight",
+              "status": "source_example_unapproved",
+              "sourceRefs": [
+                "rules-example"
+              ],
+              "requiresDetail": false
+            },
+            {
+              "id": "new_dawn",
+              "label": "New Dawn",
+              "status": "source_example_unapproved",
+              "sourceRefs": [
+                "rules-example"
+              ],
+              "requiresDetail": false
+            },
+            {
+              "id": "ocean",
+              "label": "Ocean",
+              "status": "source_example_unapproved",
+              "sourceRefs": [
+                "rules-example",
+                "pilot-example"
+              ],
+              "requiresDetail": false
+            },
+            {
+              "id": "host_defined",
+              "label": "A different complete map list",
+              "status": "host_defined",
+              "sourceRefs": [
+                "project-plan"
+              ],
+              "requiresDetail": true
+            }
+          ],
+          "governingClauseRefs": [
+            "D25",
+            "D30"
+          ]
+        },
+        {
+          "id": "map_mode_time_by_game",
+          "answerType": "text",
+          "required": true,
+          "maxLength": 6000,
+          "prompt": "For every game or rotation entry, specify the exact map, current in-client battle mode, time limit, round and game assignment, and any map-size condition. Standard Battle at ten minutes and the Race scenarios are examples, not approved defaults.",
+          "sourceTopic": "Battle modes and time",
+          "sourceRefs": [
+            "rules-example",
+            "pilot-example",
+            "project-plan",
+            "central-yolo-collection",
+            "operations-decisions-v322",
+            "participant-general-rules-v322"
+          ],
+          "governingClauseRefs": [
+            "G1.4",
+            "G1.5",
+            "D25",
+            "D27",
+            "D30",
+            "D52"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "teams-bots",
+      "stage": "specific",
+      "title": "Team, roster, and bot composition",
+      "sourceTopic": "Teams, players, and bots",
+      "questions": [
+        {
+          "id": "team_format",
+          "answerType": "choice",
+          "required": true,
+          "prompt": "Choose exactly one final team format. Source examples are candidates, not approved defaults; specify full roster and bot details in the next answer.",
+          "sourceTopic": "Teams, players, and bots",
+          "sourceRefs": [
+            "rules-example",
+            "pilot-example",
+            "central-yolo-collection",
+            "operations-decisions-v322",
+            "legacy-grand-yolo-html-v1.3"
+          ],
+          "options": [
+            {
+              "id": "two_v_six",
+              "label": "2v6",
+              "status": "source_example_unapproved",
+              "sourceRefs": [
+                "rules-example"
+              ],
+              "requiresDetail": false
+            },
+            {
+              "id": "three_v_nine",
+              "label": "Possible 3v9",
+              "status": "source_example_unapproved",
+              "sourceRefs": [
+                "rules-example"
+              ],
+              "requiresDetail": false
+            },
+            {
+              "id": "six_v_six",
+              "label": "6v6",
+              "status": "source_example_unapproved",
+              "sourceRefs": [
+                "rules-example"
+              ],
+              "requiresDetail": false
+            },
+            {
+              "id": "nine_v_nine",
+              "label": "9v9",
+              "status": "source_example_unapproved",
+              "sourceRefs": [
+                "rules-example"
+              ],
+              "requiresDetail": false
+            },
+            {
+              "id": "pilot_six_humans_six_bots",
+              "label": "Six humans plus six bots",
+              "status": "source_example_unapproved",
+              "sourceRefs": [
+                "pilot-example"
+              ],
+              "requiresDetail": false
+            },
+            {
+              "id": "host_defined",
+              "label": "A different complete team format",
+              "status": "host_defined",
+              "sourceRefs": [
+                "project-plan"
+              ],
+              "requiresDetail": true
+            }
+          ],
+          "governingClauseRefs": [
+            "D03",
+            "D05",
+            "D07",
+            "D28",
+            "D29"
+          ]
+        },
+        {
+          "id": "bot_and_roster_rules",
+          "answerType": "text",
+          "required": true,
+          "maxLength": 4000,
+          "prompt": "Specify team capacity, humans per team, bots per missing player/cap, bot intelligence/classes, minimum players, reserves, substitutions, random/fixed assignment, team persistence, and redraft rules.",
+          "sourceTopic": "Teams, players, and bots",
+          "sourceRefs": [
+            "rules-example",
+            "pilot-example",
+            "discord-summary",
+            "central-yolo-collection",
+            "operations-decisions-v322"
+          ],
+          "governingClauseRefs": [
+            "D03",
+            "D05",
+            "D06",
+            "D07",
+            "D28",
+            "D29"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "ships-mods",
+      "stage": "specific",
+      "title": "Ships, bans, and modifications",
+      "sourceTopic": "Ships, bans, and mods",
+      "questions": [
+        {
+          "id": "ship_eligibility",
+          "answerType": "text",
+          "required": true,
+          "maxLength": 6000,
+          "prompt": "Provide complete allowed ship classes/tiers for players and bots; carrier/submarine rules; exceptions; and dated freeze/update policy. Example DD/torpedo-cruiser Tier 4, BB/non-torpedo-cruiser Tier 5, bot Tier 3–5, and human carrier/submarine restrictions are unapproved examples only.",
+          "sourceTopic": "Ships, bans, and mods",
+          "sourceRefs": [
+            "rules-example",
+            "pilot-example",
+            "central-yolo-collection",
+            "operations-decisions-v322",
+            "participant-general-rules-v322"
+          ],
+          "governingClauseRefs": [
+            "G1.4",
+            "D28",
+            "D29",
+            "D31"
+          ]
+        },
+        {
+          "id": "ban_categories",
+          "answerType": "multi",
+          "required": true,
+          "prompt": "Choose ban categories to apply, then provide the exact ship list and exceptions; an empty list is not permission for all ships.",
+          "sourceTopic": "Ships, bans, and mods",
+          "sourceRefs": [
+            "rules-example",
+            "central-yolo-collection",
+            "operations-decisions-v322"
+          ],
+          "options": [
+            {
+              "id": "unobtainable",
+              "label": "Unobtainable ships",
+              "status": "source_example_unapproved",
+              "sourceRefs": [
+                "rules-example"
+              ],
+              "requiresDetail": true
+            },
+            {
+              "id": "tournament_ban",
+              "label": "Tournament-banned ships",
+              "status": "source_example_unapproved",
+              "sourceRefs": [
+                "rules-example"
+              ],
+              "requiresDetail": true
+            },
+            {
+              "id": "early_access_dockyard",
+              "label": "Early Access or Dockyard ships",
+              "status": "source_example_unapproved",
+              "sourceRefs": [
+                "rules-example"
+              ],
+              "requiresDetail": true
+            },
+            {
+              "id": "test_ships",
+              "label": "Test ships",
+              "status": "source_example_unapproved",
+              "sourceRefs": [
+                "rules-example"
+              ],
+              "requiresDetail": true
+            },
+            {
+              "id": "purchase_unavailable",
+              "label": "Purchase-only or unavailable ships",
+              "status": "source_example_unapproved",
+              "sourceRefs": [
+                "rules-example"
+              ],
+              "requiresDetail": true
+            },
+            {
+              "id": "no_additional_bans",
+              "label": "No additional bans; publish the complete eligible ship list instead",
+              "status": "host_choice",
+              "sourceRefs": [
+                "project-plan"
+              ],
+              "requiresDetail": true
+            },
+            {
+              "id": "host_defined",
+              "label": "Other ban policy",
+              "status": "host_defined",
+              "sourceRefs": [
+                "project-plan"
+              ],
+              "requiresDetail": true
+            }
+          ],
+          "governingClauseRefs": [
+            "D29",
+            "D31",
+            "D49",
+            "D52"
+          ]
+        },
+        {
+          "id": "allowed_mods",
+          "answerType": "text",
+          "required": true,
+          "maxLength": 3000,
+          "prompt": "List allowed/prohibited modification packs and exact versions, or explicitly say no mods are allowed.",
+          "sourceTopic": "Ships, bans, and mods",
+          "sourceRefs": [
+            "rules-example",
+            "central-yolo-collection",
+            "operations-decisions-v322"
+          ],
+          "governingClauseRefs": [
+            "D29",
+            "D31",
+            "D49",
+            "D52"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "registration-eligibility",
+      "stage": "specific",
+      "title": "Registration, eligibility, and team management",
+      "sourceTopic": "Registration, eligibility, teams",
+      "questions": [
+        {
+          "id": "eligibility_capacity",
+          "answerType": "text",
+          "required": true,
+          "maxLength": 3000,
+          "prompt": "Define eligibility, exceptions, participant capacity, waitlist, late entry, withdrawals, and language requirements.",
+          "sourceTopic": "Registration, eligibility, teams",
+          "sourceRefs": [
+            "rules-example",
+            "pilot-example",
+            "central-yolo-collection",
+            "operations-decisions-v322",
+            "participant-general-rules-v322"
+          ],
+          "governingClauseRefs": [
+            "G1.2",
+            "D02",
+            "D03",
+            "D04",
+            "D05",
+            "D06"
+          ]
+        },
+        {
+          "id": "registration_method",
+          "answerType": "choice",
+          "required": true,
+          "prompt": "Choose how participants enter the event.",
+          "sourceTopic": "Registration, eligibility, teams",
+          "sourceRefs": [
+            "rules-example",
+            "pilot-example",
+            "central-yolo-collection",
+            "operations-decisions-v322",
+            "participant-general-rules-v322"
+          ],
+          "options": [
+            {
+              "id": "show_up",
+              "label": "Show up at the event",
+              "status": "source_conflict_unapproved",
+              "sourceRefs": [
+                "pilot-example"
+              ],
+              "requiresDetail": false
+            },
+            {
+              "id": "one_time_registration",
+              "label": "Register once for the event or season",
+              "status": "host_choice",
+              "sourceRefs": [
+                "project-plan"
+              ],
+              "requiresDetail": false
+            },
+            {
+              "id": "weekly_registration",
+              "label": "Register separately for each week",
+              "status": "source_conflict_unapproved",
+              "sourceRefs": [
+                "rules-example"
+              ],
+              "requiresDetail": false
+            },
+            {
+              "id": "host_defined",
+              "label": "Another complete registration process",
+              "status": "host_defined",
+              "sourceRefs": [
+                "project-plan"
+              ],
+              "requiresDetail": true
+            }
+          ],
+          "governingClauseRefs": [
+            "G1.2",
+            "G1.3",
+            "D02",
+            "D04",
+            "D06",
+            "D08",
+            "D09",
+            "D10"
+          ]
+        },
+        {
+          "id": "captain_team_identity",
+          "answerType": "text",
+          "required": true,
+          "maxLength": 2500,
+          "prompt": "Specify captain/representative duties and how team names, tags, logos, and public display are collected, approved, and moderated.",
+          "sourceTopic": "Registration, eligibility, teams",
+          "sourceRefs": [
+            "rules-example",
+            "pilot-example",
+            "central-yolo-collection",
+            "operations-decisions-v322"
+          ],
+          "governingClauseRefs": [
+            "D03",
+            "D08",
+            "D10",
+            "D12",
+            "D13",
+            "D14"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "training-room",
+      "stage": "specific",
+      "title": "Training Room setup",
+      "sourceTopic": "Training Room and room setup",
+      "questions": [
+        {
+          "id": "room_configuration",
+          "answerType": "text",
+          "required": true,
+          "maxLength": 5000,
+          "prompt": "Specify room host/Home Team, room name, invite process, side assignment, bot fill/intelligence, readiness timing, spectators and authorized roles, lineup-change rules, and exact client settings.",
+          "sourceTopic": "Training Room and room setup",
+          "sourceRefs": [
+            "rules-example",
+            "pilot-example",
+            "central-yolo-collection",
+            "operations-decisions-v322",
+            "participant-general-rules-v322"
+          ],
+          "governingClauseRefs": [
+            "G1.4",
+            "D23",
+            "D24",
+            "D25",
+            "D28",
+            "D29",
+            "D30",
+            "D31",
+            "D32",
+            "D33"
+          ]
+        },
+        {
+          "id": "lineup_visibility",
+          "answerType": "choice",
+          "required": true,
+          "prompt": "Should lineups be hidden until sides are sorted or visible earlier? The supplied examples conflict.",
+          "sourceTopic": "Training Room and room setup",
+          "sourceRefs": [
+            "rules-example",
+            "pilot-example",
+            "central-yolo-collection",
+            "operations-decisions-v322",
+            "participant-general-rules-v322"
+          ],
+          "options": [
+            {
+              "id": "hidden_until_sorted",
+              "label": "Hide lineups until sides are sorted",
+              "status": "source_conflict_unapproved",
+              "sourceRefs": [
+                "rules-example"
+              ],
+              "requiresDetail": false
+            },
+            {
+              "id": "visible_earlier",
+              "label": "Show lineups earlier",
+              "status": "source_conflict_unapproved",
+              "sourceRefs": [
+                "pilot-example"
+              ],
+              "requiresDetail": false
+            },
+            {
+              "id": "host_defined",
+              "label": "Another explicitly timed visibility rule",
+              "status": "host_defined",
+              "sourceRefs": [
+                "project-plan"
+              ],
+              "requiresDetail": true
+            }
+          ],
+          "governingClauseRefs": [
+            "G1.2",
+            "G1.4",
+            "D25",
+            "D26",
+            "D28",
+            "D29",
+            "D33"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "scoring-prizes",
+      "stage": "specific",
+      "title": "Score collection, outcomes, and prizes",
+      "sourceTopic": "Scoring and prizes",
+      "questions": [
+        {
+          "id": "scoring_profile",
+          "answerType": "text",
+          "required": true,
+          "maxLength": 5000,
+          "prompt": "Choose one metric for each non-final event night. Damage and Kills use the standard single-metric equation; Race uses its inverse-time equation, where the shortest valid time earns the most. Every game and round that night uses the same metric. A multi-week event may choose a different allowed metric on a later night. The final Grand YOLO after postseason uses the fixed multi-input equation and cannot be changed by the Admiralty. The workbook is for scenarios and explanations; it is not the production scoring authority. Suggested starting point: require Damage as the primary metric on each ordinary event night. If you choose another supported metric for a night, that metric becomes required by the formula, and Damage may be optional for that night. You can set one reporting policy for the tournament and override it for specific nights.",
+          "sourceTopic": "Scoring and prizes",
+          "sourceRefs": [
+            "rules-example",
+            "pilot-example",
+            "workbook-notes",
+            "scoring-guide",
+            "project-plan",
+            "user-scoring-governance-2026-11-12",
+            "central-yolo-collection",
+            "operations-decisions-v322",
+            "participant-general-rules-v322",
+            "legacy-grand-yolo-html-v1.3"
+          ],
+          "governingClauseRefs": [
+            "G1.1",
+            "G1.6",
+            "D21",
+            "D42",
+            "D43",
+            "D50",
+            "D52"
+          ]
+        },
+        {
+          "id": "required_score_fields",
+          "answerType": "multi",
+          "required": true,
+          "prompt": "Choose which of the ten established score fields a participant must provide for this event. Only these ten core fields can be required. A scoring formula may impose additional requirements only from this same ten-field set; BattleResults metrics outside this list remain optional.",
+          "sourceTopic": "Required score fields",
+          "sourceRefs": [
+            "project-plan",
+            "central-yolo-collection"
+          ],
+          "options": [
+            {
+              "id": "result",
+              "label": "Battle result (win/loss/draw)",
+              "status": "host_choice",
+              "sourceRefs": [
+                "project-plan"
+              ],
+              "requiresDetail": false
+            },
+            {
+              "id": "player",
+              "label": "Player identity",
+              "status": "host_choice",
+              "sourceRefs": [
+                "project-plan"
+              ],
+              "requiresDetail": false
+            },
+            {
+              "id": "map",
+              "label": "Map",
+              "status": "host_choice",
+              "sourceRefs": [
+                "project-plan"
+              ],
+              "requiresDetail": false
+            },
+            {
+              "id": "mode",
+              "label": "Battle mode",
+              "status": "host_choice",
+              "sourceRefs": [
+                "project-plan"
+              ],
+              "requiresDetail": false
+            },
+            {
+              "id": "battleStart",
+              "label": "Battle start time",
+              "status": "host_choice",
+              "sourceRefs": [
+                "project-plan"
+              ],
+              "requiresDetail": false
+            },
+            {
+              "id": "credits",
+              "label": "Credits received (logged total includes modifiers; optional display metric)",
+              "status": "host_choice",
+              "sourceRefs": [
+                "project-plan"
+              ],
+              "requiresDetail": false
+            },
+            {
+              "id": "freeXp",
+              "label": "Free XP (separate from Ship XP; optional reward metric)",
+              "status": "host_choice",
+              "sourceRefs": [
+                "project-plan"
+              ],
+              "requiresDetail": false
+            },
+            {
+              "id": "damage",
+              "label": "Damage",
+              "status": "host_choice",
+              "sourceRefs": [
+                "project-plan"
+              ],
+              "requiresDetail": false
+            },
+            {
+              "id": "xp",
+              "label": "Base XP (distinct from Ship XP and Free XP; participant-entered when selected)",
+              "status": "host_choice",
+              "sourceRefs": [
+                "project-plan"
+              ],
+              "requiresDetail": false
+            },
+            {
+              "id": "kills",
+              "label": "Kills",
+              "status": "host_choice",
+              "sourceRefs": [
+                "project-plan"
+              ],
+              "requiresDetail": false
+            }
+          ],
+          "governingClauseRefs": [
+            "D21",
+            "D42",
+            "D50",
+            "D52"
+          ]
+        },
+        {
+          "id": "optional_battleresults_groups",
+          "answerType": "multi",
+          "required": false,
+          "prompt": "Optionally select additional BattleResults data groups for this event's scorecards and administrator analysis. These groups are never required submission fields. A missing value stays missing and does not block scoring by itself. Detailed/private groups remain administrator-only unless a separate explicit public-field allowlist approves specific fields.",
+          "sourceTopic": "Optional BattleResults fields",
+          "sourceRefs": [
+            "project-plan",
+            "central-yolo-collection"
+          ],
+          "options": [
+            {
+              "id": "common",
+              "label": "Battle-wide results and metadata",
+              "status": "optional_host_choice",
+              "sourceRefs": [
+                "project-plan"
+              ],
+              "requiresDetail": false
+            },
+            {
+              "id": "player_public",
+              "label": "All players' public result statistics",
+              "status": "optional_host_choice",
+              "sourceRefs": [
+                "project-plan"
+              ],
+              "requiresDetail": false
+            },
+            {
+              "id": "ribbon",
+              "label": "Ribbon counts",
+              "status": "optional_host_choice",
+              "sourceRefs": [
+                "project-plan"
+              ],
+              "requiresDetail": false
+            },
+            {
+              "id": "player_extra",
+              "label": "Additional parser-specific player fields (administrator-only)",
+              "status": "optional_host_choice",
+              "sourceRefs": [
+                "project-plan"
+              ],
+              "requiresDetail": false,
+              "adminOnly": true
+            },
+            {
+              "id": "own_private",
+              "label": "Owner-private BattleResults fields (administrator-only)",
+              "status": "optional_host_choice",
+              "sourceRefs": [
+                "project-plan"
+              ],
+              "requiresDetail": false,
+              "adminOnly": true
+            }
+          ]
+        },
+        {
+          "id": "metric_collection_policy",
+          "answerType": "metricPolicy",
+          "required": true,
+          "prompt": "For every listed metric, select Required, Optional, or Not collected. Recommended starting values: Damage Required; all other log candidates, screenshot/manual values, and uncertain context keys Optional. Choose a primary metric for each scheduled non-final scoring night; the chosen primary metric is formula-required. Damage may be Optional on a night whose primary metric is Kills. A tournament-wide policy is simplest; use occurrence overrides for a season that changes metrics or collection requirements by night. Optional or Required status does not mean an unverified key is parsed, persisted, or score-eligible. Required unmapped fields are reporting requirements only and never become score inputs until separately validated.",
+          "sourceTopic": "Per-metric collection and per-night scoring policy",
+          "sourceRefs": [
+            "project-plan",
+            "user-scoring-governance-2026-11-12",
+            "central-yolo-collection"
+          ],
+          "governingClauseRefs": [
+            "D21",
+            "D42",
+            "D50",
+            "D52"
+          ],
+          "policySchema": {
+            "schemaVersion": 1,
+            "catalogVersion": "dwbot-metric-catalog-2026-11-12.v4",
+            "statuses": [
+              "required",
+              "optional",
+              "not_collected"
+            ],
+            "defaultPrimaryMetric": "damage",
+            "requiresCompleteMetricMap": true,
+            "scopeOptions": [
+              "tournament_wide",
+              "per_occurrence_override"
+            ],
+            "initialRecommendations": {
+              "damage": "required",
+              "kills": "optional",
+              "credits": "optional",
+              "ship_xp": "optional",
+              "free_xp": "optional",
+              "base_xp": "optional",
+              "screenshotMetrics": "optional",
+              "unmappedLogKeys": "optional"
+            }
+          }
+        },
+        {
+          "id": "optional_manual_screenshot_metrics",
+          "answerType": "multi",
+          "required": false,
+          "prompt": "Select any of these screenshot-only battle measures to include in the event metric catalog. For each selected metric, the host must later set Required, Optional, or Not collected at tournament-wide scope and may override that state for a scheduled night. These are manual participant claims backed by the matching result screenshot; image/OCR parsing remains on hold. A selected value does not become a scoring input until its field mapping and use are approved.",
+          "sourceTopic": "Optional manually reported screenshot metrics",
+          "sourceRefs": [
+            "project-plan",
+            "central-yolo-collection"
+          ],
+          "options": [
+            {
+              "id": "damage_received",
+              "label": "Damage received",
+              "status": "manual_screenshot_metric_candidate",
+              "sourceRefs": [
+                "project-plan",
+                "central-yolo-collection"
+              ],
+              "requiresDetail": false
+            },
+            {
+              "id": "warships_damaged",
+              "label": "Warships damaged",
+              "status": "manual_screenshot_metric_candidate",
+              "sourceRefs": [
+                "project-plan",
+                "central-yolo-collection"
+              ],
+              "requiresDetail": false
+            },
+            {
+              "id": "spotting_damage",
+              "label": "Spotting damage",
+              "status": "manual_screenshot_metric_candidate",
+              "sourceRefs": [
+                "project-plan",
+                "central-yolo-collection"
+              ],
+              "requiresDetail": false
+            },
+            {
+              "id": "potential_damage",
+              "label": "Potential damage",
+              "status": "manual_screenshot_metric_candidate",
+              "sourceRefs": [
+                "project-plan",
+                "central-yolo-collection"
+              ],
+              "requiresDetail": false
+            },
+            {
+              "id": "warships_spotted",
+              "label": "Warships spotted",
+              "status": "manual_screenshot_metric_candidate",
+              "sourceRefs": [
+                "project-plan",
+                "central-yolo-collection"
+              ],
+              "requiresDetail": false
+            },
+            {
+              "id": "squadrons_spotted",
+              "label": "Squadrons spotted",
+              "status": "manual_screenshot_metric_candidate",
+              "sourceRefs": [
+                "project-plan",
+                "central-yolo-collection"
+              ],
+              "requiresDetail": false
+            },
+            {
+              "id": "capture_points",
+              "label": "Capture points (retain displayed components)",
+              "status": "manual_screenshot_metric_candidate",
+              "sourceRefs": [
+                "project-plan",
+                "central-yolo-collection"
+              ],
+              "requiresDetail": false
+            },
+            {
+              "id": "defense_points",
+              "label": "Defense points (retain displayed components)",
+              "status": "manual_screenshot_metric_candidate",
+              "sourceRefs": [
+                "project-plan",
+                "central-yolo-collection"
+              ],
+              "requiresDetail": false
+            },
+            {
+              "id": "objective_points",
+              "label": "Objective points",
+              "status": "manual_screenshot_metric_candidate",
+              "sourceRefs": [
+                "project-plan",
+                "central-yolo-collection"
+              ],
+              "requiresDetail": false
+            },
+            {
+              "id": "key_area_defense",
+              "label": "Key Area defense",
+              "status": "manual_screenshot_metric_candidate",
+              "sourceRefs": [
+                "project-plan",
+                "central-yolo-collection"
+              ],
+              "requiresDetail": false
+            },
+            {
+              "id": "points_deduction",
+              "label": "Points deduction (signed value)",
+              "status": "manual_screenshot_metric_candidate",
+              "sourceRefs": [
+                "project-plan",
+                "central-yolo-collection"
+              ],
+              "requiresDetail": false
+            },
+            {
+              "id": "fires",
+              "label": "Fires started",
+              "status": "manual_screenshot_metric_candidate",
+              "sourceRefs": [
+                "project-plan",
+                "central-yolo-collection"
+              ],
+              "requiresDetail": false
+            },
+            {
+              "id": "incapacitated",
+              "label": "Ships incapacitated",
+              "status": "manual_screenshot_metric_candidate",
+              "sourceRefs": [
+                "project-plan",
+                "central-yolo-collection"
+              ],
+              "requiresDetail": false
+            },
+            {
+              "id": "aircraft_lost",
+              "label": "Aircraft lost",
+              "status": "manual_screenshot_metric_candidate",
+              "sourceRefs": [
+                "project-plan",
+                "central-yolo-collection"
+              ],
+              "requiresDetail": false
+            },
+            {
+              "id": "aircraft_damage",
+              "label": "Damage caused to aircraft",
+              "status": "manual_screenshot_metric_candidate",
+              "sourceRefs": [
+                "project-plan",
+                "central-yolo-collection"
+              ],
+              "requiresDetail": false
+            },
+            {
+              "id": "artillery_hits",
+              "label": "Artillery hits",
+              "status": "manual_screenshot_metric_candidate",
+              "sourceRefs": [
+                "project-plan",
+                "central-yolo-collection"
+              ],
+              "requiresDetail": false
+            },
+            {
+              "id": "artillery_damage",
+              "label": "Artillery damage",
+              "status": "manual_screenshot_metric_candidate",
+              "sourceRefs": [
+                "project-plan",
+                "central-yolo-collection"
+              ],
+              "requiresDetail": false
+            },
+            {
+              "id": "he_hits",
+              "label": "High-explosive (HE) hits",
+              "status": "manual_screenshot_metric_candidate",
+              "sourceRefs": [
+                "project-plan",
+                "central-yolo-collection"
+              ],
+              "requiresDetail": false
+            },
+            {
+              "id": "he_damage",
+              "label": "High-explosive (HE) damage",
+              "status": "manual_screenshot_metric_candidate",
+              "sourceRefs": [
+                "project-plan",
+                "central-yolo-collection"
+              ],
+              "requiresDetail": false
+            },
+            {
+              "id": "ap_hits",
+              "label": "Armor-piercing (AP) hits",
+              "status": "manual_screenshot_metric_candidate",
+              "sourceRefs": [
+                "project-plan",
+                "central-yolo-collection"
+              ],
+              "requiresDetail": false
+            },
+            {
+              "id": "ap_damage",
+              "label": "Armor-piercing (AP) damage",
+              "status": "manual_screenshot_metric_candidate",
+              "sourceRefs": [
+                "project-plan",
+                "central-yolo-collection"
+              ],
+              "requiresDetail": false
+            },
+            {
+              "id": "battle_duration",
+              "label": "Battle duration",
+              "status": "manual_screenshot_metric_candidate",
+              "sourceRefs": [
+                "project-plan",
+                "central-yolo-collection"
+              ],
+              "requiresDetail": false
+            },
+            {
+              "id": "time_spent_in_battle",
+              "label": "Time spent in battle",
+              "status": "manual_screenshot_metric_candidate",
+              "sourceRefs": [
+                "project-plan",
+                "central-yolo-collection"
+              ],
+              "requiresDetail": false
+            },
+            {
+              "id": "distance_traveled",
+              "label": "Distance traveled",
+              "status": "manual_screenshot_metric_candidate",
+              "sourceRefs": [
+                "project-plan",
+                "central-yolo-collection"
+              ],
+              "requiresDetail": false
+            }
+          ],
+          "governingClauseRefs": []
+        },
+        {
+          "id": "additional_log_keys_for_consideration",
+          "answerType": "multi",
+          "required": false,
+          "prompt": "Review these additional observed python.log fields and choose any that may be useful for this event. They remain unmapped/context candidates unless DWBOT has a verified definition and source-to-score mapping. Selecting a field only adds it to the event’s reviewed metric/data inventory; it does not make it score-eligible. For selected fields, set Required, Optional, or Not collected per tournament-wide defaults and scheduled-night overrides after their data semantics and evidence rules are established.",
+          "sourceTopic": "Additional observed python.log fields for host consideration",
+          "sourceRefs": [
+            "project-plan",
+            "central-yolo-collection"
+          ],
+          "options": [
+            {
+              "id": "battle_create_time",
+              "label": "battleCreateTime — battle-time context; exact mapping unresolved",
+              "status": "observed_log_key_unmapped",
+              "sourceRefs": [
+                "project-plan"
+              ],
+              "requiresDetail": false
+            },
+            {
+              "id": "map_type_id",
+              "label": "mapTypeId — map identifier; display mapping unresolved",
+              "status": "observed_log_key_unmapped",
+              "sourceRefs": [
+                "project-plan"
+              ],
+              "requiresDetail": false
+            },
+            {
+              "id": "game_mode",
+              "label": "gameMode — mode identifier; display mapping unresolved",
+              "status": "observed_log_key_unmapped",
+              "sourceRefs": [
+                "project-plan"
+              ],
+              "requiresDetail": false
+            },
+            {
+              "id": "pve",
+              "label": "pve — PvE flag semantics unresolved",
+              "status": "observed_log_key_unmapped",
+              "sourceRefs": [
+                "project-plan"
+              ],
+              "requiresDetail": false
+            },
+            {
+              "id": "team_build_type_id",
+              "label": "teamBuildTypeId — team-build context",
+              "status": "observed_log_key_unmapped",
+              "sourceRefs": [
+                "project-plan"
+              ],
+              "requiresDetail": false
+            },
+            {
+              "id": "team_id",
+              "label": "teamId — team identity context",
+              "status": "observed_log_key_unmapped",
+              "sourceRefs": [
+                "project-plan"
+              ],
+              "requiresDetail": false
+            },
+            {
+              "id": "winner_team_id",
+              "label": "winnerTeamId — outcome candidate, not approved",
+              "status": "observed_log_key_unmapped",
+              "sourceRefs": [
+                "project-plan"
+              ],
+              "requiresDetail": false
+            },
+            {
+              "id": "rank_info",
+              "label": "rankInfo — rank context; nested schema unresolved",
+              "status": "observed_log_key_unmapped",
+              "sourceRefs": [
+                "project-plan"
+              ],
+              "requiresDetail": false
+            },
+            {
+              "id": "team_ladder_place",
+              "label": "teamLadderPlace — ladder context; semantics unresolved",
+              "status": "observed_log_key_unmapped",
+              "sourceRefs": [
+                "project-plan"
+              ],
+              "requiresDetail": false
+            },
+            {
+              "id": "ship_id",
+              "label": "shipId — ship identifier; display mapping unresolved",
+              "status": "observed_log_key_unmapped",
+              "sourceRefs": [
+                "project-plan"
+              ],
+              "requiresDetail": false
+            },
+            {
+              "id": "bonus_currency",
+              "label": "bonusCurrency — alternate currency/adjustment",
+              "status": "observed_log_key_unmapped",
+              "sourceRefs": [
+                "project-plan"
+              ],
+              "requiresDetail": false
+            },
+            {
+              "id": "credits_compensation",
+              "label": "creditsCompensation — keep separate from Credits",
+              "status": "observed_log_key_unmapped",
+              "sourceRefs": [
+                "project-plan"
+              ],
+              "requiresDetail": false
+            },
+            {
+              "id": "credits_penalty",
+              "label": "creditsPenalty — keep separate from Credits",
+              "status": "observed_log_key_unmapped",
+              "sourceRefs": [
+                "project-plan"
+              ],
+              "requiresDetail": false
+            },
+            {
+              "id": "exp_penalty",
+              "label": "expPenalty — XP category unresolved",
+              "status": "observed_log_key_unmapped",
+              "sourceRefs": [
+                "project-plan"
+              ],
+              "requiresDetail": false
+            },
+            {
+              "id": "crew_xp",
+              "label": "economicCurrency.crewXP — no verified display mapping",
+              "status": "observed_log_key_unmapped",
+              "sourceRefs": [
+                "project-plan"
+              ],
+              "requiresDetail": false
+            },
+            {
+              "id": "elite_xp",
+              "label": "economicCurrency.eliteXP — no verified display mapping",
+              "status": "observed_log_key_unmapped",
+              "sourceRefs": [
+                "project-plan"
+              ],
+              "requiresDetail": false
+            },
+            {
+              "id": "achievements",
+              "label": "achievements — empty in all eight samples",
+              "status": "observed_log_key_unmapped",
+              "sourceRefs": [
+                "project-plan"
+              ],
+              "requiresDetail": false
+            },
+            {
+              "id": "statist_achievements",
+              "label": "statist_achievements — nested meaning unresolved",
+              "status": "observed_log_key_unmapped",
+              "sourceRefs": [
+                "project-plan"
+              ],
+              "requiresDetail": false
+            },
+            {
+              "id": "mastery_sign",
+              "label": "mastery_sign — metadata meaning unresolved",
+              "status": "observed_log_key_unmapped",
+              "sourceRefs": [
+                "project-plan"
+              ],
+              "requiresDetail": false
+            },
+            {
+              "id": "tasks_info",
+              "label": "sseTasksInfo — nested payload not exhaustively interpreted",
+              "status": "observed_log_key_unmapped",
+              "sourceRefs": [
+                "project-plan"
+              ],
+              "requiresDetail": false
+            },
+            {
+              "id": "killer_weapon",
+              "label": "killerWeapon — kill attribution, not kill count",
+              "status": "observed_log_key_unmapped",
+              "sourceRefs": [
+                "project-plan"
+              ],
+              "requiresDetail": false
+            },
+            {
+              "id": "account_leveling",
+              "label": "accLeveling — account progression metadata",
+              "status": "observed_log_key_unmapped",
+              "sourceRefs": [
+                "project-plan"
+              ],
+              "requiresDetail": false
+            },
+            {
+              "id": "aogas_factor",
+              "label": "aogasFactor — modifier metadata",
+              "status": "observed_log_key_unmapped",
+              "sourceRefs": [
+                "project-plan"
+              ],
+              "requiresDetail": false
+            },
+            {
+              "id": "has_arc",
+              "label": "hasArc — account/status metadata",
+              "status": "observed_log_key_unmapped",
+              "sourceRefs": [
+                "project-plan"
+              ],
+              "requiresDetail": false
+            },
+            {
+              "id": "is_afk",
+              "label": "isAFK — status flag",
+              "status": "observed_log_key_unmapped",
+              "sourceRefs": [
+                "project-plan"
+              ],
+              "requiresDetail": false
+            },
+            {
+              "id": "is_leaver",
+              "label": "isLeaver — status flag",
+              "status": "observed_log_key_unmapped",
+              "sourceRefs": [
+                "project-plan"
+              ],
+              "requiresDetail": false
+            },
+            {
+              "id": "is_team_killer",
+              "label": "isTShooter — conduct/status flag",
+              "status": "observed_log_key_unmapped",
+              "sourceRefs": [
+                "project-plan"
+              ],
+              "requiresDetail": false
+            }
+          ]
+        },
+        {
+          "id": "prize_policy",
+          "answerType": "text",
+          "required": true,
+          "maxLength": 4000,
+          "prompt": "Specify actual award scope, placement, type, amount, currency, eligibility, fulfillment, and publication timing. Enter an explicit no-prizes statement if there are no actual awards. This is separate from the numeric pool used by a scoring equation.",
+          "sourceTopic": "Scoring and prizes",
+          "sourceRefs": [
+            "rules-example",
+            "pilot-example",
+            "workbook-notes",
+            "discord-summary",
+            "central-yolo-collection",
+            "operations-decisions-v322",
+            "participant-general-rules-v322",
+            "legacy-grand-yolo-html-v1.3"
+          ],
+          "governingClauseRefs": [
+            "G1.6",
+            "D21",
+            "D50",
+            "D52"
+          ]
+        },
+        {
+          "id": "prize_pool_schedule",
+          "answerType": "choice",
+          "required": true,
+          "prompt": "How should the equation's score pool be assigned across scoring nights? This pool scales the score result; it is not a promise to pay or distribute an actual prize.",
+          "sourceTopic": "Scoring equation pool schedule",
+          "sourceRefs": [
+            "project-plan",
+            "central-yolo-collection",
+            "user-scoring-governance-2026-11-12"
+          ],
+          "options": [
+            {
+              "id": "same_each_night",
+              "label": "Use the same pool for every scoring night",
+              "status": "host_choice",
+              "sourceRefs": [
+                "project-plan"
+              ],
+              "requiresDetail": true
+            },
+            {
+              "id": "amount_by_night",
+              "label": "Set a different pool for each scheduled night",
+              "status": "host_choice",
+              "sourceRefs": [
+                "project-plan"
+              ],
+              "requiresDetail": true
+            },
+            {
+              "id": "amount_by_phase",
+              "label": "Set a pool by tournament phase, with night-specific overrides",
+              "status": "host_choice",
+              "sourceRefs": [
+                "project-plan"
+              ],
+              "requiresDetail": true
+            },
+            {
+              "id": "set_before_scoring",
+              "label": "Choose a pool during event setup before any scoring night can be finalized",
+              "status": "host_choice",
+              "sourceRefs": [
+                "project-plan"
+              ],
+              "requiresDetail": false
+            }
+          ]
+        },
+        {
+          "id": "side_prizes_enabled",
+          "answerType": "choice",
+          "required": true,
+          "prompt": "Will this tournament offer side prizes in addition to any score-pool award?",
+          "sourceTopic": "Optional side prizes",
+          "sourceRefs": [
+            "project-plan",
+            "central-yolo-collection",
+            "user-scoring-governance-2026-11-12"
+          ],
+          "options": [
+            {
+              "id": "yes",
+              "label": "Yes, configure side prizes",
+              "status": "host_choice",
+              "sourceRefs": [
+                "project-plan"
+              ],
+              "requiresDetail": false
+            },
+            {
+              "id": "no",
+              "label": "No side prizes",
+              "status": "host_choice",
+              "sourceRefs": [
+                "project-plan"
+              ],
+              "requiresDetail": false
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "scoring-side-prizes",
+      "stage": "specific",
+      "title": "Side prizes and special awards",
+      "sourceTopic": "Optional side prizes",
+      "questions": [
+        {
+          "id": "side_prize_scopes",
+          "answerType": "multi",
+          "required": true,
+          "prompt": "Select every scope that has a side prize, then enter each prize's amount/currency, eligibility, placement or achievement, tie handling, fulfillment, and publication timing in that choice's detail box.",
+          "sourceTopic": "Optional side prizes",
+          "sourceRefs": [
+            "project-plan",
+            "central-yolo-collection"
+          ],
+          "options": [
+            {
+              "id": "per_event_night",
+              "label": "One or more prizes for a specific event night",
+              "status": "host_choice",
+              "sourceRefs": [
+                "project-plan"
+              ],
+              "requiresDetail": true
+            },
+            {
+              "id": "regular_season",
+              "label": "Regular-season total or placement prize",
+              "status": "host_choice",
+              "sourceRefs": [
+                "project-plan"
+              ],
+              "requiresDetail": true
+            },
+            {
+              "id": "postseason",
+              "label": "Postseason or playoff prize",
+              "status": "host_choice",
+              "sourceRefs": [
+                "project-plan"
+              ],
+              "requiresDetail": true
+            },
+            {
+              "id": "grand_yolo_final",
+              "label": "Final Grand YOLO prize",
+              "status": "host_choice",
+              "sourceRefs": [
+                "project-plan"
+              ],
+              "requiresDetail": true
+            },
+            {
+              "id": "specific_match_round",
+              "label": "Specific game, match, or round prize",
+              "status": "host_choice",
+              "sourceRefs": [
+                "project-plan"
+              ],
+              "requiresDetail": true
+            },
+            {
+              "id": "team_award",
+              "label": "Team award",
+              "status": "host_choice",
+              "sourceRefs": [
+                "project-plan"
+              ],
+              "requiresDetail": true
+            }
+          ]
+        },
+        {
+          "id": "side_prize_delivery_notes",
+          "answerType": "text",
+          "required": true,
+          "maxLength": 4000,
+          "prompt": "Describe any shared eligibility, prize delivery, sponsor, tax/region, dispute, or contact instructions applying to the selected side prizes. Enter 'None' when the selected details fully cover these points.",
+          "sourceTopic": "Optional side prizes",
+          "sourceRefs": [
+            "project-plan",
+            "central-yolo-collection"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "scoring-coefficients-damage",
+      "stage": "specific",
+      "title": "Damage scoring coefficients",
+      "sourceTopic": "Scoring and prizes",
+      "questions": [
+        {
+          "id": "score_damage_pool",
+          "answerType": "number",
+          "required": false,
+          "minimum": 0,
+          "maximum": 1000000000,
+          "prompt": "Equation pool for this formula family. It scales the score result and is separate from actual prizes or fulfillment. Set an amount for each scoring night before scoring; a missing or ambiguous night amount blocks calculation.",
+          "sourceTopic": "Scoring and prizes",
+          "sourceRefs": [
+            "project-plan",
+            "central-yolo-collection"
+          ]
+        },
+        {
+          "id": "score_damage_multiplier",
+          "answerType": "number",
+          "required": false,
+          "minimum": 0.1,
+          "maximum": 5,
+          "prompt": "This coefficient starts at 1.0. Review the score preview before changing it. DWBOT stores each change as a versioned setting for its fixed scoring formulas. The workbook is for scenario testing and comparison only; it does not set official scores.",
+          "sourceTopic": "Scoring and prizes",
+          "sourceRefs": [
+            "project-plan",
+            "central-yolo-collection"
+          ],
+          "recommendedValue": 1
+        },
+        {
+          "id": "score_damage_tierPower",
+          "answerType": "number",
+          "required": false,
+          "minimum": 0.1,
+          "maximum": 5,
+          "prompt": "Tier adjustment coefficient. At 1.0, the tier adjustment is neutral (tier exponent zero). Values above 1 favor lower tiers; values below 1 favor higher tiers. DWBOT stores this as a versioned setting for its fixed scoring formulas. The workbook is for scenario testing and comparison only; it does not set official scores.",
+          "sourceTopic": "Scoring and prizes",
+          "sourceRefs": [
+            "project-plan",
+            "central-yolo-collection"
+          ],
+          "recommendedValue": 1
+        }
+      ]
+    },
+    {
+      "id": "scoring-coefficients-kills",
+      "stage": "specific",
+      "title": "Kills scoring coefficients",
+      "sourceTopic": "Scoring and prizes",
+      "questions": [
+        {
+          "id": "score_kills_pool",
+          "answerType": "number",
+          "required": false,
+          "minimum": 0,
+          "maximum": 1000000000,
+          "prompt": "Equation pool for this formula family. It scales the score result and is separate from actual prizes or fulfillment. Set an amount for each scoring night before scoring; a missing or ambiguous night amount blocks calculation.",
+          "sourceTopic": "Scoring and prizes",
+          "sourceRefs": [
+            "project-plan",
+            "central-yolo-collection"
+          ]
+        },
+        {
+          "id": "score_kills_multiplier",
+          "answerType": "number",
+          "required": false,
+          "minimum": 0.1,
+          "maximum": 5,
+          "prompt": "This coefficient starts at 1.0. Review the score preview before changing it. DWBOT stores each change as a versioned setting for its fixed scoring formulas. The workbook is for scenario testing and comparison only; it does not set official scores.",
+          "sourceTopic": "Scoring and prizes",
+          "sourceRefs": [
+            "project-plan",
+            "central-yolo-collection"
+          ],
+          "recommendedValue": 1
+        },
+        {
+          "id": "score_kills_tierPower",
+          "answerType": "number",
+          "required": false,
+          "minimum": 0.1,
+          "maximum": 5,
+          "prompt": "Tier adjustment coefficient. At 1.0, the tier adjustment is neutral (tier exponent zero). Values above 1 favor lower tiers; values below 1 favor higher tiers. DWBOT stores this as a versioned setting for its fixed scoring formulas. The workbook is for scenario testing and comparison only; it does not set official scores.",
+          "sourceTopic": "Scoring and prizes",
+          "sourceRefs": [
+            "project-plan",
+            "central-yolo-collection"
+          ],
+          "recommendedValue": 1
+        }
+      ]
+    },
+    {
+      "id": "scoring-coefficients-race",
+      "stage": "specific",
+      "title": "Race scoring coefficients",
+      "sourceTopic": "Scoring and prizes",
+      "questions": [
+        {
+          "id": "score_race_pool",
+          "answerType": "number",
+          "required": false,
+          "minimum": 0,
+          "maximum": 1000000000,
+          "prompt": "Equation pool for this formula family. It scales the score result and is separate from actual prizes or fulfillment. Set an amount for each scoring night before scoring; a missing or ambiguous night amount blocks calculation.",
+          "sourceTopic": "Scoring and prizes",
+          "sourceRefs": [
+            "project-plan",
+            "central-yolo-collection"
+          ]
+        },
+        {
+          "id": "score_race_multiplier",
+          "answerType": "number",
+          "required": false,
+          "minimum": 0.1,
+          "maximum": 5,
+          "prompt": "This coefficient starts at 1.0. Review the score preview before changing it. DWBOT stores each change as a versioned setting for its fixed scoring formulas. The workbook is for scenario testing and comparison only; it does not set official scores.",
+          "sourceTopic": "Scoring and prizes",
+          "sourceRefs": [
+            "project-plan",
+            "central-yolo-collection"
+          ],
+          "recommendedValue": 1
+        },
+        {
+          "id": "score_race_tierPower",
+          "answerType": "number",
+          "required": false,
+          "minimum": 0.1,
+          "maximum": 5,
+          "prompt": "Tier adjustment coefficient. At 1.0, the tier adjustment is neutral (tier exponent zero). Values above 1 favor lower tiers; values below 1 favor higher tiers. DWBOT stores this as a versioned setting for its fixed scoring formulas. The workbook is for scenario testing and comparison only; it does not set official scores.",
+          "sourceTopic": "Scoring and prizes",
+          "sourceRefs": [
+            "project-plan",
+            "central-yolo-collection"
+          ],
+          "recommendedValue": 1
+        }
+      ]
+    },
+    {
+      "id": "scoring-coefficients-grand",
+      "stage": "specific",
+      "title": "Grand YOLO scoring coefficients",
+      "sourceTopic": "Scoring and prizes",
+      "questions": [
+        {
+          "id": "score_grand_multiplier",
+          "answerType": "number",
+          "required": false,
+          "minimum": 0.1,
+          "maximum": 5,
+          "prompt": "This coefficient starts at 1.0. Review the score preview before changing it. DWBOT stores each change as a versioned setting for its fixed scoring formulas. The workbook is for scenario testing and comparison only; it does not set official scores.",
+          "sourceTopic": "Scoring and prizes",
+          "sourceRefs": [
+            "project-plan",
+            "central-yolo-collection"
+          ],
+          "recommendedValue": 1
+        },
+        {
+          "id": "score_grand_tierWeight",
+          "answerType": "number",
+          "required": false,
+          "minimum": 0.1,
+          "maximum": 5,
+          "prompt": "This coefficient starts at 1.0. Review the score preview before changing it. DWBOT stores each change as a versioned setting for its fixed scoring formulas. The workbook is for scenario testing and comparison only; it does not set official scores.",
+          "sourceTopic": "Scoring and prizes",
+          "sourceRefs": [
+            "project-plan",
+            "central-yolo-collection"
+          ],
+          "recommendedValue": 1
+        },
+        {
+          "id": "score_grand_damageWeight",
+          "answerType": "number",
+          "required": false,
+          "minimum": 0.1,
+          "maximum": 5,
+          "prompt": "This coefficient starts at 1.0. Review the score preview before changing it. DWBOT stores each change as a versioned setting for its fixed scoring formulas. The workbook is for scenario testing and comparison only; it does not set official scores.",
+          "sourceTopic": "Scoring and prizes",
+          "sourceRefs": [
+            "project-plan",
+            "central-yolo-collection"
+          ],
+          "recommendedValue": 1
+        },
+        {
+          "id": "score_grand_killsWeight",
+          "answerType": "number",
+          "required": false,
+          "minimum": 0.1,
+          "maximum": 5,
+          "prompt": "This coefficient starts at 1.0. Review the score preview before changing it. DWBOT stores each change as a versioned setting for its fixed scoring formulas. The workbook is for scenario testing and comparison only; it does not set official scores.",
+          "sourceTopic": "Scoring and prizes",
+          "sourceRefs": [
+            "project-plan",
+            "central-yolo-collection"
+          ],
+          "recommendedValue": 1
+        },
+        {
+          "id": "score_grand_timeWeight",
+          "answerType": "number",
+          "required": false,
+          "minimum": 0.1,
+          "maximum": 5,
+          "prompt": "This coefficient starts at 1.0. Review the score preview before changing it. DWBOT stores each change as a versioned setting for its fixed scoring formulas. The workbook is for scenario testing and comparison only; it does not set official scores.",
+          "sourceTopic": "Scoring and prizes",
+          "sourceRefs": [
+            "project-plan",
+            "central-yolo-collection"
+          ],
+          "recommendedValue": 1
+        }
+      ]
+    },
+    {
+      "id": "scoring-coefficients-classWeights",
+      "stage": "specific",
+      "title": "Ship class scoring weights",
+      "sourceTopic": "Scoring and prizes",
+      "questions": [
+        {
+          "id": "score_class_Destroyer",
+          "answerType": "number",
+          "required": false,
+          "minimum": 0.1,
+          "maximum": 5,
+          "prompt": "This coefficient starts at 1.0. Review the score preview before changing it. DWBOT stores each change as a versioned setting for its fixed scoring formulas. The workbook is for scenario testing and comparison only; it does not set official scores.",
+          "sourceTopic": "Scoring and prizes",
+          "sourceRefs": [
+            "project-plan",
+            "central-yolo-collection"
+          ],
+          "recommendedValue": 1
+        },
+        {
+          "id": "score_class_Cruiser",
+          "answerType": "number",
+          "required": false,
+          "minimum": 0.1,
+          "maximum": 5,
+          "prompt": "This coefficient starts at 1.0. Review the score preview before changing it. DWBOT stores each change as a versioned setting for its fixed scoring formulas. The workbook is for scenario testing and comparison only; it does not set official scores.",
+          "sourceTopic": "Scoring and prizes",
+          "sourceRefs": [
+            "project-plan",
+            "central-yolo-collection"
+          ],
+          "recommendedValue": 1
+        },
+        {
+          "id": "score_class_Battleship",
+          "answerType": "number",
+          "required": false,
+          "minimum": 0.1,
+          "maximum": 5,
+          "prompt": "This coefficient starts at 1.0. Review the score preview before changing it. DWBOT stores each change as a versioned setting for its fixed scoring formulas. The workbook is for scenario testing and comparison only; it does not set official scores.",
+          "sourceTopic": "Scoring and prizes",
+          "sourceRefs": [
+            "project-plan",
+            "central-yolo-collection"
+          ],
+          "recommendedValue": 1
+        }
+      ]
+    },
+    {
+      "id": "race",
+      "stage": "specific",
+      "title": "Race activity details",
+      "sourceTopic": "Optional Race",
+      "questions": [
+        {
+          "id": "race_schedule_eligibility",
+          "answerType": "text",
+          "required": true,
+          "maxLength": 2500,
+          "prompt": "Set Race dates/frequency/start time and participant eligibility, or explain how Race is omitted from an occurrence.",
+          "sourceTopic": "Optional Race",
+          "sourceRefs": [
+            "rules-example",
+            "pilot-example",
+            "workbook-notes",
+            "legacy-grand-yolo-html-v1.3"
+          ],
+          "governingClauseRefs": []
+        },
+        {
+          "id": "race_rules",
+          "answerType": "text",
+          "required": true,
+          "maxLength": 4000,
+          "prompt": "Specify current map/mode/duration, route/start signal, bot movement/fire, finish/death adjustments, score metric, prize, and which event totals include Race results. Preserve conflicting five-, ten-, and thirty-minute examples as unapproved alternatives until chosen.",
+          "sourceTopic": "Optional Race",
+          "sourceRefs": [
+            "rules-example",
+            "pilot-example",
+            "workbook-notes",
+            "legacy-grand-yolo-html-v1.3"
+          ],
+          "governingClauseRefs": []
+        }
+      ]
+    },
+    {
+      "id": "evidence-requirements-screenshots",
+      "stage": "specific",
+      "title": "Required evidence: result screenshots",
+      "sourceTopic": "Participant evidence and score verification. Recommended defaults are preselected below; review and change any item before continuing.",
+      "questions": [
+        {
+          "id": "evidence_policy_scope",
+          "answerType": "choice",
+          "required": true,
+          "prompt": "How should evidence requirements apply?",
+          "sourceTopic": "Evidence collection policy",
+          "sourceRefs": [
+            "project-plan"
+          ],
+          "options": [
+            {
+              "id": "tournament_wide",
+              "label": "One tournament-wide set (recommended for simplicity)",
+              "status": "recommended_default",
+              "sourceRefs": [
+                "project-plan"
+              ],
+              "requiresDetail": false
+            },
+            {
+              "id": "per_occurrence_override",
+              "label": "Tournament-wide defaults, with per-night/event/round/match overrides",
+              "status": "host_choice",
+              "sourceRefs": [
+                "project-plan"
+              ],
+              "requiresDetail": false
+            }
+          ],
+          "defaultChoiceId": "tournament_wide"
+        },
+        {
+          "id": "evidence_requirement_personal_score",
+          "answerType": "choice",
+          "required": true,
+          "prompt": "Personal Score screenshot: require it, make it optional, or do not collect it? It shows the participant’s personal score/performance summary.",
+          "sourceTopic": "Evidence collection policy",
+          "sourceRefs": [
+            "project-plan"
+          ],
+          "options": [
+            {
+              "id": "required",
+              "label": "Required",
+              "status": "host_choice",
+              "sourceRefs": [
+                "project-plan"
+              ],
+              "requiresDetail": false
+            },
+            {
+              "id": "optional",
+              "label": "Optional",
+              "status": "host_choice",
+              "sourceRefs": [
+                "project-plan"
+              ],
+              "requiresDetail": false
+            },
+            {
+              "id": "not_collected",
+              "label": "Not collected",
+              "status": "host_choice",
+              "sourceRefs": [
+                "project-plan"
+              ],
+              "requiresDetail": false
+            }
+          ],
+          "defaultChoiceId": "optional"
+        },
+        {
+          "id": "evidence_requirement_team_score",
+          "answerType": "choice",
+          "required": true,
+          "prompt": "Team Score screenshot (optional by default): keep it optional, require it for this tournament or occurrence, or do not collect it? Absence does not block a submission unless you choose Required. It shows the team scoreboard and Base XP, which is distinct from Ship XP.",
+          "sourceTopic": "Evidence collection policy",
+          "sourceRefs": [
+            "project-plan"
+          ],
+          "options": [
+            {
+              "id": "required",
+              "label": "Required",
+              "status": "host_choice",
+              "sourceRefs": [
+                "project-plan"
+              ],
+              "requiresDetail": false
+            },
+            {
+              "id": "optional",
+              "label": "Optional",
+              "status": "host_choice",
+              "sourceRefs": [
+                "project-plan"
+              ],
+              "requiresDetail": false
+            },
+            {
+              "id": "not_collected",
+              "label": "Not collected",
+              "status": "host_choice",
+              "sourceRefs": [
+                "project-plan"
+              ],
+              "requiresDetail": false
+            }
+          ],
+          "defaultChoiceId": "optional"
+        },
+        {
+          "id": "evidence_requirement_detailed_report",
+          "answerType": "choice",
+          "required": true,
+          "prompt": "Detailed Report screenshot: require it, make it optional, or do not collect it? It shows detailed combat, spotting, defense, capture, and other performance metrics.",
+          "sourceTopic": "Evidence collection policy",
+          "sourceRefs": [
+            "project-plan"
+          ],
+          "options": [
+            {
+              "id": "required",
+              "label": "Required",
+              "status": "host_choice",
+              "sourceRefs": [
+                "project-plan"
+              ],
+              "requiresDetail": false
+            },
+            {
+              "id": "optional",
+              "label": "Optional",
+              "status": "host_choice",
+              "sourceRefs": [
+                "project-plan"
+              ],
+              "requiresDetail": false
+            },
+            {
+              "id": "not_collected",
+              "label": "Not collected",
+              "status": "host_choice",
+              "sourceRefs": [
+                "project-plan"
+              ],
+              "requiresDetail": false
+            }
+          ],
+          "defaultChoiceId": "optional"
+        },
+        {
+          "id": "evidence_requirement_credits_xp",
+          "answerType": "choice",
+          "required": true,
+          "prompt": "Credits and XP screenshot (optional by default): keep it optional, require it for this tournament or occurrence, or do not collect it? Absence does not block a submission unless you choose Required. It shows Credits, Ship XP, modifiers, and Free XP; it does not establish Base XP.",
+          "sourceTopic": "Evidence collection policy",
+          "sourceRefs": [
+            "project-plan"
+          ],
+          "options": [
+            {
+              "id": "required",
+              "label": "Required",
+              "status": "host_choice",
+              "sourceRefs": [
+                "project-plan"
+              ],
+              "requiresDetail": false
+            },
+            {
+              "id": "optional",
+              "label": "Optional",
+              "status": "host_choice",
+              "sourceRefs": [
+                "project-plan"
+              ],
+              "requiresDetail": false
+            },
+            {
+              "id": "not_collected",
+              "label": "Not collected",
+              "status": "host_choice",
+              "sourceRefs": [
+                "project-plan"
+              ],
+              "requiresDetail": false
+            }
+          ],
+          "defaultChoiceId": "optional"
+        }
+      ]
+    },
+    {
+      "id": "evidence-requirements-files",
+      "stage": "specific",
+      "title": "Required evidence: replay and score values",
+      "sourceTopic": "Participant evidence, privacy, and submission requirements",
+      "questions": [
+        {
+          "id": "evidence_requirement_replay",
+          "answerType": "choice",
+          "required": true,
+          "prompt": "Replay file (.wowsreplay): require it, make it optional, or do not collect it? It supports local match parsing subject to parser/build coverage.",
+          "sourceTopic": "Evidence collection policy",
+          "sourceRefs": [
+            "project-plan"
+          ],
+          "options": [
+            {
+              "id": "required",
+              "label": "Required",
+              "status": "host_choice",
+              "sourceRefs": [
+                "project-plan"
+              ],
+              "requiresDetail": false
+            },
+            {
+              "id": "optional",
+              "label": "Optional",
+              "status": "host_choice",
+              "sourceRefs": [
+                "project-plan"
+              ],
+              "requiresDetail": false
+            },
+            {
+              "id": "not_collected",
+              "label": "Not collected",
+              "status": "host_choice",
+              "sourceRefs": [
+                "project-plan"
+              ],
+              "requiresDetail": false
+            }
+          ],
+          "defaultChoiceId": "optional"
+        },
+        {
+          "id": "evidence_requirement_python_log",
+          "answerType": "choice",
+          "required": true,
+          "prompt": "Score from local python.log: require only the configured score value, allow it optionally, or do not collect it. The full file stays on the participant's computer and is never uploaded or retained by DWBOT.",
+          "sourceTopic": "Evidence collection policy",
+          "sourceRefs": [
+            "project-plan"
+          ],
+          "options": [
+            {
+              "id": "required",
+              "label": "Required score value only",
+              "status": "host_choice",
+              "sourceRefs": [
+                "project-plan"
+              ],
+              "requiresDetail": false
+            },
+            {
+              "id": "optional",
+              "label": "Optional score value only",
+              "status": "host_choice",
+              "sourceRefs": [
+                "project-plan"
+              ],
+              "requiresDetail": false
+            },
+            {
+              "id": "not_collected",
+              "label": "Not collected",
+              "status": "host_choice",
+              "sourceRefs": [
+                "project-plan"
+              ],
+              "requiresDetail": false
+            }
+          ],
+          "defaultChoiceId": "required"
+        },
+        {
+          "id": "manual_reward_evidence_notice",
+          "answerType": "choice",
+          "required": true,
+          "prompt": "Confirm: Credits, Ship XP, Free XP, and Base XP are separate participant-entered metrics when selected. Screenshots must support them when this policy requires the matching screenshot. Any modifier-removed number must be labeled as calculated from available information, not the actual game-displayed value.",
+          "sourceTopic": "Evidence collection policy",
+          "sourceRefs": [
+            "project-plan"
+          ],
+          "options": [
+            {
+              "id": "understood",
+              "label": "Understood; show this clearly to participants and administrators",
+              "status": "required_acknowledgement",
+              "sourceRefs": [
+                "project-plan"
+              ],
+              "requiresDetail": false
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "evidence-incidents",
+      "stage": "specific",
+      "title": "Evidence, disputes, restarts, and incidents",
+      "sourceTopic": "Evidence, restarts, disputes",
+      "questions": [
+        {
+          "id": "evidence_policy",
+          "answerType": "text",
+          "required": true,
+          "maxLength": 4000,
+          "prompt": "Describe identity checks, participant entry/review for required values, evidence deadlines, reporting, corrections, retention, notice, and appeals. The evidence-requirements screens above set required/optional/not-collected statuses for screenshots, replays, and score values extracted locally from python.log; full python.log files are never uploaded or retained.",
+          "sourceTopic": "Evidence, restarts, disputes",
+          "sourceRefs": [
+            "rules-example",
+            "pilot-example",
+            "project-plan",
+            "central-yolo-collection",
+            "operations-decisions-v322",
+            "participant-general-rules-v322",
+            "legacy-grand-yolo-html-v1.3"
+          ],
+          "governingClauseRefs": [
+            "G1.4",
+            "G1.5",
+            "G1.6",
+            "D13",
+            "D15",
+            "D41",
+            "D42",
+            "D43",
+            "D44",
+            "D45"
+          ]
+        },
+        {
+          "id": "evidence_appeal_window",
+          "answerType": "choice",
+          "required": true,
+          "defaultChoiceId": "one_hour_after_last_game",
+          "prompt": "Choose how long participants may appeal a posted result. Any unresolved dispute keeps related evidence and score publication on hold until the adjudicator resolves it.",
+          "sourceTopic": "Evidence and appeals",
+          "sourceRefs": [
+            "project-plan"
+          ],
+          "options": [
+            {
+              "id": "one_hour_after_last_game",
+              "label": "Recommended default: until one hour after the last scheduled game actually ends",
+              "description": "DWBOT records actual game close times. The final closeout starts this event-wide deadline; a scheduled end time is never treated as an actual end.",
+              "status": "host_choice",
+              "sourceRefs": [
+                "project-plan"
+              ],
+              "requiresDetail": false
+            },
+            {
+              "id": "no_fixed_window",
+              "label": "No fixed appeal window; the Tournament Administrator resolves submitted disputes before results are final",
+              "status": "host_choice",
+              "sourceRefs": [
+                "project-plan"
+              ],
+              "requiresDetail": false
+            },
+            {
+              "id": "24_hours",
+              "label": "24 hours after the result is posted",
+              "status": "host_choice",
+              "sourceRefs": [
+                "project-plan"
+              ],
+              "requiresDetail": false
+            },
+            {
+              "id": "48_hours",
+              "label": "48 hours after the result is posted",
+              "status": "host_choice",
+              "sourceRefs": [
+                "project-plan"
+              ],
+              "requiresDetail": false
+            },
+            {
+              "id": "7_days",
+              "label": "7 days after the result is posted",
+              "status": "host_choice",
+              "sourceRefs": [
+                "project-plan"
+              ],
+              "requiresDetail": false
+            },
+            {
+              "id": "14_days",
+              "label": "14 days after the result is posted",
+              "status": "host_choice",
+              "sourceRefs": [
+                "project-plan"
+              ],
+              "requiresDetail": false
+            },
+            {
+              "id": "custom",
+              "label": "Another period defined by the host",
+              "status": "host_defined",
+              "sourceRefs": [
+                "project-plan"
+              ],
+              "requiresDetail": true
+            }
+          ]
+        },
+        {
+          "id": "replay_retention_period",
+          "answerType": "choice",
+          "required": true,
+          "prompt": "Choose replay retention. The governing source requires at least 48 hours after the battle; any open appeal or dispute extends retention until it is resolved.",
+          "sourceTopic": "Replay evidence retention",
+          "sourceRefs": [
+            "project-plan",
+            "operations-decisions-v322",
+            "participant-general-rules-v322"
+          ],
+          "governingClauseRefs": [
+            "D45"
+          ],
+          "options": [
+            {
+              "id": "48_hours_minimum",
+              "label": "At least 48 hours after the battle; extend through any unresolved appeal or dispute",
+              "status": "governing_source_minimum_plus_host_choice",
+              "sourceRefs": [
+                "operations-decisions-v322",
+                "participant-general-rules-v322"
+              ],
+              "governingClauseRefs": [
+                "D45"
+              ],
+              "requiresDetail": false
+            },
+            {
+              "id": "7_days_after_result",
+              "label": "7 days after the result is posted, and longer while an appeal or dispute is unresolved",
+              "status": "host_choice",
+              "sourceRefs": [
+                "project-plan"
+              ],
+              "requiresDetail": false
+            },
+            {
+              "id": "30_days_after_result",
+              "label": "30 days after the result is posted, and longer while an appeal or dispute is unresolved",
+              "status": "host_choice",
+              "sourceRefs": [
+                "project-plan"
+              ],
+              "requiresDetail": false
+            },
+            {
+              "id": "90_days_after_result",
+              "label": "90 days after the result is posted, and longer while an appeal or dispute is unresolved",
+              "status": "host_choice",
+              "sourceRefs": [
+                "project-plan"
+              ],
+              "requiresDetail": false
+            },
+            {
+              "id": "custom",
+              "label": "Another period at least 48 hours after the battle, defined by the host",
+              "status": "host_defined",
+              "sourceRefs": [
+                "project-plan"
+              ],
+              "governingClauseRefs": [
+                "D45"
+              ],
+              "requiresDetail": true
+            }
+          ]
+        },
+        {
+          "id": "participant_python_log_retention",
+          "answerType": "choice",
+          "required": true,
+          "prompt": "Choose how long the selected score value from a local python.log may be kept after the final appeal window closes and all disputes are resolved. DWBOT never stores the full file. Do not select immediate deletion if an appeal or dispute is open.",
+          "sourceTopic": "Score-value retention",
+          "sourceRefs": [
+            "project-plan"
+          ],
+          "options": [
+            {
+              "id": "48_hours_after_resolution",
+              "label": "Score value: 48 hours after the final appeal window and all disputes have closed",
+              "status": "host_choice",
+              "sourceRefs": [
+                "project-plan"
+              ],
+              "requiresDetail": false
+            },
+            {
+              "id": "7_days_after_resolution",
+              "label": "Score value: 7 days after the final appeal window and all disputes have closed",
+              "status": "host_choice",
+              "sourceRefs": [
+                "project-plan"
+              ],
+              "requiresDetail": false
+            },
+            {
+              "id": "30_days_after_resolution",
+              "label": "Score value: 30 days after the final appeal window and all disputes have closed",
+              "status": "host_choice",
+              "sourceRefs": [
+                "project-plan"
+              ],
+              "requiresDetail": false
+            },
+            {
+              "id": "90_days_after_resolution",
+              "label": "Score value: 90 days after the final appeal window and all disputes have closed",
+              "status": "host_choice",
+              "sourceRefs": [
+                "project-plan"
+              ],
+              "requiresDetail": false
+            },
+            {
+              "id": "custom",
+              "label": "Another period defined by the host after all appeals and disputes close",
+              "status": "host_defined",
+              "sourceRefs": [
+                "project-plan"
+              ],
+              "requiresDetail": true
+            }
+          ]
+        },
+        {
+          "id": "no_show_restart_faults",
+          "answerType": "text",
+          "required": true,
+          "maxLength": 5000,
+          "prompt": "Specify no-show wait, restart reasons/counts/cutoff, official faults, settings locks, technical-fault result, sanctions, adjudicator, appeal route, and decision deadlines. Ten-minute wait, five-minute restart, and two-minute cutoff are unapproved examples.",
+          "sourceTopic": "Evidence, restarts, disputes",
+          "sourceRefs": [
+            "rules-example",
+            "pilot-example",
+            "central-yolo-collection",
+            "operations-decisions-v322",
+            "participant-general-rules-v322"
+          ],
+          "governingClauseRefs": [
+            "G1.4",
+            "G1.5",
+            "D13",
+            "D34",
+            "D35",
+            "D36",
+            "D37",
+            "D38",
+            "D39",
+            "D40",
+            "D44",
+            "D46"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "discord-operations",
+      "stage": "specific",
+      "title": "Discord channels, roles, and support",
+      "sourceTopic": "Discord, streaming, publication",
+      "questions": [
+        {
+          "id": "discord_channel_role_plan",
+          "answerType": "text",
+          "required": true,
+          "maxLength": 4000,
+          "prompt": "Identify existing or planned information, registration, help, voice, score/report, admin, and incident channels; role IDs/roles; event staff; captain availability; and support/escalation route. DWBOT cannot grant itself server administrator permission.",
+          "sourceTopic": "Discord, streaming, publication",
+          "sourceRefs": [
+            "rules-example",
+            "pilot-example",
+            "project-plan",
+            "central-yolo-collection",
+            "operations-decisions-v322",
+            "legacy-grand-yolo-html-v1.3"
+          ],
+          "governingClauseRefs": [
+            "D09",
+            "D10",
+            "D11",
+            "D12",
+            "D13",
+            "D14",
+            "D15",
+            "D16"
+          ]
+        },
+        {
+          "id": "staff_schedule",
+          "answerType": "text",
+          "required": true,
+          "maxLength": 2500,
+          "prompt": "Set briefing, roster/lineup release, pre-game voice check, referee/scorekeeper coverage, and conflict-of-interest process; supplied timings are examples only.",
+          "sourceTopic": "Discord, streaming, publication",
+          "sourceRefs": [
+            "rules-example",
+            "pilot-example",
+            "central-yolo-collection",
+            "operations-decisions-v322"
+          ],
+          "governingClauseRefs": [
+            "D13",
+            "D16",
+            "D23",
+            "D35",
+            "D36",
+            "D37",
+            "D44",
+            "D47",
+            "D49",
+            "D52"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "streaming",
+      "stage": "specific",
+      "title": "Streaming safeguards",
+      "sourceTopic": "Discord, streaming, publication",
+      "questions": [
+        {
+          "id": "stream_rules",
+          "answerType": "text",
+          "required": true,
+          "maxLength": 4000,
+          "prompt": "Specify approved streamers, eligibility, delay, public VOD, overlay/mod/minimap/camera conditions, spectator roles, team conflicts, and contact. If streaming was selected, provide a complete rule or state that the event cannot stream.",
+          "sourceTopic": "Discord, streaming, publication",
+          "sourceRefs": [
+            "rules-example",
+            "pilot-example",
+            "central-yolo-collection",
+            "operations-decisions-v322"
+          ],
+          "governingClauseRefs": [
+            "D32",
+            "D46",
+            "D47",
+            "D48"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "publication",
+      "stage": "specific",
+      "title": "Public tournament information",
+      "sourceTopic": "Discord, streaming, publication",
+      "questions": [
+        {
+          "id": "participant_view_pages",
+          "answerType": "multi",
+          "required": true,
+          "prompt": "Which participant information pages should this event provide? Choose every page that applies.",
+          "sourceTopic": "Participant viewer contents",
+          "sourceRefs": [
+            "project-plan",
+            "central-yolo-collection",
+            "operations-decisions-v322",
+            "legacy-grand-yolo-html-v1.3"
+          ],
+          "options": [
+            {
+              "id": "event_overview",
+              "label": "Event overview and current status",
+              "status": "host_choice",
+              "sourceRefs": [
+                "project-plan"
+              ],
+              "requiresDetail": false
+            },
+            {
+              "id": "event_schedule",
+              "label": "Schedule, dates, time zone, and phase timeline",
+              "status": "host_choice",
+              "sourceRefs": [
+                "project-plan"
+              ],
+              "requiresDetail": false
+            },
+            {
+              "id": "team_roster",
+              "label": "Published team and roster labels",
+              "status": "host_choice",
+              "sourceRefs": [
+                "project-plan"
+              ],
+              "requiresDetail": false
+            },
+            {
+              "id": "standings",
+              "label": "Tournament standings and leaderboard",
+              "status": "host_choice",
+              "sourceRefs": [
+                "project-plan"
+              ],
+              "requiresDetail": false
+            },
+            {
+              "id": "battle_scores",
+              "label": "Published battle score details",
+              "status": "host_choice",
+              "sourceRefs": [
+                "project-plan"
+              ],
+              "requiresDetail": false
+            },
+            {
+              "id": "round_scores",
+              "label": "Published tournament round score details",
+              "status": "host_choice",
+              "sourceRefs": [
+                "project-plan"
+              ],
+              "requiresDetail": false
+            },
+            {
+              "id": "awards",
+              "label": "Organizer-approved public side-award descriptions and approved status",
+              "status": "host_choice",
+              "sourceRefs": [
+                "project-plan"
+              ],
+              "requiresDetail": false
+            },
+            {
+              "id": "event_rules",
+              "label": "Rules for this specific event",
+              "status": "host_choice",
+              "sourceRefs": [
+                "project-plan"
+              ],
+              "requiresDetail": false
+            },
+            {
+              "id": "general_rules",
+              "label": "General Tournament Rule Set",
+              "status": "host_choice",
+              "sourceRefs": [
+                "project-plan"
+              ],
+              "requiresDetail": false
+            },
+            {
+              "id": "help_support",
+              "label": "Notices, help, and how to contact the Tournament Administrator",
+              "status": "host_choice",
+              "sourceRefs": [
+                "project-plan"
+              ],
+              "requiresDetail": false
+            }
+          ],
+          "governingClauseRefs": [
+            "D09",
+            "D11",
+            "D15",
+            "D51"
+          ]
+        },
+        {
+          "id": "participant_public_fields",
+          "answerType": "multi",
+          "required": true,
+          "prompt": "Which individual fields may appear in published schedules, standings, score details, and public side-award descriptions? Choose only fields approved for all event participants to see. Award names and descriptions require separate approval on each award; recipient identities and private fulfillment notes are never part of this public field.",
+          "sourceTopic": "Participant viewer contents",
+          "sourceRefs": [
+            "project-plan",
+            "central-yolo-collection",
+            "operations-decisions-v322"
+          ],
+          "options": [
+            {
+              "id": "event_name",
+              "label": "Event name",
+              "status": "host_choice",
+              "sourceRefs": [
+                "project-plan"
+              ],
+              "requiresDetail": false
+            },
+            {
+              "id": "event_status",
+              "label": "Event status",
+              "status": "host_choice",
+              "sourceRefs": [
+                "project-plan"
+              ],
+              "requiresDetail": false
+            },
+            {
+              "id": "event_timezone",
+              "label": "Event time zone",
+              "status": "host_choice",
+              "sourceRefs": [
+                "project-plan"
+              ],
+              "requiresDetail": false
+            },
+            {
+              "id": "scheduled_at",
+              "label": "Scheduled dates and times",
+              "status": "host_choice",
+              "sourceRefs": [
+                "project-plan"
+              ],
+              "requiresDetail": false
+            },
+            {
+              "id": "phase_name",
+              "label": "Tournament phase or round name",
+              "status": "host_choice",
+              "sourceRefs": [
+                "project-plan"
+              ],
+              "requiresDetail": false
+            },
+            {
+              "id": "team_label",
+              "label": "Public team name or label",
+              "status": "host_choice",
+              "sourceRefs": [
+                "project-plan"
+              ],
+              "requiresDetail": false
+            },
+            {
+              "id": "player_display_name",
+              "label": "Participant display name",
+              "status": "host_choice",
+              "sourceRefs": [
+                "project-plan"
+              ],
+              "requiresDetail": false
+            },
+            {
+              "id": "overall_standing",
+              "label": "Published overall standings",
+              "status": "host_choice",
+              "sourceRefs": [
+                "project-plan"
+              ],
+              "requiresDetail": false
+            },
+            {
+              "id": "total_score",
+              "label": "Published total score",
+              "status": "host_choice",
+              "sourceRefs": [
+                "project-plan"
+              ],
+              "requiresDetail": false
+            },
+            {
+              "id": "published_battle_score",
+              "label": "Published score for each battle",
+              "status": "host_choice",
+              "sourceRefs": [
+                "project-plan"
+              ],
+              "requiresDetail": false
+            },
+            {
+              "id": "published_round_score",
+              "label": "Published score for each tournament round",
+              "status": "host_choice",
+              "sourceRefs": [
+                "project-plan"
+              ],
+              "requiresDetail": false
+            },
+            {
+              "id": "battle_result",
+              "label": "Battle result",
+              "status": "host_choice",
+              "sourceRefs": [
+                "project-plan"
+              ],
+              "requiresDetail": false
+            },
+            {
+              "id": "map",
+              "label": "Map",
+              "status": "host_choice",
+              "sourceRefs": [
+                "project-plan"
+              ],
+              "requiresDetail": false
+            },
+            {
+              "id": "mode",
+              "label": "Battle mode",
+              "status": "host_choice",
+              "sourceRefs": [
+                "project-plan"
+              ],
+              "requiresDetail": false
+            },
+            {
+              "id": "battle_time",
+              "label": "Battle date and time",
+              "status": "host_choice",
+              "sourceRefs": [
+                "project-plan"
+              ],
+              "requiresDetail": false
+            },
+            {
+              "id": "ship",
+              "label": "Ship name",
+              "status": "host_choice",
+              "sourceRefs": [
+                "project-plan"
+              ],
+              "requiresDetail": false
+            },
+            {
+              "id": "damage",
+              "label": "Damage",
+              "status": "host_choice",
+              "sourceRefs": [
+                "project-plan"
+              ],
+              "requiresDetail": false
+            },
+            {
+              "id": "kills",
+              "label": "Kills",
+              "status": "host_choice",
+              "sourceRefs": [
+                "project-plan"
+              ],
+              "requiresDetail": false
+            },
+            {
+              "id": "xp",
+              "label": "Experience",
+              "status": "host_choice",
+              "sourceRefs": [
+                "project-plan"
+              ],
+              "requiresDetail": false
+            },
+            {
+              "id": "free_xp",
+              "label": "Free experience",
+              "status": "host_choice",
+              "sourceRefs": [
+                "project-plan"
+              ],
+              "requiresDetail": false
+            },
+            {
+              "id": "credits",
+              "label": "Credits",
+              "status": "host_choice",
+              "sourceRefs": [
+                "project-plan"
+              ],
+              "requiresDetail": false
+            },
+            {
+              "id": "public_award_details",
+              "label": "Side-award descriptions explicitly approved for all participants to see; recipient identities and private fulfillment notes are excluded",
+              "status": "host_choice",
+              "sourceRefs": [
+                "project-plan"
+              ],
+              "requiresDetail": false
+            }
+          ],
+          "governingClauseRefs": [
+            "D10",
+            "D15",
+            "D41",
+            "D42",
+            "D45",
+            "D50",
+            "D52"
+          ]
+        },
+        {
+          "id": "public_fields_and_cadence",
+          "answerType": "text",
+          "required": true,
+          "maxLength": 4000,
+          "prompt": "Describe publication timing and any extra notes. The selected field choices above are the only fields allowed in participant-visible projections; this text cannot add new public fields. Participants refresh their viewer manually.",
+          "sourceTopic": "Discord, streaming, publication",
+          "sourceRefs": [
+            "project-plan",
+            "central-yolo-collection",
+            "operations-decisions-v322"
+          ],
+          "governingClauseRefs": [
+            "D09",
+            "D11",
+            "D15",
+            "D42",
+            "D43",
+            "D49",
+            "D51",
+            "D52"
+          ]
+        },
+        {
+          "id": "viewer_hosting_details",
+          "answerType": "text",
+          "required": false,
+          "maxLength": 3000,
+          "prompt": "If a participant-local viewer was selected, record the chosen HTTPS host/domain, data region, retention/deletion, recovery, and expected cost/terms for later explicit host approval. Do not enter credentials here.",
+          "sourceTopic": "Discord, streaming, publication",
+          "sourceRefs": [
+            "project-plan",
+            "central-yolo-collection",
+            "operations-decisions-v322"
+          ],
+          "governingClauseRefs": [
+            "D09",
+            "D11",
+            "D15",
+            "D16"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "viewer-hosting",
+      "stage": "specific",
+      "title": "How DWBOT shares updates with participant viewers",
+      "sourceTopic": "Discord, streaming, publication",
+      "questions": [
+        {
+          "id": "participant_viewer_sync_methods",
+          "answerType": "multi",
+          "required": true,
+          "defaultChoiceIds": [
+            "signed_update"
+          ],
+          "prompt": "Choose signed updates through Discord, an optional live read-only gateway, or both. Live access remains unavailable until the organizer completes provider and external reachability checks.",
+          "sourceTopic": "Participant viewer information delivery",
+          "sourceRefs": [
+            "project-plan",
+            "operations-decisions-v322"
+          ],
+          "options": [
+            {
+              "id": "live_gateway",
+              "label": "Live owner-local participant gateway (optional read-only connection)",
+              "status": "host_choice_requires_network_or_provider_readiness",
+              "sourceRefs": [
+                "project-plan"
+              ],
+              "requiresDetail": false
+            },
+            {
+              "id": "signed_update",
+              "label": "Signed update file and pasteable update text — I will share updates through the approved Discord information channel",
+              "status": "host_choice_requires_signing_setup_and_manual_distribution",
+              "sourceRefs": [
+                "project-plan"
+              ],
+              "requiresDetail": false
+            }
+          ],
+          "governingClauseRefs": [
+            "D09",
+            "D11",
+            "D15",
+            "D16"
+          ]
+        },
+        {
+          "id": "viewer_deployment_plan",
+          "answerType": "text",
+          "required": false,
+          "maxLength": 3000,
+          "prompt": "Optional setup notes for the selected delivery methods: account/route owner, expected participant count, delivery schedule, privacy/retention, recovery responsibilities, and possible limits or cost. Never enter passwords, tokens, or private keys here.",
+          "sourceTopic": "Participant viewer information delivery",
+          "sourceRefs": [
+            "project-plan",
+            "central-yolo-collection",
+            "operations-decisions-v322"
+          ],
+          "governingClauseRefs": [
+            "D09",
+            "D11",
+            "D15",
+            "D16"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "viewer-signed-updates",
+      "stage": "specific",
+      "title": "Signed update file and pasteable update text",
+      "sourceTopic": "Participant viewer information delivery",
+      "questions": [
+        {
+          "id": "signed_update_formats",
+          "answerType": "multi",
+          "required": true,
+          "defaultChoiceIds": [
+            "signed_file",
+            "signed_text"
+          ],
+          "prompt": "Which signed update formats should DWBOT prepare for you to share? The text is a signed data block for the participant viewer to verify and import. It is not executable code or a Discord slash command.",
+          "sourceTopic": "Participant viewer information delivery",
+          "sourceRefs": [
+            "project-plan"
+          ],
+          "options": [
+            {
+              "id": "signed_file",
+              "label": "Downloadable signed update file",
+              "status": "host_choice",
+              "sourceRefs": [
+                "project-plan"
+              ],
+              "requiresDetail": false
+            },
+            {
+              "id": "signed_text",
+              "label": "Signed update text block for the participant to copy into the viewer",
+              "status": "host_choice",
+              "sourceRefs": [
+                "project-plan"
+              ],
+              "requiresDetail": false
+            }
+          ],
+          "governingClauseRefs": [
+            "D09",
+            "D11",
+            "D15"
+          ]
+        },
+        {
+          "id": "signed_update_publish_location",
+          "answerType": "choice",
+          "required": true,
+          "defaultChoiceId": "public_information_channel",
+          "prompt": "Where will you manually share the signed update file or text block? Only share public tournament information; these snapshots are not participant-private.",
+          "sourceTopic": "Participant viewer information delivery",
+          "sourceRefs": [
+            "project-plan"
+          ],
+          "options": [
+            {
+              "id": "public_information_channel",
+              "label": "Public tournament-information Discord channel",
+              "status": "host_choice_public_data_only",
+              "sourceRefs": [
+                "project-plan"
+              ],
+              "requiresDetail": false
+            },
+            {
+              "id": "admin_download_manual_share",
+              "label": "Download/copy from the owner interface and share through an organizer-selected channel",
+              "status": "host_choice_public_data_only",
+              "sourceRefs": [
+                "project-plan"
+              ],
+              "requiresDetail": false
+            }
+          ],
+          "governingClauseRefs": [
+            "D09",
+            "D11",
+            "D15"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "viewer-live-connection",
+      "stage": "specific",
+      "title": "Live participant gateway connection method",
+      "sourceTopic": "Participant viewer connection and hosting",
+      "questions": [
+        {
+          "id": "participant_connection_mode",
+          "answerType": "choice",
+          "required": true,
+          "defaultChoiceId": "managed_tunnel",
+          "prompt": "How should participant viewers reach the DWBOT gateway on your computer? Recommended: a managed tunnel, which avoids manual router port-forwarding. Direct router/firewall forwarding remains available for technically comfortable organizers. Both require a confirmed endpoint and a separate security/readiness check; DWBOT will not change the router, accept provider terms, create an account, or incur a charge without your explicit confirmation.",
+          "sourceTopic": "Participant viewer connection and hosting",
+          "sourceRefs": [
+            "project-plan",
+            "operations-decisions-v322"
+          ],
+          "options": [
+            {
+              "id": "direct_port_forward",
+              "label": "Direct connection — I will configure port forwarding, or authorize supported local router assistance",
+              "status": "host_choice_requires_network_readiness",
+              "sourceRefs": [
+                "project-plan"
+              ],
+              "requiresDetail": false
+            },
+            {
+              "id": "managed_tunnel",
+              "label": "Managed tunnel — use a supported third-party service to avoid manual router port forwarding",
+              "status": "host_choice_requires_provider_review_account_and_terms",
+              "sourceRefs": [
+                "project-plan"
+              ],
+              "requiresDetail": false
+            }
+          ],
+          "governingClauseRefs": [
+            "D09",
+            "D11",
+            "D15",
+            "D16"
+          ]
+        },
+        {
+          "id": "live_viewer_deployment_plan",
+          "answerType": "text",
+          "required": true,
+          "maxLength": 3000,
+          "prompt": "Record the account or router owner, selected endpoint/domain if known, expected participant count/traffic, privacy/retention review, recovery plan, and any plan limits or possible cost. Say unknown when you need the guided setup to determine a value. Do not enter passwords, tokens, or private keys here.",
+          "sourceTopic": "Participant viewer connection and hosting",
+          "sourceRefs": [
+            "project-plan"
+          ],
+          "governingClauseRefs": [
+            "D09",
+            "D11",
+            "D15",
+            "D16"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "viewer-direct-connection",
+      "stage": "specific",
+      "title": "Direct connection setup",
+      "sourceTopic": "Participant viewer connection and hosting",
+      "questions": [
+        {
+          "id": "direct_forwarding_method",
+          "answerType": "choice",
+          "required": true,
+          "prompt": "How will participants reach the owner gateway directly? Automatic router/firewall changes are never made without showing the exact change and receiving your confirmation.",
+          "sourceTopic": "Participant viewer connection and hosting",
+          "sourceRefs": [
+            "project-plan"
+          ],
+          "options": [
+            {
+              "id": "manual_router_forward",
+              "label": "I will configure the router port forward myself",
+              "status": "host_choice",
+              "sourceRefs": [
+                "project-plan"
+              ],
+              "requiresDetail": false,
+              "description": "DWBOT will show your local adapter address, gateway port, Caddy HTTPS configuration, Windows firewall scope, DNS checks, router steps, and a stop-and-resume checklist. You make router changes yourself. A separate owner check and external participant check are still required."
+            },
+            {
+              "id": "supported_router_assist",
+              "label": "Let DWBOT check for a supported UPnP IGD or PCP mapping and ask before making any change",
+              "status": "not_available_in_current_build",
+              "sourceRefs": [
+                "project-plan"
+              ],
+              "requiresDetail": false,
+              "availability": "unavailable",
+              "description": "Automatic UPnP/PCP router mapping is not available in this build. Use the manual router steps or choose a managed tunnel."
+            },
+            {
+              "id": "existing_public_ipv6",
+              "label": "Use a reachable public IPv6 endpoint with a restrictive Windows firewall rule",
+              "status": "not_available_in_current_build",
+              "sourceRefs": [
+                "project-plan"
+              ],
+              "requiresDetail": false,
+              "availability": "unavailable",
+              "description": "Direct public IPv6 setup is not supported by this build. Use the manual IPv4 port-forwarding guide or a managed tunnel."
+            },
+            {
+              "id": "not_sure",
+              "label": "I am not sure; show the guided network check before choosing",
+              "status": "host_choice_requires_guided_check",
+              "sourceRefs": [
+                "project-plan"
+              ],
+              "requiresDetail": false,
+              "description": "Choose this if you need DWBOT to show local network details and explain what you need to check before deciding. This does not test the router or internet route."
+            }
+          ],
+          "governingClauseRefs": [
+            "D09",
+            "D11",
+            "D15"
+          ]
+        },
+        {
+          "id": "direct_endpoint_plan",
+          "answerType": "text",
+          "required": false,
+          "maxLength": 2000,
+          "prompt": "Record any additional router or endpoint detail, or write “not known yet.” Do not enter router passwords, account passwords, API tokens, or private keys. DWBOT will provide separate fields and a local network preflight below.",
+          "sourceTopic": "Participant viewer connection and hosting",
+          "sourceRefs": [
+            "project-plan"
+          ],
+          "governingClauseRefs": [
+            "D09",
+            "D11",
+            "D15"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "viewer-direct-port-forward-steps",
+      "stage": "specific",
+      "title": "Port-forwarding details and operator checklist",
+      "sourceTopic": "Participant viewer direct HTTPS route",
+      "questions": [
+        {
+          "id": "direct_router_model",
+          "answerType": "text",
+          "required": true,
+          "maxLength": 200,
+          "prompt": "Enter the router manufacturer and model, or write “not known yet.” You can find it on the router label or its administration page. Do not enter login details.",
+          "sourceTopic": "Participant viewer direct HTTPS route",
+          "sourceRefs": [
+            "project-plan"
+          ]
+        },
+        {
+          "id": "direct_router_admin_access",
+          "answerType": "choice",
+          "required": true,
+          "prompt": "Can you or your network administrator change router settings? Choose the current situation; DWBOT never asks for the router password.",
+          "sourceTopic": "Participant viewer direct HTTPS route",
+          "sourceRefs": [
+            "project-plan"
+          ],
+          "options": [
+            {
+              "id": "yes",
+              "label": "Yes, I can change router settings",
+              "status": "host_confirmed",
+              "sourceRefs": [
+                "project-plan"
+              ],
+              "requiresDetail": false,
+              "description": "You will reserve the owner PC address and configure the TCP port-forward rules yourself."
+            },
+            {
+              "id": "network_admin",
+              "label": "A network administrator must do this",
+              "status": "external_action_required",
+              "sourceRefs": [
+                "project-plan"
+              ],
+              "requiresDetail": false,
+              "description": "Save this setup draft and share only the generated network requirements with the administrator. Never share DWBOT credentials."
+            },
+            {
+              "id": "no_access",
+              "label": "No router access",
+              "status": "route_not_ready",
+              "sourceRefs": [
+                "project-plan"
+              ],
+              "requiresDetail": false,
+              "description": "Direct forwarding cannot be completed until the network owner makes the changes. Choose a managed tunnel or signed updates if that is not possible."
+            }
+          ]
+        },
+        {
+          "id": "direct_public_route_status",
+          "answerType": "choice",
+          "required": true,
+          "prompt": "What does the router’s WAN status show compared with the public IP shown separately in a browser? This is your report, not a DWBOT network test.",
+          "sourceTopic": "Participant viewer direct HTTPS route",
+          "sourceRefs": [
+            "project-plan"
+          ],
+          "options": [
+            {
+              "id": "public_ipv4_match",
+              "label": "Public IPv4 addresses match",
+              "status": "operator_report_unverified",
+              "sourceRefs": [
+                "project-plan"
+              ],
+              "requiresDetail": false,
+              "description": "A match is a useful sign, but the external participant route still must be tested."
+            },
+            {
+              "id": "private_or_cgnat",
+              "label": "Private WAN, 100.64.0.0/10, double NAT, or mismatch",
+              "status": "direct_forwarding_likely_blocked",
+              "sourceRefs": [
+                "project-plan"
+              ],
+              "requiresDetail": false,
+              "description": "Ask the ISP/network owner about a public address or choose a managed tunnel. Do not continue as if forwarding works."
+            },
+            {
+              "id": "ipv6_only",
+              "label": "Public IPv6 only",
+              "status": "not_supported_in_current_build",
+              "sourceRefs": [
+                "project-plan"
+              ],
+              "requiresDetail": false,
+              "description": "Direct public IPv6 forwarding is not supported in this build; choose a managed tunnel or signed updates."
+            },
+            {
+              "id": "not_checked",
+              "label": "Not checked yet",
+              "status": "setup_waiting",
+              "sourceRefs": [
+                "project-plan"
+              ],
+              "requiresDetail": false,
+              "description": "Save and resume after checking the router WAN status. DWBOT will keep live viewer readiness pending."
+            }
+          ]
+        },
+        {
+          "id": "direct_router_admin_address",
+          "answerType": "text",
+          "required": false,
+          "maxLength": 300,
+          "prompt": "If known, enter the router administration address (often shown as Default Gateway in Windows network settings), or leave blank. Do not include a username or password.",
+          "sourceTopic": "Participant viewer direct HTTPS route",
+          "sourceRefs": [
+            "project-plan"
+          ]
+        },
+        {
+          "id": "direct_public_hostname",
+          "answerType": "text",
+          "required": true,
+          "maxLength": 253,
+          "prompt": "Enter the public DNS hostname you control for the viewer (for example, scores.example.org), or write “not set yet.” Caddy needs a public hostname and reachable ports 80 and 443 to obtain and renew HTTPS certificates.",
+          "sourceTopic": "Participant viewer direct HTTPS route",
+          "sourceRefs": [
+            "project-plan"
+          ]
+        },
+        {
+          "id": "direct_router_setup_progress",
+          "answerType": "choice",
+          "required": true,
+          "prompt": "Where are you in the manual router setup? “Waiting” lets you save and return later; “Configured” records your report only and does not prove reachability.",
+          "sourceTopic": "Participant viewer direct HTTPS route",
+          "sourceRefs": [
+            "project-plan"
+          ],
+          "options": [
+            {
+              "id": "waiting",
+              "label": "Waiting for information or network changes",
+              "status": "setup_pending",
+              "sourceRefs": [
+                "project-plan"
+              ],
+              "requiresDetail": false,
+              "description": "Continue the questionnaire if useful, but live viewer readiness remains pending."
+            },
+            {
+              "id": "configured",
+              "label": "DNS, Caddy, firewall, and router are configured",
+              "status": "operator_report_unverified",
+              "sourceRefs": [
+                "project-plan"
+              ],
+              "requiresDetail": false,
+              "description": "DWBOT will still require a separate HTTPS route check and external participant test."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "viewer-tunnel-connection",
+      "stage": "specific",
+      "title": "Managed tunnel setup",
+      "sourceTopic": "Participant viewer connection and hosting",
+      "questions": [
+        {
+          "id": "managed_tunnel_provider",
+          "answerType": "choice",
+          "required": true,
+          "prompt": "Choose the provider that you want to evaluate for this event. DWBOT may offer only adapters verified for the release. Selecting a name does not connect an account or activate a tunnel.",
+          "sourceTopic": "Participant viewer connection and hosting",
+          "sourceRefs": [
+            "project-plan"
+          ],
+          "options": [
+            {
+              "id": "tailscale_funnel",
+              "label": "Tailscale Funnel — recommended first prototype",
+              "description": "Official Tailscale documentation currently says Funnel is available on all plans, but it remains beta and has non-configurable bandwidth limits. It provides a public HTTPS address without router forwarding or participant software. The owner must use a Tailscale account and enable Funnel for this machine. Confirm that public exposure and current free-plan terms fit the event. DWBOT does not create accounts or accept terms; it can activate only after you finish setup and explicitly approve the in-app start action.",
+              "officialUrl": "https://tailscale.com/docs/features/tailscale-funnel",
+              "setupSteps": [
+                "Review Tailscale's current free-plan terms, beta status, public exposure, and non-configurable bandwidth limits; stop if the event does not fit.",
+                "On the owner computer, install Tailscale from its official source and sign in or create an account outside DWBOT.",
+                "Enable MagicDNS and HTTPS for the tailnet and approve Funnel for this device using Tailscale's official setup flow.",
+                "Do not expose DWBOT's admin server. After saving Tailscale Funnel as the selected provider, prepare and review DWBOT's start/stop commands. DWBOT targets only the isolated loopback participant gateway on a persisted local port. Its separate Start button requires completed setup and an explicit public-exposure confirmation; after a DWBOT restart, stop the persistent Funnel route with the reviewed command if needed.",
+                "Use DWBOT's separately confirmed Start action or run the reviewed command yourself, note the resulting public HTTPS address, enter it in DWBOT, save it, and use the separate route-check button.",
+                "Keep the event in setup until the route is checked from the owner machine and separately confirmed from an external participant network; never enter a password, token, or private key into DWBOT."
+              ],
+              "status": "recommended_prototype_operator_account_and_device_approval_required",
+              "sourceRefs": [
+                "project-plan"
+              ],
+              "requiresDetail": false
+            },
+            {
+              "id": "cloudflare_tunnel",
+              "label": "Cloudflare named Tunnel — only with an already-owned domain",
+              "description": "Cloudflare Tunnel avoids router forwarding. A named public hostname requires a Cloudflare account and a domain managed there. Choose it only if the account and domain are already available at no added cost. After you complete setup, DWBOT can prepare a copyable cloudflared run command; you run it yourself in a terminal. DWBOT does not create the account, configure DNS, or start/stop cloudflared.",
+              "officialUrl": "https://developers.cloudflare.com/tunnel/features/locally-managed-tunnels/create-local-tunnel/",
+              "setupSteps": [
+                "Confirm you already control a suitable domain managed by Cloudflare at no additional cost; do not buy a domain for DWBOT.",
+                "Use Cloudflare's official instructions to install cloudflared, authenticate outside DWBOT, and create a named, locally-managed tunnel. Keep its credential JSON and cert.pem in Cloudflare's protected local directory; never paste them into DWBOT.",
+                "Configure the tunnel ingress to route only the assigned hostname to http://127.0.0.1:<DWBOT isolated participant gateway port>, followed by a catch-all 404 rule. Do not expose the owner admin interface or other local services.",
+                "Enter the tunnel name or UUID in the Cloudflare Tunnel ID/name field. This is an identifier, not a credential. DWBOT prepares `cloudflared tunnel run <name-or-UUID>` for you to review and copy; run it yourself from the same Windows account that owns the tunnel credentials and keep that terminal open.",
+                "Enter the assigned public HTTPS hostname in DWBOT, save it, and run the separate route check. Stop the connector with Ctrl+C in its terminal when the route is no longer needed.",
+                "Keep setup pending until the owner-side route check and an external participant-network check both pass. Never paste account tokens, tunnel tokens, credentials, or private keys into DWBOT."
+              ],
+              "status": "free_only_existing_domain_operator_config_and_manual_process_required",
+              "sourceRefs": [
+                "project-plan"
+              ],
+              "requiresDetail": false
+            },
+            {
+              "id": "ngrok",
+              "label": "ngrok Free — small pilot alternative",
+              "description": "ngrok's current Free documentation lists 1 GB transfer, 20,000 HTTP/S requests per month, one assigned development domain, and an HTTP/S interstitial. Confirm current limits and that the event fits before choosing it. DWBOT does not sign in to ngrok or start its agent in this build. Do not upgrade or incur charges.",
+              "officialUrl": "https://ngrok.com/docs/pricing-limits",
+              "setupSteps": [
+                "Review ngrok's current Free limits and interstitial; estimate participant refresh traffic and choose another route if the limits or user experience do not fit.",
+                "Sign in or create an account on ngrok's official site and install its agent using the official instructions.",
+                "Authenticate only through ngrok's own approved local setup flow; never paste an ngrok token or password into DWBOT, chat, or ordinary configuration.",
+                "Wait for DWBOT to provide a supported target/command; this build does not start the agent automatically. Expose only the read-only participant gateway.",
+                "Copy the resulting HTTPS address to DWBOT, save it, and use the separate route check. Confirm access from an external participant network before live use."
+              ],
+              "status": "free_only_limits_and_interstitial_must_be_reviewed",
+              "sourceRefs": [
+                "project-plan"
+              ],
+              "requiresDetail": false
+            },
+            {
+              "id": "cloudflare_quick_tunnel",
+              "label": "Cloudflare Quick Tunnel — development only",
+              "description": "Temporary random HTTPS address for a short development demonstration. Cloudflare documents this as testing/development use; it is not an event-ready route. DWBOT does not activate it.",
+              "officialUrl": "https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/do-more-with-tunnels/trycloudflare/",
+              "setupSteps": [
+                "Use only with synthetic or non-sensitive demo data for a short development preview.",
+                "Never use this route for real participant data, credentials, or a live event.",
+                "Return to the connection choices and select an event-ready route before inviting participants."
+              ],
+              "status": "development_only_not_event_ready",
+              "sourceRefs": [
+                "project-plan"
+              ],
+              "requiresDetail": false
+            },
+            {
+              "id": "other",
+              "label": "Another provider (name it for a later compatibility/security review)",
+              "status": "not_available_until_reviewed_and_implemented",
+              "sourceRefs": [
+                "project-plan"
+              ],
+              "requiresDetail": true
+            }
+          ],
+          "governingClauseRefs": [
+            "D09",
+            "D11",
+            "D15",
+            "D16"
+          ]
+        },
+        {
+          "id": "tunnel_privacy_and_cost_acknowledgement",
+          "answerType": "boolean",
+          "required": true,
+          "mustBeTrue": true,
+          "prompt": "Before activation, will you review the provider's current official terms, data path/visibility, retention, account requirements, free-tier limits or charges, and approve the exact route yourself? No provider account or paid plan is created automatically.",
+          "sourceTopic": "Participant viewer connection and hosting",
+          "sourceRefs": [
+            "project-plan"
+          ],
+          "governingClauseRefs": [
+            "D09",
+            "D11",
+            "D15",
+            "D16"
+          ]
+        },
+        {
+          "id": "cloudflare_tunnel_id",
+          "answerType": "text",
+          "required": false,
+          "maxLength": 64,
+          "prompt": "Cloudflare named Tunnel only: enter its tunnel name or UUID so DWBOT can prepare a copyable run command. Leave blank for other providers. This is an identifier, not a secret; never enter a token or credential.",
+          "sourceTopic": "Participant viewer connection and hosting",
+          "sourceRefs": [
+            "project-plan"
+          ],
+          "governingClauseRefs": [
+            "D09",
+            "D11",
+            "D15",
+            "D16"
+          ]
+        },
+        {
+          "id": "tunnel_provider_setup_progress",
+          "answerType": "choice",
+          "required": true,
+          "prompt": "What is the status of the selected provider's external setup? This is a setup pause/resume marker only; DWBOT separately verifies that the gateway route works.",
+          "sourceTopic": "Participant viewer connection and hosting",
+          "sourceRefs": [
+            "project-plan"
+          ],
+          "options": [
+            {
+              "id": "waiting",
+              "label": "Waiting — save this setup and return after provider/account prerequisites are ready",
+              "description": "Keep the event setup incomplete. Complete sign-in, provider terms, software, and any existing-domain setup using the provider's official tools, then resume this same DWBOT questionnaire.",
+              "status": "waiting_for_operator_prerequisites",
+              "sourceRefs": [
+                "project-plan"
+              ],
+              "requiresDetail": false
+            },
+            {
+              "id": "operator_steps_complete",
+              "label": "Organizer setup steps complete — continue to route verification",
+              "description": "This is your statement that external setup steps are done. It does not prove the tunnel is active or make the participant viewer ready; the separate route and participant-network checks still apply.",
+              "status": "operator_attested_not_verified",
+              "sourceRefs": [
+                "project-plan"
+              ],
+              "requiresDetail": false
+            }
+          ],
+          "governingClauseRefs": [
+            "D09",
+            "D11",
+            "D15",
+            "D16"
+          ]
+        },
+        {
+          "id": "tunnel_account_and_limits_plan",
+          "answerType": "text",
+          "required": true,
+          "maxLength": 2000,
+          "prompt": "Use free service only. Record the account owner (never the login), expected public hostname, estimated traffic, limits/terms reviewed, and who will revoke access. Do not buy a domain or upgrade. Never enter a token, password, or private key here.",
+          "sourceTopic": "Participant viewer connection and hosting",
+          "sourceRefs": [
+            "project-plan"
+          ],
+          "governingClauseRefs": [
+            "D09",
+            "D11",
+            "D15",
+            "D16"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "final-review",
+      "stage": "specific",
+      "title": "Review the proposed event rules",
+      "sourceTopic": "Event settings and approvals",
+      "questions": [
+        {
+          "id": "rule_summary_reviewed",
+          "answerType": "boolean",
+          "required": true,
+          "mustBeTrue": true,
+          "prompt": "Have you reviewed the generated summary and marked every missing value, source conflict, custom rule, and approval requirement for resolution? This is not final approval and does not enable the event.",
+          "sourceTopic": "Event shape and calendar",
+          "sourceRefs": [
+            "project-plan",
+            "central-yolo-collection",
+            "operations-decisions-v322",
+            "participant-general-rules-v322"
+          ],
+          "governingClauseRefs": [
+            "G1.1",
+            "G1.2",
+            "G1.3",
+            "G1.4",
+            "G1.5",
+            "G1.6",
+            "D01",
+            "D21",
+            "D52"
+          ]
+        },
+        {
+          "id": "unresolved_items",
+          "answerType": "text",
+          "required": true,
+          "maxLength": 4000,
+          "prompt": "List unresolved decisions, assigned decision owners, and when each will be resolved; enter none only after checking all sections.",
+          "sourceTopic": "Event shape and calendar",
+          "sourceRefs": [
+            "project-plan",
+            "central-yolo-collection",
+            "operations-decisions-v322",
+            "participant-general-rules-v322"
+          ],
+          "governingClauseRefs": [
+            "G1.3",
+            "G1.4",
+            "G1.5",
+            "D43",
+            "D44",
+            "D49",
+            "D52"
+          ]
+        }
+      ]
+    }
+  ],
+  "sourceRuleCatalog": "config/general-tournament-rule-catalog.v1.json",
+  "sourceRuleCatalogVersion": "2026-11-08.3",
+  "sourceAuthority": "The user-designated yoloDocuments source collection is the ground truth for DWBOT-created tournament rules/materials; scope/status/audience are preserved per source and clause.",
+  "questionMap": "docs/sources/YOLO-HOST-QUESTION-MATRIX.md",
+  "sourceInventory": "docs/sources/YOLODOCUMENTS-SOURCE-INVENTORY.csv"
+}

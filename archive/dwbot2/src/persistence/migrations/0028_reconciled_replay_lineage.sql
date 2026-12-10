@@ -1,0 +1,2 @@
+ALTER TABLE reconciled_fields ADD COLUMN selected_replay_candidate_id TEXT REFERENCES replay_field_candidates(replay_candidate_id) ON DELETE RESTRICT;
+CREATE INDEX idx_reconciled_replay_candidate ON reconciled_fields(selected_replay_candidate_id) WHERE selected_replay_candidate_id IS NOT NULL;

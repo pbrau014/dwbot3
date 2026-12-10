@@ -1,0 +1,28 @@
+{
+  "name": "dwbot-local-client",
+  "version": "0.1.14",
+  "private": true,
+  "type": "module",
+  "description": "Local DWBOT; python.log is the only permitted automatic score-field candidate source, while replay parsing and screenshots are evidence-only and OCR is held.",
+  "engines": {
+    "node": "26.15.0"
+  },
+  "scripts": {
+    "start": "node src/runtime/start.js",
+    "start-participant-viewer": "node src/runtime/participant-viewer.js",
+    "status": "node src/runtime/status.js",
+    "restore-backup": "node src/runtime/restore-backup.js",
+    "test": "node --test --test-concurrency=1 tests/*.test.js",
+    "test:beta": "node scripts/run-beta-tests.js",
+    "test:synthetic": "node tests/synthetic_full_suite.mjs",
+    "read-local-image": "node src/runtime/local-reader-cli.js",
+    "verify-map-mode": "node src/runtime/local-map-mode-cli.js",
+    "docs:sqlite-schema": "node scripts/generate-sqlite-schema-reference.js"
+  },
+  "dependencies": {
+    "adm-zip": "0.6.1",
+    "sharp": "0.35.5",
+    "tesseract.js": "6.0.1",
+    "tesseract.js-core": "6.0.0"
+  }
+}

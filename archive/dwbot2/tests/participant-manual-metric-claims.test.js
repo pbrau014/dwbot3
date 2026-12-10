@@ -1,0 +1,180 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { openDatabase } from '../src/persistence/database.js';
+import { createParticipantLogScoreIntake } from '../src/application/participant-log-score-intake.js';
+import { createParticipantReadOnlyGateway } from '../src/application/participant-read-only-gateway.js';
+import { encodeReplaySubmissionPackage } from '../src/domain/replay-submission-package.js';
+import { startLocalServer } from '../src/runtime/http-server.js';
+import { startParticipantReadOnlyGatewayServer } from '../src/runtime/participant-read-only-gateway-server.js';
+
+test('first log score is stored as one review claim, and retries reuse its receipt', async () => {
+  await withDatabase(async (opened) => {
+    const intake = createParticipantLogScoreIntake({
+      ...opened,
+      repositories: {
+        ...opened.repositories,
+        eventGames: { getOccurrenceEvidencePolicy: () => ({ eventId: 'event', gameStatus: 'open', logScoreMetric: 'kills' }) },
+      },
+    }, () => new Date(now));
+    const request = { eventId: 'event', participantId: 'pilot', submissionId: 'synthetic-first-score', gameId: 'game', scoreMetrics: { kills: 0 } };
+    const receipt = await intake.forwardScore(request);
+    assert.deepEqual(await intake.reconcileScore(request), receipt);
+    await assert.rejects(intake.forwardScore({ ...request, scoreMetrics: { kills: 2 } }), /different score data/);
+    const claims = opened.repositories.participantManualMetricClaims.listReviewQueue({ eventId: 'event' });
+    assert.deepEqual(claims.map(({ metricCode, value, reviewState }) => [metricCode, value, reviewState]), [['kills', 0, 'pending_review']]);
+    assert.equal(receipt.status, 'score_received');
+  });
+});
+
+test('normal startup accepts and persists a first score-only Reader submission without a replay receipt', async () => {
+  await withDatabase(async (opened) => {
+    let gatewayServer;
+    const eventGames = Object.freeze({
+      ...opened.repositories.eventGames,
+      getOccurrenceEvidencePolicy: ({ gameId }) => gameId === 'game'
+        ? { eventId: 'event', gameId, gameStatus: 'open', logScoreMetric: 'kills' } : null,
+    });
+    const runtimeOpened = { ...opened, repositories: { ...opened.repositories, eventGames } };
+    const evidenceItems = [
+      'personal_score', 'team_score', 'detailed_report', 'credits_xp', 'replay', 'python_log',
+    ].map((id) => ({ id, status: id === 'python_log' ? 'required' : 'not_collected' }));
+    const app = await startLocalServer({
+      dataDir: opened.dataDir,
+      opened: runtimeOpened,
+      port: 0,
+      participantGatewayPort: 0,
+      participantGatewayRouteReadiness: { getStatus: () => ({ state: 'ready', routeState: 'ready' }) },
+      startParticipantReadOnlyGatewayServer: async (options) => {
+        gatewayServer = await startParticipantReadOnlyGatewayServer({ ...options, port: 0 });
+        return gatewayServer;
+      },
+      resolveLocalActor: async () => ({ identity: 'synthetic-admin', role: 'administrator' }),
+      apiServices: {
+        publicTournamentProjection: { buildPreview: () => ({
+          event: { eventCode: 'SYN' },
+          view: { evidenceRequirements: { scope: 'tournament_wide', items: evidenceItems } },
+        }) },
+      },
+    });
+    try {
+      const sessionResponse = await fetch(app.origin + '/api/session', {
+        method: 'POST', headers: { origin: app.origin, 'content-type': 'application/json' },
+        body: JSON.stringify({ launchToken: app.launchToken }),
+      });
+      assert.equal(sessionResponse.status, 201);
+      const session = (await sessionResponse.json()).sessionToken;
+      const inviteResponse = await fetch(`${app.origin}/api/events/event/participants/pilot/viewer-invites`, {
+        method: 'POST',
+        headers: { origin: app.origin, 'x-dwbot-session-token': session, 'content-type': 'application/json' },
+        body: '{}',
+      });
+      assert.equal(inviteResponse.status, 201);
+      const invite = await inviteResponse.json();
+      const exchangeResponse = await fetch(`${gatewayServer.baseUrl}/v1/viewer-sessions`, {
+        method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ eventCode: invite.eventCode, code: invite.code }),
+      });
+      assert.equal(exchangeResponse.status, 201);
+      const viewer = await exchangeResponse.json();
+      assert.equal(viewer.replayUploadAvailable, true);
+
+      const packageBytes = encodeReplaySubmissionPackage({ gameId: 'game', scoreMetrics: { kills: 0 } });
+      const upload = (bytes) => fetch(`${gatewayServer.baseUrl}/v1/events/SYN/replay-submissions`, {
+        method: 'POST',
+        headers: {
+          authorization: `Bearer ${viewer.token}`,
+          'content-type': 'application/vnd.dwbot.replay-package',
+          'x-dwbot-occurrence-id': 'game',
+          'x-dwbot-idempotency-key': 'synthetic-first-score-0001',
+        },
+        body: bytes,
+      });
+      const first = await upload(packageBytes);
+      assert.equal(first.status, 202);
+      const receipt = await first.json();
+      assert.equal(receipt.status, 'score_received');
+      assert.equal(receipt.submissionId, 'synthetic-first-score-0001');
+      assert.deepEqual(receipt.scoreMetrics, { kills: 0 });
+      const retry = await upload(packageBytes);
+      assert.equal(retry.status, 202);
+      assert.equal((await retry.json()).duplicate, true);
+      const conflict = await upload(encodeReplaySubmissionPackage({ gameId: 'game', scoreMetrics: { kills: 1 } }));
+      assert.equal(conflict.status, 409);
+
+      const claims = opened.repositories.participantManualMetricClaims.listReviewQueue({ eventId: 'event' });
+      assert.deepEqual(claims.map(({ metricCode, value, reviewState }) => [metricCode, value, reviewState]), [
+        ['kills', 0, 'pending_review'],
+      ]);
+      const persisted = opened.db.prepare("SELECT submission_id,status,event_metadata_json FROM submissions WHERE idempotency_key LIKE 'participant-log-score:%'").get();
+      assert.equal(persisted.status, 'review_required');
+      assert.equal(receipt.recordId, persisted.submission_id);
+      assert.deepEqual(JSON.parse(persisted.event_metadata_json).log_score_metrics, { kills: 0 });
+      const delivery = opened.db.prepare('SELECT receipt_json FROM participant_replay_delivery').get();
+      assert.deepEqual(JSON.parse(delivery.receipt_json).scoreMetrics, { kills: 0 });
+      assert.doesNotMatch(persisted.event_metadata_json + delivery.receipt_json, /python\.log|unrelated diagnostic/i);
+    } finally {
+      await app.close();
+    }
+  });
+});
+
+const now = '2026-11-12T15:00:00.000Z';
+
+async function withDatabase(run) {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'dwbot-manual-metrics-'));
+  const opened = openDatabase({ dataDir: path.join(root, 'data') });
+  try {
+    const db = opened.db;
+    db.prepare("INSERT INTO scoring_rule_sets(rule_set_id,version,source_authority_ref,source_sha256,status) VALUES('rules','v1','synthetic',?,'active')").run('a'.repeat(64));
+    db.prepare("INSERT INTO events(event_id,event_code,name,format,timezone,status,rules_version,scoring_rule_set_id,created_at,updated_at) VALUES('event','SYN','Synthetic','pilot','UTC','active','rules-v1','rules',?,?)").run(now, now);
+    db.prepare("INSERT INTO participants(participant_id,discord_user_id,display_name,created_at,updated_at) VALUES('pilot','12345678901234567','Pilot',?,?),('admin','12345678901234568','Admin',?,?)").run(now, now, now, now);
+    db.prepare("INSERT INTO event_participants(event_id,participant_id,event_role,joined_at) VALUES('event','pilot','participant',?),('event','admin','administrator',?)").run(now, now);
+    db.prepare("INSERT INTO submissions(submission_id,event_id,participant_id,idempotency_key,status,received_at) VALUES('sub1','event','pilot','submission-key','completed',?)").run(now);
+    await run(opened);
+  } finally {
+    opened.close();
+    await fs.rm(root, { recursive: true, force: true });
+  }
+}
+
+test('participant can persist allowed detailed-report metrics as typed supplemental claims', async () => {
+  await withDatabase(async (opened) => {
+    const claims = opened.repositories.participantManualMetricClaims;
+    assert.ok(claims, 'manual metric repository is registered');
+    const input = { eventId: 'event', participantId: 'pilot', submissionId: 'sub1',
+      values: { damage_received: 40550, capture_points: { earned: 0, total: 122 }, points_deduction: -800 },
+      reason: 'Entered from this battle’s Detailed Report screen.', actorIdentity: '12345678901234567',
+      requiredMetrics: ['damage_received'], allowedMetrics: ['damage_received', 'capture_points', 'points_deduction'],
+      requestId: 'act_0123456789abcdef0123456789abcdef', idempotencyKey: 'synthetic-manual-metrics-01',
+      requestHash: 'b'.repeat(64), enteredAt: now, screenshotRequired: true };
+    const saved = claims.recordClaims(input);
+    assert.equal(saved.recorded, true);
+    assert.equal(saved.duplicate, false);
+    const rows = claims.listForSubmission({ eventId: 'event', participantId: 'pilot', submissionId: 'sub1' });
+    assert.deepEqual(rows.map((row) => [row.metricCode, row.value, row.unit, row.evidenceState]), [
+      ['capture_points', { earned: 0, total: 122 }, 'points_pair', 'pending_required_screenshot'],
+      ['damage_received', 40550, 'damage', 'pending_required_screenshot'],
+      ['points_deduction', -800, 'points', 'pending_required_screenshot'],
+    ]);
+    assert.equal(rows.every((row) => row.reviewState === 'pending_review'), true);
+    assert.equal(claims.recordClaims(input).duplicate, true);
+    assert.throws(() => claims.recordClaims({ ...input, values: { ...input.values, damage_received: 1 } }), { code: 'idempotency_conflict' });
+  });
+});
+
+test('manual metric claims reject values outside the host allowlist and malformed pairs', async () => {
+  await withDatabase(async (opened) => {
+    const claims = opened.repositories.participantManualMetricClaims;
+    assert.ok(claims, 'manual metric repository is registered');
+    const base = { eventId: 'event', participantId: 'pilot', submissionId: 'sub1', reason: 'Synthetic entry.',
+      actorIdentity: '12345678901234567', requiredMetrics: [], allowedMetrics: ['capture_points'],
+      requestId: 'act_0123456789abcdef0123456789abcdef', idempotencyKey: 'synthetic-manual-metrics-02',
+      requestHash: 'c'.repeat(64), enteredAt: now };
+    assert.throws(() => claims.recordClaims({ ...base, values: { spotting_damage: 12 } }));
+    assert.throws(() => claims.recordClaims({ ...base, values: { capture_points: { earned: 9, total: 8 } } }));
+    assert.equal(opened.db.prepare('SELECT COUNT(*) AS count FROM participant_manual_metric_claims').get().count, 0);
+  });
+});

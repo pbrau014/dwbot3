@@ -1,0 +1,4 @@
+{
+  "gatewayUrl": "https://event-gateway.example.invalid",
+  "eventCode": "EVENT_CODE"
+}

@@ -1,0 +1,1 @@
+2026-11-28 13:31:00.000-0500: [SysMessagesFactory] Got message: {'data': {'arenaUniqueID': 87972004004, 'battleCreateTime': '2026-11-28T18:31:00Z', 'shipsKilled': 3, 'damage': 31400, 'winnerTeamId': 1, 'economicCurrency': [{'subtype': 'credits', 'amount': 123456}, {'subtype': 'exp', 'amount': 684}, {'subtype': 'freeXP', 'amount': 42}]}}

@@ -1,0 +1,11 @@
+import fs from 'node:fs';
+import { WORKBOOK_PROFILE_QUESTIONS } from '../src/setup/workbook-scoring-profile.js';
+const file=new URL('../config/tournament-questionnaire.v1.json',import.meta.url);
+const catalog=JSON.parse(fs.readFileSync(file,'utf8'));
+const labels={pool:'Prize-point pool',multiplier:'Score multiplier',tierPower:'Tier exponent',tierWeight:'Tier coefficient',damageWeight:'Damage coefficient',killsWeight:'Kills coefficient',timeWeight:'Elapsed-time coefficient',Destroyer:'Destroyer class weight',Cruiser:'Cruiser class weight',Battleship:'Battleship class weight'};
+const titles={damage:'Damage scoring coefficients',kills:'Kills scoring coefficients',race:'Race scoring coefficients',grand:'Grand YOLO scoring coefficients',classWeights:'Ship class scoring weights'};
+const screens=Object.keys(titles).map(kind=>({id:'scoring-coefficients-'+kind,stage:'specific',title:titles[kind],sourceTopic:'Scoring and prizes',questions:WORKBOOK_PROFILE_QUESTIONS.filter(q=>q.kind===kind).map(q=>({id:q.id,answerType:'number',required:true,minimum:q.minimum,maximum:q.maximum,prompt:labels[q.key]+'. Enter the value for this tournament. This version uses the governing seven-game workbook profile; review these settings with the generated rules before confirmation.',sourceTopic:'Scoring and prizes',sourceRefs:['project-plan','central-yolo-collection']}))}));
+if(catalog.screens.some(screen=>screen.id.startsWith('scoring-coefficients-'))) throw new Error('Coefficient screens already exist.');
+const index=catalog.screens.findIndex(screen=>screen.id==='scoring-prizes');
+catalog.screens.splice(index+1,0,...screens);catalog.registryVersion='2026-11-09.2';
+fs.writeFileSync(file,JSON.stringify(catalog,null,2)+'\n');

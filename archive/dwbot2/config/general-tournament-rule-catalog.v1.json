@@ -1,0 +1,981 @@
+{
+  "schemaVersion": 1,
+  "catalogVersion": "2026-11-08.3",
+  "sourceCollection": "DWBOT source collection (local path omitted)",
+  "sourceAuthority": "user_designated_ground_truth_collection_with_document_scope_and_status_preserved",
+  "package": {
+    "filename": "Grand_Tournament_Instruction_Set_v3.22.zip",
+    "sha256": "12a69ee2cf880d7d0ebdf97b4e5fa2eff5290c5808f4aed84bf8256204e48b7e",
+    "release": "v3.22",
+    "packageStatus": "documentation_package_released_under_user_directed_gate_waiver",
+    "meaning": "Governs tournament policy text and reusable templates at the clause level; does not certify DWBOT runtime, an event instance, scoring implementation, credentials, or event approval."
+  },
+  "generalRuleSet": {
+    "documentId": "general-tournament-rules-v3.22",
+    "version": "v3.22",
+    "title": "General Tournament Rule Set",
+    "status": "user_designated_current_tournament_rule_source",
+    "participantSource": "01_Participant/Grand_Tournament_Participant_Guide_v3.19.md#Chapter-1",
+    "administratorDecisionSource": "02_Operations/Grand_Tournament_Event_Operations_Manual_v3.19.md#Appendix-A",
+    "sourceRefs": [
+      "central-yolo-collection",
+      "participant-general-rules-v322",
+      "operations-decisions-v322"
+    ],
+    "clauseIds": [
+      "G1.1",
+      "G1.2",
+      "G1.3",
+      "G1.4",
+      "G1.5",
+      "G1.6",
+      "D01",
+      "D02",
+      "D03",
+      "D04",
+      "D05",
+      "D06",
+      "D07",
+      "D08",
+      "D09",
+      "D10",
+      "D11",
+      "D12",
+      "D13",
+      "D14",
+      "D15",
+      "D16",
+      "D17",
+      "D18",
+      "D19",
+      "D20",
+      "D21",
+      "D22",
+      "D23",
+      "D24",
+      "D25",
+      "D26",
+      "D27",
+      "D28",
+      "D29",
+      "D30",
+      "D31",
+      "D32",
+      "D33",
+      "D34",
+      "D35",
+      "D36",
+      "D37",
+      "D38",
+      "D39",
+      "D40",
+      "D41",
+      "D42",
+      "D43",
+      "D44",
+      "D45",
+      "D46",
+      "D47",
+      "D48",
+      "D49",
+      "D50",
+      "D51",
+      "D52"
+    ]
+  },
+  "sourceRecords": [
+    {
+      "id": "central-yolo-collection",
+      "name": "DWBOT yoloDocuments source collection",
+      "path": "DWBOT source collection (local path omitted)",
+      "status": "user_designated_ground_truth_collection",
+      "role": "Authoritative source collection for DWBOT-generated tournament rules/materials, with clause-level source status and audience scope preserved."
+    },
+    {
+      "id": "participant-general-rules-v322",
+      "name": "Grand Tournament Participant Guide, Chapter 1 — General Tournament Rules & Procedures",
+      "archive": "Grand_Tournament_Instruction_Set_v3.22.zip",
+      "memberPath": "Grand_Tournament_Instruction_Set_v3.22_Production_Documentation_Release/01_Participant/Grand_Tournament_Participant_Guide_v3.19.md",
+      "archiveSha256": "12a69ee2cf880d7d0ebdf97b4e5fa2eff5290c5808f4aed84bf8256204e48b7e",
+      "memberSha256": "923effc1fcaa5d4208d2f9b6259281ff14011b1b4703b8010bf9af4e308cba93",
+      "packageRelease": "v3.22",
+      "embeddedFilenameVersion": "v3.19",
+      "status": "governing_general_rule_source",
+      "audience": [
+        "participant",
+        "administrator"
+      ],
+      "lineCount": 536
+    },
+    {
+      "id": "operations-decisions-v322",
+      "name": "Grand Tournament Event Operations Manual, Appendix A — Decision Register D01-D52",
+      "archive": "Grand_Tournament_Instruction_Set_v3.22.zip",
+      "memberPath": "Grand_Tournament_Instruction_Set_v3.22_Production_Documentation_Release/02_Operations/Grand_Tournament_Event_Operations_Manual_v3.19.md",
+      "archiveSha256": "12a69ee2cf880d7d0ebdf97b4e5fa2eff5290c5808f4aed84bf8256204e48b7e",
+      "memberSha256": "027c9dc0e20b2e30a1f66e520c4e7898645793c9c9c132f7dc74fef2b9f207e7",
+      "packageRelease": "v3.22",
+      "embeddedFilenameVersion": "v3.19",
+      "status": "governing_admin_decision_catalog_and_participant_rule_implications",
+      "audience": [
+        "administrator",
+        "participant_by_publication_of_applicable_event_decision"
+      ],
+      "lineCount": 827
+    },
+    {
+      "id": "v317-historical",
+      "name": "Grand Tournament Instruction Set v3.17 Reorganized Release Package",
+      "path": "DWBOT source collection (local path omitted)\\Grand_Tournament_Instruction_Set_v3.17_Reorganized_Release_Package.zip",
+      "sha256": "f8efba7f76260665992cbfd57652f2c47ed3f01ee2d0be2fa478f5997c17fa17",
+      "status": "historical_superseded_or_conflict_source",
+      "use": "Retain for provenance and explicit comparison only; v3.22 governs where the versions conflict."
+    },
+    {
+      "id": "admiralty-future",
+      "name": "Admiralty narratives, election handbook, mock tournament drafts and visual sources",
+      "path": "DWBOT source collection (local path omitted)",
+      "status": "future_narrative_or_strategy_reference_not_tournament_rule",
+      "use": "Keep as separate future narrative/strategy material; do not import its storyline, game strategy, or proposal decisions into tournament policy."
+    },
+    {
+      "id": "tier-x-cb-strategy-future",
+      "name": "Tier X Clan Battles Competitive Strategy source",
+      "path": "DWBOT source collection (local path omitted)\\Tier_X_Clan_Battles_Competitive_Strategy_Final_Page_Image.pdf",
+      "sha256": "e582e774a7e0f8f4f58882bd501fb1565026ce2385539284180490a92d8e06ef",
+      "status": "future_strategy_reference_not_tournament_rule",
+      "use": "Separate strategic reference; not tournament rules."
+    },
+    {
+      "id": "legacy-grand-yolo-html-v1.3",
+      "name": "grandYoloInstruct.html — Pilot and Full YOLO Tournament System",
+      "status": "mixed_audience_draft_unverified_implementation_claims",
+      "path": "DWBOT source collection (local path omitted)\\grandYoloInstruct.html",
+      "bytes": 23786,
+      "modifiedLocal": "2026-11-04T17:50:10.0000000-05:00",
+      "contentSha256": "d21704d9b1aa414dffe657cead6c0035f41430674616cb401f09c77839c5f876",
+      "version": "1.3",
+      "audience": [
+        "participant",
+        "administrator"
+      ],
+      "reviewCoverage": "full visible-text extraction and policy review; HTML rendering and script behavior not independently reviewed",
+      "authorityRelationship": "Question-discovery and conflict evidence only; does not supersede v3.22 G1/D clauses or scoring authority."
+    }
+  ],
+  "sourceStatusPolicy": {
+    "v322": "Current user-designated governing tournament source for general policy and D01-D52 decision clauses.",
+    "v317": "Historical package retained for comparison; do not silently blend or label as current.",
+    "yoloExampleAndPilot": "Event examples or draft inputs; may create host questions but do not override v3.22 without a recorded event exception.",
+    "summariesAndDiscord": "Secondary or conflicting summaries; use to identify questions only, not as formula authority or governing rules.",
+    "admiraltyAndTierX": "Separate future narrative/strategy references; not tournament rule source."
+  },
+  "clauses": [
+    {
+      "id": "G1.1",
+      "title": "Performance-based match outcomes determine bracket advancement",
+      "sourceFile": "01_Participant/Grand_Tournament_Participant_Guide_v3.19.md",
+      "sourceLineStart": 45,
+      "sourceLineEnd": 66,
+      "sourceMemberSha256": "923effc1fcaa5d4208d2f9b6259281ff14011b1b4703b8010bf9af4e308cba93",
+      "audience": [
+        "participant",
+        "administrator"
+      ],
+      "status": "governing_general_rule",
+      "text": "## 🏆 1.1 — Performance-based match outcomes determine bracket advancement\n\n<div style=\"background-color:#DFF2FF; border:1.5px solid #0070C0; padding:6px 8px; margin:4px 0;\"><strong>⚓ Quick hint:</strong> Use the verified match outcome for bracket advancement. Calculate that outcome from individual performance across the published game metrics (such as Damage and Kills) using the approved scoring method and tie-break rules.</div>\n🗺️ Procedure\n\n> 🧮 1.  Identify the approved workbook and formula version in the approved event-settings record.\n>\n> 👥 2.  Record which event rounds contribute, how participant values are aggregated, how displayed precision is handled, and how ties are settled.\n>\n> 🏆 3.  Calculate the participant's dblns result using the approved workbook; retain input evidence and the exact workbook/version.\n>\n> 🏆 4.  Calculate the match outcome using the published scoring method applied to individual performance across the applicable game metrics (including Damage and Kills) and the published tie-breaks. Use the verified outcome for bracket advancement. Retain each participant’s `dblns` result as an auditable calculation output; its role in the outcome is set by the approved formula, and any separate award or seeding use must be expressly authorized.\n>\n> 🏆 5.  If data, results, formula versions, or settings disagree, pause the affected bracket action. Record the discrepancy and obtain an authorized ruling before proceeding.\n\nThe scoring workflow and parity checks are set out in Chapter 7 of the Technical Reference. The equation and multiplier explanations are in Appendix K of the Technical Reference. Public ship statistics in Appendix L of the Technical Reference can inform test cases but cannot prove formula correctness.\n\n✅ **Done when:** The workbook/version, inputs, unrounded calculation trail, participant dblns result, and any tie decision are recorded; unresolved discrepancies are held for an authorized ruling.\n\n\n**Keep linked records distinct:** accepted participant metrics and calculated outputs support the event-approved match-outcome calculation; the verified match outcome drives bracket progression. Retain each `dblns` value for audit, and use it for an additional individual award or seeding purpose only where published settings expressly authorize it."
+    },
+    {
+      "id": "G1.2",
+      "title": "Select the governing format before announcing the event",
+      "sourceFile": "01_Participant/Grand_Tournament_Participant_Guide_v3.19.md",
+      "sourceLineStart": 67,
+      "sourceLineEnd": 81,
+      "sourceMemberSha256": "923effc1fcaa5d4208d2f9b6259281ff14011b1b4703b8010bf9af4e308cba93",
+      "audience": [
+        "participant",
+        "administrator"
+      ],
+      "status": "governing_general_rule",
+      "text": "## 🎯 1.2 — Select the governing format before announcing the event\n\n<div style=\"background-color:#DFF2FF; border:1.5px solid #0070C0; padding:6px 8px; margin:4px 0;\"><strong>⚓ Quick hint:</strong> Confirm the declared event format before applying eligibility, roster, timing, or award rules.</div>\n| **⚙️ Procedure**            | ** Pilot Event**                                          | ** Detailed recurring format**                                       |\n|-----------------------------|-------------------------------------------------------------|------------------------------------------------------------------------|\n| 📚 Governing rules document | yolo_event.docx                                             | yolo_rules_xmpl.docx                                                   |\n| 📘 Participation            | Apply the published pilot drop-in/cutoff wording            | Apply published registration, roster, and eligibility controls         |\n| ⚙️ Lineup visibility        | Use visible lineup only where the pilot settings declare it | Keep lineups hidden until both sides and slots are correctly organized |\n| ⚙️ Settings                 | Simplify only what the pilot expressly changes              | Use the full event settings and reporting/replay controls              |\n| 🧯 Exceptions               | Pilot-only; do not transfer automatically                   | Recurring rules; do not inherit pilot exceptions silently              |\n\n> ⚖️ Rule — Normal case first; conflicts remain separate situations, not blended rules. The approved rules, dated event settings, and workbook decide the normal case. Appendix B of the Technical Reference illustrates how disagreements can arise; an authorized ruling resolves them.\n>\n✅ **Done when:** The applicable format and rule source are explicitly selected, conflicting alternatives are resolved by an authorized decision, and dated event settings match the selected format."
+    },
+    {
+      "id": "G1.3",
+      "title": "Prepare and approve the event",
+      "sourceFile": "01_Participant/Grand_Tournament_Participant_Guide_v3.19.md",
+      "sourceLineStart": 82,
+      "sourceLineEnd": 98,
+      "sourceMemberSha256": "923effc1fcaa5d4208d2f9b6259281ff14011b1b4703b8010bf9af4e308cba93",
+      "audience": [
+        "participant",
+        "administrator"
+      ],
+      "status": "governing_general_rule",
+      "text": "## 📣 1.3 — Prepare and approve the event\n\n<div style=\"background-color:#DFF2FF; border:1.5px solid #0070C0; padding:6px 8px; margin:4px 0;\"><strong>⚓ Quick hint:</strong> Do not announce or issue the event until required settings, ownership, approvals, and release gates are complete.</div>\n> 👥 1.  Choose the event format and owner. Confirm the document model, eligibility and roster settings, and schedule structure before announcing the event.\n>\n> ⏱️ 2.  Complete the approved event-settings record. Fill every applicable field or mark it “not used”; give each configurable item an approved value, version, approver, and effective time.\n>\n> 👥 3.  Open registration and communications: apply the approved event rules; publish deadlines, participant identity mapping, support routes, and official notice process.\n>\n> ⏱️ 4.  Publish fixtures and rules: identify stage, opponent, time zone, room host, applicable settings version, reporting requirements, and dispute contact.\n>\n> 🔄 5.  Test the process: run a controlled walkthrough of room preparation, screenshot intake, corrections, official record entry, restart logging, and fallback routes.\n>\n> ⚙️ 6.  Stop before opening if a mandatory setting or release gate is missing (Appendix G of the Event Operations Manual).\n>\n✅ **Done when:** The event settings, owner, approver, effective time, schedule, notices, support route, and evidence process are complete and approved before registration or play begins."
+    },
+    {
+      "id": "G1.4",
+      "title": "Operate each match",
+      "sourceFile": "01_Participant/Grand_Tournament_Participant_Guide_v3.19.md",
+      "sourceLineStart": 99,
+      "sourceLineEnd": 119,
+      "sourceMemberSha256": "923effc1fcaa5d4208d2f9b6259281ff14011b1b4703b8010bf9af4e308cba93",
+      "audience": [
+        "participant",
+        "administrator"
+      ],
+      "status": "governing_general_rule",
+      "text": "## 🗺️ 1.4 — Operate each match\n\n<div style=\"background-color:#DFF2FF; border:1.5px solid #0070C0; padding:6px 8px; margin:4px 0;\"><strong>⚓ Quick hint:</strong> Do not announce or issue the event until required settings, ownership, approvals, and release gates are complete.</div>\n> 👥 1.  Check in: participants and representatives monitor official notices and arrive within the declared attendance window (as stated in the approved event rules).\n>\n> ⚙️ 2.  Create the room: assigned host opens the Training Room, invites the opponent and authorized observers, and identifies the match/game (as stated in the approved event rules).\n>\n> 👥 3.  Verify settings: both representatives check the fixture's mode, map, timer, sides/spawns, player slots, lineup legality/visibility, and observer permissions (the approved event rules and the approved event-settings record).\n>\n> ⚙️ 4.  Resolve objections before ready-up: record corrections; if unresolved, contact the referee. Do not start under contradictory settings.\n>\n> ⏱️ 5.  Play and document incidents: use the applicable clock, restart, and lineup-change rules (the approved event rules and the approved event-settings record). Different clocks remain distinct; see the matching situational examples.\n>\n> 👥 6.  Submit evidence: each participant supplies the required readable post-game screenshot. Preserve replays and incidents under the approved event rules.\n>\n> ⏱️ 7.  Validate the official record: the scorekeeper checks evidence, enters results, retains corrections, and routes disputes under the approved event rules and the approved event-settings record.\n>\n> 🏆 8.  Recalculate the published performance-based match outcome from accepted inputs and verified calculation outputs, apply published tie-breaks, and update the bracket only after the outcome is checked. Retain participant-level `dblns` values and the full calculation trail. If inputs or scoring outputs conflict, pause advancement and obtain an authorized ruling rather than guessing or silently changing the outcome.\n>\n✅ **Done when:** The room matches approved settings, both lineups are legal and ready, the correct timing rule is applied, and the result and supporting evidence are recorded."
+    },
+    {
+      "id": "G1.5",
+      "title": "Enforce the normal timing and restart procedure",
+      "sourceFile": "01_Participant/Grand_Tournament_Participant_Guide_v3.19.md",
+      "sourceLineStart": 120,
+      "sourceLineEnd": 142,
+      "sourceMemberSha256": "923effc1fcaa5d4208d2f9b6259281ff14011b1b4703b8010bf9af4e308cba93",
+      "audience": [
+        "participant",
+        "administrator"
+      ],
+      "status": "governing_general_rule",
+      "text": "## 🔄 1.5 — Enforce the normal timing and restart procedure\n\n<div style=\"background-color:#DFF2FF; border:1.5px solid #0070C0; padding:6px 8px; margin:4px 0;\"><strong>⚓ Quick hint:</strong> Apply the declared clock and restart rule for this event; record the trigger, time, and decision.</div>\nUse the detailed recurring rules as the normal baseline unless the selected format's approved settings state otherwise:\n\n📋  Timing and restart rule: apply the approved event rules and settings record first; use the normal thresholds below only where no authorized event-specific setting differs.\n\n⏱️  Attendance: allow 10 minutes from the scheduled start, or use the published between-game clock.\n\n⏱️  No-show: apply the published outcome for one or both absent sides and preserve timestamp evidence.\n\n🔄  Restart grounds: qualifying load/disconnect, incorrect settings/sides/spawns, bugged spawn, or official fault; report promptly.\n\n⏱️  Request cutoff: allow 2 minutes of game time, except for documented official faults.\n\n⏱️  Restart window: allow 5 minutes from the call; keep this clock separate from attendance timing. See Appendix B of the Technical Reference for examples.\n\n👥  Per-team allowance: allow one team-requested restart per team in best-of-one/two/three, and two in best-of-five. Official-fault restarts do not count; record the chosen limit and any exceptions.\n\nThese are default thresholds from the detailed rules. Record any authorized format-specific values in the approved event-settings record. If published rules, dated settings, or other controlling records conflict, pause the affected decision and obtain an authorized ruling; do not improvise a threshold.\n\n✅ **Done when:** The correct no-show and restart thresholds are applied, separate clocks/quotas are recorded, and the restart, continuation, or ruling is documented before the next match step."
+    },
+    {
+      "id": "G1.6",
+      "title": "Close the event",
+      "sourceFile": "01_Participant/Grand_Tournament_Participant_Guide_v3.19.md",
+      "sourceLineStart": 143,
+      "sourceLineEnd": 160,
+      "sourceMemberSha256": "923effc1fcaa5d4208d2f9b6259281ff14011b1b4703b8010bf9af4e308cba93",
+      "audience": [
+        "participant",
+        "administrator"
+      ],
+      "status": "governing_general_rule",
+      "text": "## 📣 1.6 — Close the event\n\n<div style=\"background-color:#DFF2FF; border:1.5px solid #0070C0; padding:6px 8px; margin:4px 0;\"><strong>⚓ Quick hint:</strong> Apply the declared clock and restart rule for this event; record the trigger, time, and decision.</div>\n> 👥 1.  Reconcile participant evidence with official records; record missing/ambiguous evidence and resolve disputes (as stated in the approved event rules).\n>\n> 🏆 2.  Compute or import the approved dblns result and verify round aggregation with the identified workbook version (Chapter 3 of the Technical Reference; Appendix K of the Technical Reference; and the internal reconciliation record).\n>\n> 🏆 3.  Publish only approved standings/awards and explain any correction within the published appeal rules (as stated in the approved event rules).\n>\n> ⚙️ 4.  Archive versioned settings, evidence, corrections, replays, rulings, and final results for the declared retention period (as stated in the approved event rules).\n>\n> ⚙️ 5.  Close required release gates, complete the publication-approval record, and freeze the issued rules/settings version (Appendices G–H).  \n✅ **Done when:** Results and evidence are reconciled, open disputes have an owner and status, official standings and progression are confirmed, and required retention and award actions are recorded.\n\n<a id=\"chapter-2-discord-bot-operations-manual\"></a>\n\n⚓ ⚓ ⚓ ⚓ ⚓ ⚓ ⚓ ⚓ ⚓ ⚓ ⚓ ⚓ ⚓ ⚓ ⚓ ⚓ ⚓ ⚓ ⚓ ⚓ ⚓ ⚓ \n<a id=\"section-2\"></a>"
+    },
+    {
+      "id": "D01",
+      "title": "Governing document model",
+      "sourceFile": "02_Operations/Grand_Tournament_Event_Operations_Manual_v3.19.md",
+      "sourceLineStart": 259,
+      "sourceLineEnd": 262,
+      "sourceMemberSha256": "027c9dc0e20b2e30a1f66e520c4e7898645793c9c9c132f7dc74fef2b9f207e7",
+      "audience": [
+        "participant",
+        "administrator"
+      ],
+      "status": "governing_operational_decision",
+      "text": "### D01 — Governing document model\n\n**Decision:** B. Maintain a short Pilot Event ruleset and a separate detailed regular-season/postseason ruleset, with a shared glossary and master policy. Apply R-01 and D52 to hierarchy, settings, and exceptions."
+    },
+    {
+      "id": "D02",
+      "title": "Eligibility",
+      "sourceFile": "02_Operations/Grand_Tournament_Event_Operations_Manual_v3.19.md",
+      "sourceLineStart": 263,
+      "sourceLineEnd": 266,
+      "sourceMemberSha256": "027c9dc0e20b2e30a1f66e520c4e7898645793c9c9c132f7dc74fef2b9f207e7",
+      "audience": [
+        "participant",
+        "administrator"
+      ],
+      "status": "governing_operational_decision",
+      "text": "### D02 — Eligibility\n\n**Decision:** B. Publish eligibility and any safety/platform/account requirements before registration opens. Do not adopt historical account-battle counts, win-rate thresholds, press-account requirements, or historical clan-tenure rules as general eligibility criteria. The organizer designates an eligibility reviewer; an appeal goes to a different official when practical."
+    },
+    {
+      "id": "D03",
+      "title": "Team formation",
+      "sourceFile": "02_Operations/Grand_Tournament_Event_Operations_Manual_v3.19.md",
+      "sourceLineStart": 267,
+      "sourceLineEnd": 270,
+      "sourceMemberSha256": "027c9dc0e20b2e30a1f66e520c4e7898645793c9c9c132f7dc74fef2b9f207e7",
+      "audience": [
+        "participant",
+        "administrator"
+      ],
+      "status": "governing_operational_decision",
+      "text": "### D03 — Team formation\n\n**Decision:** C, hybrid. Default to individual signup followed by an organizer-managed, auditable draft/assignment. A fixed-team or alternative model is allowed only when the settings announce it before signup. Roster lock is governed by D06."
+    },
+    {
+      "id": "D04",
+      "title": "Registration",
+      "sourceFile": "02_Operations/Grand_Tournament_Event_Operations_Manual_v3.19.md",
+      "sourceLineStart": 271,
+      "sourceLineEnd": 274,
+      "sourceMemberSha256": "027c9dc0e20b2e30a1f66e520c4e7898645793c9c9c132f7dc74fef2b9f207e7",
+      "audience": [
+        "participant",
+        "administrator"
+      ],
+      "status": "governing_operational_decision",
+      "text": "### D04 — Registration\n\n**Decision:** individual by default; fixed-team registration only when announced. Collect the participant's game identity, Discord identity or declared alias, availability, and required eligibility confirmations. Publish open/close times, approval steps, a waitlist rule, duplicate-registration handling, correction route, and final roster publication time. A late entrant is not guaranteed a place after play begins."
+    },
+    {
+      "id": "D05",
+      "title": "Multiple teams",
+      "sourceFile": "02_Operations/Grand_Tournament_Event_Operations_Manual_v3.19.md",
+      "sourceLineStart": 275,
+      "sourceLineEnd": 278,
+      "sourceMemberSha256": "027c9dc0e20b2e30a1f66e520c4e7898645793c9c9c132f7dc74fef2b9f207e7",
+      "audience": [
+        "participant",
+        "administrator"
+      ],
+      "status": "governing_operational_decision",
+      "text": "### D05 — Multiple teams\n\n**Decision:** one active team per player within the same event/stage. A player may be assigned to a different team in a separately registered weekly session when that format uses a new draft. A player cannot play for two teams in the same stage or switch teams to influence a result. Approved emergency substitution is governed by D06."
+    },
+    {
+      "id": "D06",
+      "title": "Roster changes",
+      "sourceFile": "02_Operations/Grand_Tournament_Event_Operations_Manual_v3.19.md",
+      "sourceLineStart": 279,
+      "sourceLineEnd": 282,
+      "sourceMemberSha256": "027c9dc0e20b2e30a1f66e520c4e7898645793c9c9c132f7dc74fef2b9f207e7",
+      "audience": [
+        "participant",
+        "administrator"
+      ],
+      "status": "governing_operational_decision",
+      "text": "### D06 — Roster changes\n\n**Decision:** lock rosters before the first game; allow only approved exceptions. The event settings name the lock time. After lock, changes require the referee/organizer's approval, a recorded reason, and an update to the official roster. Emergency replacement is allowed only when needed to keep the event moving or address a genuine availability/connection problem; it must not be used to evade eligibility, bans, or a match result. In-game restart restrictions are separately governed by D40."
+    },
+    {
+      "id": "D07",
+      "title": "Substitutes, bots, and short-handed teams",
+      "sourceFile": "02_Operations/Grand_Tournament_Event_Operations_Manual_v3.19.md",
+      "sourceLineStart": 283,
+      "sourceLineEnd": 286,
+      "sourceMemberSha256": "027c9dc0e20b2e30a1f66e520c4e7898645793c9c9c132f7dc74fef2b9f207e7",
+      "audience": [
+        "participant",
+        "administrator"
+      ],
+      "status": "governing_operational_decision",
+      "text": "### D07 — Substitutes, bots, and short-handed teams\n\n**Decision:** configure before play. Use bots or substitutes only when the event's approved lineup design permits them. Publish their purpose, count/limit, required behavior, and scoring treatment; no ad hoc additions are allowed. Apply D28 for roster limits and D34–D36 for failure to field a legal lineup."
+    },
+    {
+      "id": "D08",
+      "title": "Team names, tags, and logos",
+      "sourceFile": "02_Operations/Grand_Tournament_Event_Operations_Manual_v3.19.md",
+      "sourceLineStart": 287,
+      "sourceLineEnd": 290,
+      "sourceMemberSha256": "027c9dc0e20b2e30a1f66e520c4e7898645793c9c9c132f7dc74fef2b9f207e7",
+      "audience": [
+        "participant",
+        "administrator"
+      ],
+      "status": "governing_operational_decision",
+      "text": "### D08 — Team names, tags, and logos\n\n**Decision:** basic conduct and intellectual-property standard. Names and images must be appropriate for the intended audience, non-harassing, and not misleading or unlawfully copied. The organizer can request correction or reject a submission under stated criteria. Give the team a correction route and a neutral appeal. Exact image dimensions are optional implementation guidance, not a core rule."
+    },
+    {
+      "id": "D09",
+      "title": "Minimum Discord participation",
+      "sourceFile": "02_Operations/Grand_Tournament_Event_Operations_Manual_v3.19.md",
+      "sourceLineStart": 293,
+      "sourceLineEnd": 296,
+      "sourceMemberSha256": "027c9dc0e20b2e30a1f66e520c4e7898645793c9c9c132f7dc74fef2b9f207e7",
+      "audience": [
+        "participant",
+        "administrator"
+      ],
+      "status": "governing_operational_decision",
+      "text": "### D09 — Minimum Discord participation\n\n**Decision:** every participant must be reachable; each team must have a primary and backup representative. Representatives must attend required briefings and monitor official notices during the event. Individual players must join or obtain access to the communication spaces required by the event's permissions and match procedure. Do not hard-code a server name or server-specific role/channel."
+    },
+    {
+      "id": "D10",
+      "title": "Identity matching",
+      "sourceFile": "02_Operations/Grand_Tournament_Event_Operations_Manual_v3.19.md",
+      "sourceLineStart": 297,
+      "sourceLineEnd": 300,
+      "sourceMemberSha256": "027c9dc0e20b2e30a1f66e520c4e7898645793c9c9c132f7dc74fef2b9f207e7",
+      "audience": [
+        "participant",
+        "administrator"
+      ],
+      "status": "governing_operational_decision",
+      "text": "### D10 — Identity matching\n\n**Decision:** publish an identity mapping. The roster must map each participant's in-game name to their Discord display name or declared alias. Exact matching is not required if the mapping is reliable and updated before play. A mismatch that prevents verification must be corrected before the player participates."
+    },
+    {
+      "id": "D11",
+      "title": "Discord functions",
+      "sourceFile": "02_Operations/Grand_Tournament_Event_Operations_Manual_v3.19.md",
+      "sourceLineStart": 301,
+      "sourceLineEnd": 304,
+      "sourceMemberSha256": "027c9dc0e20b2e30a1f66e520c4e7898645793c9c9c132f7dc74fef2b9f207e7",
+      "audience": [
+        "participant",
+        "administrator"
+      ],
+      "status": "governing_operational_decision",
+      "text": "### D11 — Discord functions\n\n**Decision:** define functions, not channel names. Provide official announcements/rules, schedule and fixtures, registration/waitlist, participant help/escalation, result submissions, role/access requests, and team communication. Team voice and observer/streamer spaces are created only if the event uses them. Place concrete channel names and setup details in a separate implementation appendix."
+    },
+    {
+      "id": "D12",
+      "title": "Team voice",
+      "sourceFile": "02_Operations/Grand_Tournament_Event_Operations_Manual_v3.19.md",
+      "sourceLineStart": 305,
+      "sourceLineEnd": 308,
+      "sourceMemberSha256": "027c9dc0e20b2e30a1f66e520c4e7898645793c9c9c132f7dc74fef2b9f207e7",
+      "audience": [
+        "participant",
+        "administrator"
+      ],
+      "status": "governing_operational_decision",
+      "text": "### D12 — Team voice\n\n**Decision:** use it for scheduled competitive coordination; require representatives at the briefing. Each team must have access to an appropriate private coordination space when the format uses voice. Team representatives attend the announced pre-event briefing. All-player voice participation is required only when published for that format; an announced text-based fallback is available for accessibility or technical problems. Officials may join only for authorized administration or troubleshooting."
+    },
+    {
+      "id": "D13",
+      "title": "Staff contact",
+      "sourceFile": "02_Operations/Grand_Tournament_Event_Operations_Manual_v3.19.md",
+      "sourceLineStart": 309,
+      "sourceLineEnd": 312,
+      "sourceMemberSha256": "027c9dc0e20b2e30a1f66e520c4e7898645793c9c9c132f7dc74fef2b9f207e7",
+      "audience": [
+        "participant",
+        "administrator"
+      ],
+      "status": "governing_operational_decision",
+      "text": "### D13 — Staff contact\n\n**Decision:** use a combination of routes. Routine questions go to a public help function; personal/account-sensitive matters use a private ticket or thread; urgent match issues go directly to the assigned referee/official route. Participants should notify both opponent and official promptly about a match-impacting technical problem."
+    },
+    {
+      "id": "D14",
+      "title": "Role/access requests",
+      "sourceFile": "02_Operations/Grand_Tournament_Event_Operations_Manual_v3.19.md",
+      "sourceLineStart": 313,
+      "sourceLineEnd": 316,
+      "sourceMemberSha256": "027c9dc0e20b2e30a1f66e520c4e7898645793c9c9c132f7dc74fef2b9f207e7",
+      "audience": [
+        "participant",
+        "administrator"
+      ],
+      "status": "governing_operational_decision",
+      "text": "### D14 — Role/access requests\n\n**Decision:** staff-approved, least-privilege access. Grant only permissions needed for the participant's published role, preferably before the event; never require elevated permissions merely to participate. Use D16 for automation failure handling."
+    },
+    {
+      "id": "D15",
+      "title": "Official notice",
+      "sourceFile": "02_Operations/Grand_Tournament_Event_Operations_Manual_v3.19.md",
+      "sourceLineStart": 317,
+      "sourceLineEnd": 320,
+      "sourceMemberSha256": "027c9dc0e20b2e30a1f66e520c4e7898645793c9c9c132f7dc74fef2b9f207e7",
+      "audience": [
+        "participant",
+        "administrator"
+      ],
+      "status": "governing_operational_decision",
+      "text": "### D15 — Official notice\n\n**Decision:** timestamped announcement plus direct representative notice for critical changes. Each notice identifies the rule/settings version, the change, and its effective time. For match-critical changes, message both team representatives and request acknowledgement when feasible. A participant must not be expected to discover a critical change by monitoring an unrelated chat."
+    },
+    {
+      "id": "D16",
+      "title": "Discord automation",
+      "sourceFile": "02_Operations/Grand_Tournament_Event_Operations_Manual_v3.19.md",
+      "sourceLineStart": 321,
+      "sourceLineEnd": 324,
+      "sourceMemberSha256": "027c9dc0e20b2e30a1f66e520c4e7898645793c9c9c132f7dc74fef2b9f207e7",
+      "audience": [
+        "administrator"
+      ],
+      "status": "governing_operational_decision",
+      "text": "### D16 — Discord automation\n\n**Decision:** bot-assisted with a human fallback. Automate tasks only when results can be audited and corrected. Report failures, log actions that affect registrations/results/settings, and provide a manual fallback. Participation must not depend on one command or bot being available. Apply Appendix C to deployment details and credential handling."
+    },
+    {
+      "id": "D17",
+      "title": "Schedule",
+      "sourceFile": "02_Operations/Grand_Tournament_Event_Operations_Manual_v3.19.md",
+      "sourceLineStart": 327,
+      "sourceLineEnd": 330,
+      "sourceMemberSha256": "027c9dc0e20b2e30a1f66e520c4e7898645793c9c9c132f7dc74fef2b9f207e7",
+      "audience": [
+        "participant",
+        "administrator"
+      ],
+      "status": "governing_operational_decision",
+      "text": "### D17 — Schedule\n\n**Decision:** fixed published schedule by default. Publish each match's date/time, time zone, opponent, and contact route. Issue schedule changes under D15. Self-scheduling is allowed only when explicitly selected and bounded by deadlines."
+    },
+    {
+      "id": "D18",
+      "title": "Structure",
+      "sourceFile": "02_Operations/Grand_Tournament_Event_Operations_Manual_v3.19.md",
+      "sourceLineStart": 331,
+      "sourceLineEnd": 334,
+      "sourceMemberSha256": "027c9dc0e20b2e30a1f66e520c4e7898645793c9c9c132f7dc74fef2b9f207e7",
+      "audience": [
+        "participant",
+        "administrator"
+      ],
+      "status": "governing_operational_decision",
+      "text": "### D18 — Structure\n\n**Decision:** declare format/stages before signup; publish pairings, transitions, elimination conditions, consolation placement, and finale rules. Put any historic counts, rounds, or diagrams in dated settings only. See D21 for progression authority."
+    },
+    {
+      "id": "D19",
+      "title": "Series length",
+      "sourceFile": "02_Operations/Grand_Tournament_Event_Operations_Manual_v3.19.md",
+      "sourceLineStart": 335,
+      "sourceLineEnd": 338,
+      "sourceMemberSha256": "027c9dc0e20b2e30a1f66e520c4e7898645793c9c9c132f7dc74fef2b9f207e7",
+      "audience": [
+        "participant",
+        "administrator"
+      ],
+      "status": "governing_operational_decision",
+      "text": "### D19 — Series length\n\n**Decision:** declare by stage; otherwise one game is the default. The settings sheet must state whether each matchup is single-game or a best-of series, how many games form the series and how their dblns values are aggregated, and what happens if a game result is invalid or tied. If no series length is published, treat the matchup as one game rather than inventing a best-of format. Any longer series must be announced before the stage begins."
+    },
+    {
+      "id": "D20",
+      "title": "Seeding/pairings",
+      "sourceFile": "02_Operations/Grand_Tournament_Event_Operations_Manual_v3.19.md",
+      "sourceLineStart": 339,
+      "sourceLineEnd": 342,
+      "sourceMemberSha256": "027c9dc0e20b2e30a1f66e520c4e7898645793c9c9c132f7dc74fef2b9f207e7",
+      "audience": [
+        "participant",
+        "administrator"
+      ],
+      "status": "governing_operational_decision",
+      "text": "### D20 — Seeding/pairings\n\n**Decision:** publish an auditable pairing/seeding method (registration order, draw, rating, or approved cumulative metrics). Record whether prior results affect seeding; do not import historic formulas. See D21 for progression."
+    },
+    {
+      "id": "D21",
+      "title": "Performance-based match outcome, bracket advancement, and tie-breaks",
+      "sourceFile": "02_Operations/Grand_Tournament_Event_Operations_Manual_v3.19.md",
+      "sourceLineStart": 343,
+      "sourceLineEnd": 346,
+      "sourceMemberSha256": "027c9dc0e20b2e30a1f66e520c4e7898645793c9c9c132f7dc74fef2b9f207e7",
+      "audience": [
+        "participant",
+        "administrator"
+      ],
+      "status": "governing_operational_decision",
+      "text": "### D21 — Performance-based match outcome, bracket advancement, and tie-breaks\n\n**Decision:** In the detailed recurring format, the verified match outcome determines bracket advancement. Calculate that outcome using the approved, published scoring method applied to individual performance across the applicable game metrics (including Damage and Kills), with its input rules, aggregation, rounding, and tie-break procedure declared before play. Record the resulting outcome as the bracket decision; do not substitute a single raw metric or unverified calculator display. For an unresolved tie in the calculated outcome or standings, apply the published hierarchy: (1) head-to-head outcome, (2) record among the tied teams, (3) a team metric/point differential declared in advance, (4) an extra deciding game when feasible, and (5) an auditable random draw only when expressly authorized. The participant `dblns` value is an auditable participant-level output; it contributes to the match outcome only as specified by the approved formula and is not used alone unless the published formula expressly says so. In the Pilot Event, apply announced individual Damage awards; if a bracket is also used, publish its performance-based outcome calculation and tie-breaks before signup."
+    },
+    {
+      "id": "D22",
+      "title": "Withdrawals and byes",
+      "sourceFile": "02_Operations/Grand_Tournament_Event_Operations_Manual_v3.19.md",
+      "sourceLineStart": 347,
+      "sourceLineEnd": 350,
+      "sourceMemberSha256": "027c9dc0e20b2e30a1f66e520c4e7898645793c9c9c132f7dc74fef2b9f207e7",
+      "audience": [
+        "participant",
+        "administrator"
+      ],
+      "status": "governing_operational_decision",
+      "text": "### D22 — Withdrawals and byes\n\n**Decision:** waitlist before play; published forfeit rules after play starts. Before the first game, fill a vacant place from the waitlist if the roster can be finalized fairly. Once the stage starts, do not reshuffle completed pairings without an announced rule. An absent team is handled under D34–D36; standings and prize effects are recorded. A replacement team is allowed only if the format and timing permit it without unfairly changing results."
+    },
+    {
+      "id": "D23",
+      "title": "Room host",
+      "sourceFile": "02_Operations/Grand_Tournament_Event_Operations_Manual_v3.19.md",
+      "sourceLineStart": 353,
+      "sourceLineEnd": 356,
+      "sourceMemberSha256": "027c9dc0e20b2e30a1f66e520c4e7898645793c9c9c132f7dc74fef2b9f207e7",
+      "audience": [
+        "administrator"
+      ],
+      "status": "governing_operational_decision",
+      "text": "### D23 — Room host\n\n**Decision:** the designated Home Team hosts by default. In a bracket, the Home Team is the side assigned the top slot in the published matchup unless the fixture says otherwise. It creates the room and invites the opponent and authorized observers. The fixture must identify a fallback host; if the assigned host cannot create the room promptly, the referee or named fallback takes over."
+    },
+    {
+      "id": "D24",
+      "title": "Room name",
+      "sourceFile": "02_Operations/Grand_Tournament_Event_Operations_Manual_v3.19.md",
+      "sourceLineStart": 357,
+      "sourceLineEnd": 360,
+      "sourceMemberSha256": "027c9dc0e20b2e30a1f66e520c4e7898645793c9c9c132f7dc74fef2b9f207e7",
+      "audience": [
+        "participant",
+        "administrator"
+      ],
+      "status": "governing_operational_decision",
+      "text": "### D24 — Room name\n\n**Decision:** team names plus match/game identifier. Use a concise form such as Team A vs Team B — Match ID — Game \\# when the client permits. If the game client imposes a title-length limit, use shortened team names and retain the full match/game ID in the official tracker. Avoid server-specific or personal identifiers."
+    },
+    {
+      "id": "D25",
+      "title": "Mandatory room checklist",
+      "sourceFile": "02_Operations/Grand_Tournament_Event_Operations_Manual_v3.19.md",
+      "sourceLineStart": 361,
+      "sourceLineEnd": 364,
+      "sourceMemberSha256": "027c9dc0e20b2e30a1f66e520c4e7898645793c9c9c132f7dc74fef2b9f207e7",
+      "audience": [
+        "participant",
+        "administrator"
+      ],
+      "status": "governing_operational_decision",
+      "text": "### D25 — Mandatory room checklist\n\n**Decision:** verify the room against the fixture. Check mode, map, timer, sides/spawns, player slots, spectator access, and declared settings. Use D26 for lineup visibility and D29 for lineup legality. Provide hosts a compact checklist."
+    },
+    {
+      "id": "D26",
+      "title": "Lineup visibility",
+      "sourceFile": "02_Operations/Grand_Tournament_Event_Operations_Manual_v3.19.md",
+      "sourceLineStart": 365,
+      "sourceLineEnd": 368,
+      "sourceMemberSha256": "027c9dc0e20b2e30a1f66e520c4e7898645793c9c9c132f7dc74fef2b9f207e7",
+      "audience": [
+        "participant",
+        "administrator"
+      ],
+      "status": "governing_operational_decision",
+      "text": "### D26 — Lineup visibility\n\n**Decision:** hidden in the normal detailed format. Declare and verify visibility before ready-up; apply an alternate mode only when the governing rules/settings expressly authorize it. S02 illustrates the visible-lineup pilot case."
+    },
+    {
+      "id": "D27",
+      "title": "Battle timer",
+      "sourceFile": "02_Operations/Grand_Tournament_Event_Operations_Manual_v3.19.md",
+      "sourceLineStart": 369,
+      "sourceLineEnd": 372,
+      "sourceMemberSha256": "027c9dc0e20b2e30a1f66e520c4e7898645793c9c9c132f7dc74fef2b9f207e7",
+      "audience": [
+        "participant",
+        "administrator"
+      ],
+      "status": "governing_operational_decision",
+      "text": "### D27 — Battle timer\n\n**Decision:** 10 minutes for the normal detailed match. Verify the fixture's value before ready-up; any alternate duration or mode must be expressly declared in the event settings. S05 illustrates a format-specific timer variation."
+    },
+    {
+      "id": "D28",
+      "title": "Lineup size and legality",
+      "sourceFile": "02_Operations/Grand_Tournament_Event_Operations_Manual_v3.19.md",
+      "sourceLineStart": 373,
+      "sourceLineEnd": 376,
+      "sourceMemberSha256": "027c9dc0e20b2e30a1f66e520c4e7898645793c9c9c132f7dc74fef2b9f207e7",
+      "audience": [
+        "participant",
+        "administrator"
+      ],
+      "status": "governing_operational_decision",
+      "text": "### D28 — Lineup size and legality\n\n**Decision:** declare all limits per event. Specify minimum/maximum humans, required slots, substitute/bot allowances, short-handed treatment, and the consequence for an illegal lineup. Historical counts are not defaults; refer to D07 for bot/substitute design."
+    },
+    {
+      "id": "D29",
+      "title": "Lineup legality",
+      "sourceFile": "02_Operations/Grand_Tournament_Event_Operations_Manual_v3.19.md",
+      "sourceLineStart": 377,
+      "sourceLineEnd": 380,
+      "sourceMemberSha256": "027c9dc0e20b2e30a1f66e520c4e7898645793c9c9c132f7dc74fef2b9f207e7",
+      "audience": [
+        "participant",
+        "administrator"
+      ],
+      "status": "governing_operational_decision",
+      "text": "### D29 — Lineup legality\n\n**Decision:** each representative checks their own team's roster against published restrictions. The host owns room configuration; each team owns its lineup confirmation. Refer any disagreement to staff rather than relying on the opponent to identify every violation."
+    },
+    {
+      "id": "D30",
+      "title": "Maps/spawns",
+      "sourceFile": "02_Operations/Grand_Tournament_Event_Operations_Manual_v3.19.md",
+      "sourceLineStart": 381,
+      "sourceLineEnd": 384,
+      "sourceMemberSha256": "027c9dc0e20b2e30a1f66e520c4e7898645793c9c9c132f7dc74fef2b9f207e7",
+      "audience": [
+        "participant",
+        "administrator"
+      ],
+      "status": "governing_operational_decision",
+      "text": "### D30 — Maps/spawns\n\n**Decision:** a fixed, published event rotation is the default. List map and mode selection in the dated settings sheet, without embedding a historical named map pool in the general rules. Pick/ban or random selection is allowed only if order, timing, duplicate/illegal pick handling, and recording are published before play. Use a documented manual fallback if an automation/tool fails."
+    },
+    {
+      "id": "D31",
+      "title": "Ship/class bans",
+      "sourceFile": "02_Operations/Grand_Tournament_Event_Operations_Manual_v3.19.md",
+      "sourceLineStart": 385,
+      "sourceLineEnd": 388,
+      "sourceMemberSha256": "027c9dc0e20b2e30a1f66e520c4e7898645793c9c9c132f7dc74fef2b9f207e7",
+      "audience": [
+        "participant",
+        "administrator"
+      ],
+      "status": "governing_operational_decision",
+      "text": "### D31 — Ship/class bans\n\n**Decision:** no ban list by default; event bans must be published. If the selected format needs bans, publish the restricted categories/list, when it takes effect, selection order, overlap handling, and penalty for an illegal choice. Do not carry over named ships or a historical ban list. An urgent client/game change must be announced as a versioned event-setting change before it is enforced, except for an immediate safety/security problem."
+    },
+    {
+      "id": "D32",
+      "title": "Spectators",
+      "sourceFile": "02_Operations/Grand_Tournament_Event_Operations_Manual_v3.19.md",
+      "sourceLineStart": 389,
+      "sourceLineEnd": 392,
+      "sourceMemberSha256": "027c9dc0e20b2e30a1f66e520c4e7898645793c9c9c132f7dc74fef2b9f207e7",
+      "audience": [
+        "participant",
+        "administrator"
+      ],
+      "status": "governing_operational_decision",
+      "text": "### D32 — Spectators\n\n**Decision:** event-authorized access only. Enable spectator slots only when official observation or an approved broadcast is needed. Restrict access to designated people and notify teams through the official process. Apply D48 for broadcast conditions."
+    },
+    {
+      "id": "D33",
+      "title": "Ready-up",
+      "sourceFile": "02_Operations/Grand_Tournament_Event_Operations_Manual_v3.19.md",
+      "sourceLineStart": 393,
+      "sourceLineEnd": 396,
+      "sourceMemberSha256": "027c9dc0e20b2e30a1f66e520c4e7898645793c9c9c132f7dc74fef2b9f207e7",
+      "audience": [
+        "participant",
+        "administrator"
+      ],
+      "status": "governing_operational_decision",
+      "text": "### D33 — Ready-up\n\n**Decision:** a two-side confirmation gate. Players may ready only after the checks in D25, D26, and D29 are complete and both representatives confirm. Send an unresolved objection to D44 before starting."
+    },
+    {
+      "id": "D34",
+      "title": "No-show grace period",
+      "sourceFile": "02_Operations/Grand_Tournament_Event_Operations_Manual_v3.19.md",
+      "sourceLineStart": 399,
+      "sourceLineEnd": 402,
+      "sourceMemberSha256": "027c9dc0e20b2e30a1f66e520c4e7898645793c9c9c132f7dc74fef2b9f207e7",
+      "audience": [
+        "participant",
+        "administrator"
+      ],
+      "status": "governing_operational_decision",
+      "text": "### D34 — No-show grace period\n\n**Decision:** 10 minutes after scheduled start. The same normal period applies between games in a series unless the published settings say otherwise; restart timing is separate under D38."
+    },
+    {
+      "id": "D35",
+      "title": "Both teams absent/not ready",
+      "sourceFile": "02_Operations/Grand_Tournament_Event_Operations_Manual_v3.19.md",
+      "sourceLineStart": 403,
+      "sourceLineEnd": 406,
+      "sourceMemberSha256": "027c9dc0e20b2e30a1f66e520c4e7898645793c9c9c132f7dc74fef2b9f207e7",
+      "audience": [
+        "administrator"
+      ],
+      "status": "governing_operational_decision",
+      "text": "### D35 — Both teams absent/not ready\n\n**Decision:** record a double forfeit if neither side is ready by the D34 deadline. Preserve timestamped evidence and apply the no-show score treatment in T01/D52. A verified platform/Training Room failure may justify a documented extension; silence or an unverified claim does not."
+    },
+    {
+      "id": "D36",
+      "title": "One team ready, the other absent/not ready",
+      "sourceFile": "02_Operations/Grand_Tournament_Event_Operations_Manual_v3.19.md",
+      "sourceLineStart": 407,
+      "sourceLineEnd": 410,
+      "sourceMemberSha256": "027c9dc0e20b2e30a1f66e520c4e7898645793c9c9c132f7dc74fef2b9f207e7",
+      "audience": [
+        "administrator"
+      ],
+      "status": "governing_operational_decision",
+      "text": "### D36 — One team ready, the other absent/not ready\n\n**Decision:** record the attendance default when one side is ready and the other is absent/not ready. Confirm a legal lineup and room checks; preserve time evidence. Apply the no-show score treatment in T01/D52. Extensions require a verified fault or another published exception."
+    },
+    {
+      "id": "D37",
+      "title": "Restart triggers",
+      "sourceFile": "02_Operations/Grand_Tournament_Event_Operations_Manual_v3.19.md",
+      "sourceLineStart": 411,
+      "sourceLineEnd": 414,
+      "sourceMemberSha256": "027c9dc0e20b2e30a1f66e520c4e7898645793c9c9c132f7dc74fef2b9f207e7",
+      "audience": [
+        "participant",
+        "administrator"
+      ],
+      "status": "governing_operational_decision",
+      "text": "### D37 — Restart triggers\n\n**Decision:** enumerated objective faults only. Eligible grounds are a load failure/disconnect, incorrect sides/spawns/room settings, bugged spawn, or an officially confirmed Training Room/platform fault. Follow D13 for notification; dissatisfaction with a matchup or poor performance is not grounds."
+    },
+    {
+      "id": "D38",
+      "title": "Restart request cutoff",
+      "sourceFile": "02_Operations/Grand_Tournament_Event_Operations_Manual_v3.19.md",
+      "sourceLineStart": 415,
+      "sourceLineEnd": 418,
+      "sourceMemberSha256": "027c9dc0e20b2e30a1f66e520c4e7898645793c9c9c132f7dc74fef2b9f207e7",
+      "audience": [
+        "participant",
+        "administrator"
+      ],
+      "status": "governing_operational_decision",
+      "text": "### D38 — Restart request cutoff\n\n**Decision:** two minutes of game time. Report qualifying faults under D13 and request action within the cutoff; afterwards, play normally continues to completion. Any exceptional voiding requires an explicit, recorded order from the designated event official. Apply D39 to quota treatment."
+    },
+    {
+      "id": "D39",
+      "title": "Restart count",
+      "sourceFile": "02_Operations/Grand_Tournament_Event_Operations_Manual_v3.19.md",
+      "sourceLineStart": 419,
+      "sourceLineEnd": 422,
+      "sourceMemberSha256": "027c9dc0e20b2e30a1f66e520c4e7898645793c9c9c132f7dc74fef2b9f207e7",
+      "audience": [
+        "participant",
+        "administrator"
+      ],
+      "status": "governing_operational_decision",
+      "text": "### D39 — Restart count\n\n**Decision:** series-based normal rule. Allow one team-requested restart per team in best-of-one, best-of-two, or best-of-three series and two in best-of-five; publish limits for other lengths. The organizer may authorize additional restarts for confirmed Training Room/platform faults. Officially ordered Battle Faults do not use a team's quota; see S07 for the pilot variant."
+    },
+    {
+      "id": "D40",
+      "title": "Changes during a restart",
+      "sourceFile": "02_Operations/Grand_Tournament_Event_Operations_Manual_v3.19.md",
+      "sourceLineStart": 423,
+      "sourceLineEnd": 426,
+      "sourceMemberSha256": "027c9dc0e20b2e30a1f66e520c4e7898645793c9c9c132f7dc74fef2b9f207e7",
+      "audience": [
+        "participant",
+        "administrator"
+      ],
+      "status": "governing_operational_decision",
+      "text": "### D40 — Changes during a restart\n\n**Decision:** no competitive configuration changes. Teams may not change their ship/vehicle lineup or its competitive settings (including equipment, consumables, captain/setup, or equivalent loadout selections). A player may be replaced or moved only when required to address a failure to reconnect or restore the already approved lineup. The referee records any permitted change. A restart is not a new draft or a chance to counter-pick."
+    },
+    {
+      "id": "D41",
+      "title": "Player evidence",
+      "sourceFile": "02_Operations/Grand_Tournament_Event_Operations_Manual_v3.19.md",
+      "sourceLineStart": 427,
+      "sourceLineEnd": 430,
+      "sourceMemberSha256": "027c9dc0e20b2e30a1f66e520c4e7898645793c9c9c132f7dc74fef2b9f207e7",
+      "audience": [
+        "participant",
+        "administrator"
+      ],
+      "status": "governing_operational_decision",
+      "text": "### D41 — Player evidence\n\n**Decision:** each participant submits a readable post-game screenshot showing damage and the result; include the player identity and client time where needed for timing or attendance. Replays must be enabled and preserved for at least 48 hours; provide them for disputes or when officials request them. See D45."
+    },
+    {
+      "id": "D42",
+      "title": "Official result entry",
+      "sourceFile": "02_Operations/Grand_Tournament_Event_Operations_Manual_v3.19.md",
+      "sourceLineStart": 431,
+      "sourceLineEnd": 434,
+      "sourceMemberSha256": "027c9dc0e20b2e30a1f66e520c4e7898645793c9c9c132f7dc74fef2b9f207e7",
+      "audience": [
+        "participant",
+        "administrator"
+      ],
+      "status": "governing_operational_decision",
+      "text": "### D42 — Official result entry\n\n**Decision:** each participant completes the evidence step in D41. A designated representative may coordinate the submission process, but does not waive individual evidence unless the approved event settings expressly define an alternate process. The scorekeeper validates the official record and retains corrections."
+    },
+    {
+      "id": "D43",
+      "title": "Missing/unreadable/disputed evidence",
+      "sourceFile": "02_Operations/Grand_Tournament_Event_Operations_Manual_v3.19.md",
+      "sourceLineStart": 435,
+      "sourceLineEnd": 438,
+      "sourceMemberSha256": "027c9dc0e20b2e30a1f66e520c4e7898645793c9c9c132f7dc74fef2b9f207e7",
+      "audience": [
+        "participant",
+        "administrator"
+      ],
+      "status": "governing_operational_decision",
+      "text": "### D43 — Missing/unreadable/disputed evidence\n\n**Decision:** result remains provisional until verified. Give the submitter a correction opportunity within a published deadline. Use the opponent's screenshot, replay, room evidence, or other verifiable record where appropriate. Preserve the original submission and log corrections. Do not finalize a disputed result based solely on an unsupported claim."
+    },
+    {
+      "id": "D44",
+      "title": "Disputes and appeals",
+      "sourceFile": "02_Operations/Grand_Tournament_Event_Operations_Manual_v3.19.md",
+      "sourceLineStart": 439,
+      "sourceLineEnd": 442,
+      "sourceMemberSha256": "027c9dc0e20b2e30a1f66e520c4e7898645793c9c9c132f7dc74fef2b9f207e7",
+      "audience": [
+        "participant",
+        "administrator"
+      ],
+      "status": "governing_operational_decision",
+      "text": "### D44 — Disputes and appeals\n\n**Decision:** referee first, then one impartial appeal. Participants are encouraged to resolve simple clerical misunderstandings in good faith, but no one must abandon a legitimate concern to avoid a formal dispute. The referee records the issue and ruling. One appeal may be made within the published appeal window to an official who did not make the original ruling and has no material conflict."
+    },
+    {
+      "id": "D45",
+      "title": "Retention",
+      "sourceFile": "02_Operations/Grand_Tournament_Event_Operations_Manual_v3.19.md",
+      "sourceLineStart": 443,
+      "sourceLineEnd": 446,
+      "sourceMemberSha256": "027c9dc0e20b2e30a1f66e520c4e7898645793c9c9c132f7dc74fef2b9f207e7",
+      "audience": [
+        "participant",
+        "administrator"
+      ],
+      "status": "governing_operational_decision",
+      "text": "### D45 — Retention\n\n**Decision:** keep replay files at least 48 hours and records through final review. Preserve result evidence, official entries, corrections, no-show/restart records, rulings, and appeals until the event's audit/appeal period ends. Extend replay retention for open disputes, then apply the published deletion schedule and remove unnecessary personal data."
+    },
+    {
+      "id": "D46",
+      "title": "Conduct and penalties",
+      "sourceFile": "02_Operations/Grand_Tournament_Event_Operations_Manual_v3.19.md",
+      "sourceLineStart": 449,
+      "sourceLineEnd": 452,
+      "sourceMemberSha256": "027c9dc0e20b2e30a1f66e520c4e7898645793c9c9c132f7dc74fef2b9f207e7",
+      "audience": [
+        "participant",
+        "administrator"
+      ],
+      "status": "governing_operational_decision",
+      "text": "### D46 — Conduct and penalties\n\n**Decision:** published ladder with severity exceptions. Require respectful play and prohibit trolling, intentionally throwing, cheating, harassment, bad-faith delay, and abuse of staff or opponents. Publish the possible consequences and who can impose them. Minor first-time issues may receive a warning; serious misconduct can receive an immediate match/event sanction. Sanctions and prize effects must be reasoned and recorded."
+    },
+    {
+      "id": "D47",
+      "title": "Staff impartiality",
+      "sourceFile": "02_Operations/Grand_Tournament_Event_Operations_Manual_v3.19.md",
+      "sourceLineStart": 453,
+      "sourceLineEnd": 456,
+      "sourceMemberSha256": "027c9dc0e20b2e30a1f66e520c4e7898645793c9c9c132f7dc74fef2b9f207e7",
+      "audience": [
+        "administrator"
+      ],
+      "status": "governing_operational_decision",
+      "text": "### D47 — Staff impartiality\n\n**Decision:** recuse material conflicts. No official adjudicates their own match or a case where personal/team/community interests undermine neutrality. Record the recusal and assign a neutral replacement; a separate appeal reviewer is preferred."
+    },
+    {
+      "id": "D48",
+      "title": "Streaming",
+      "sourceFile": "02_Operations/Grand_Tournament_Event_Operations_Manual_v3.19.md",
+      "sourceLineStart": 457,
+      "sourceLineEnd": 460,
+      "sourceMemberSha256": "027c9dc0e20b2e30a1f66e520c4e7898645793c9c9c132f7dc74fef2b9f207e7",
+      "audience": [
+        "participant",
+        "administrator"
+      ],
+      "status": "governing_operational_decision",
+      "text": "### D48 — Streaming\n\n**Decision:** optional and governed by event settings. Declare broadcasted matches, approved streamers/observers, access controls, information-leak protections, delay, recording/VOD expectations, neutrality, conflicts, and technical-fault handling. Do not import another event's delay, overlay, registration, or promotional conditions."
+    },
+    {
+      "id": "D49",
+      "title": "Mid-event amendments",
+      "sourceFile": "02_Operations/Grand_Tournament_Event_Operations_Manual_v3.19.md",
+      "sourceLineStart": 461,
+      "sourceLineEnd": 464,
+      "sourceMemberSha256": "027c9dc0e20b2e30a1f66e520c4e7898645793c9c9c132f7dc74fef2b9f207e7",
+      "audience": [
+        "participant",
+        "administrator"
+      ],
+      "status": "governing_operational_decision",
+      "text": "### D49 — Mid-event amendments\n\n**Decision:** prospective by default; emergencies documented. Use D15 for notice format. Ordinary changes affect future/remaining games, not completed results. An urgent operational/security/platform action requires a recorded reason, scope, and review/correction route approved by a non-conflicted official."
+    },
+    {
+      "id": "D50",
+      "title": "Awards",
+      "sourceFile": "02_Operations/Grand_Tournament_Event_Operations_Manual_v3.19.md",
+      "sourceLineStart": 465,
+      "sourceLineEnd": 468,
+      "sourceMemberSha256": "027c9dc0e20b2e30a1f66e520c4e7898645793c9c9c132f7dc74fef2b9f207e7",
+      "audience": [
+        "participant",
+        "administrator"
+      ],
+      "status": "governing_operational_decision",
+      "text": "### D50 — Awards\n\n**Decision:** Publish award eligibility, recipients, values, and distribution before play. Keep individual awards as distinct outputs from bracket progression; bracket progression follows the verified match outcome calculated from the approved performance-based scoring method and published D21 tie-break procedure. If the HTML interface calculates awards or match inputs, record its approved equation/version under D52 and consult I02; do not assume HTML/Excel equivalence. Define completion/misconduct conditions and do not treat game currency as cash unless explicitly approved."
+    },
+    {
+      "id": "D51",
+      "title": "Training/support materials",
+      "sourceFile": "02_Operations/Grand_Tournament_Event_Operations_Manual_v3.19.md",
+      "sourceLineStart": 469,
+      "sourceLineEnd": 472,
+      "sourceMemberSha256": "027c9dc0e20b2e30a1f66e520c4e7898645793c9c9c132f7dc74fef2b9f207e7",
+      "audience": [
+        "participant",
+        "administrator"
+      ],
+      "status": "governing_operational_decision",
+      "text": "### D51 — Training/support materials\n\n**Decision:** quick-start plus full reference. Provide a short participant checklist and a detailed guide, common glossary, Training Room pre-ready checklist, score-report sample, restart/dispute flow, Discord function map, and FAQ. The step-by-step game-client tutorial must be verified against the current client; a source that merely refers to an external guide does not prove its detailed instructions."
+    },
+    {
+      "id": "D52",
+      "title": "Master policy and Event Settings Sheet",
+      "sourceFile": "02_Operations/Grand_Tournament_Event_Operations_Manual_v3.19.md",
+      "sourceLineStart": 473,
+      "sourceLineEnd": 479,
+      "sourceMemberSha256": "027c9dc0e20b2e30a1f66e520c4e7898645793c9c9c132f7dc74fef2b9f207e7",
+      "audience": [
+        "administrator"
+      ],
+      "status": "governing_operational_decision",
+      "text": "### D52 — Master policy and Event Settings Sheet\n\nKeep stable policy in the master rules; record variable choices in an approved, dated T01 and complete each field or mark it “not used.” R-01 governs exceptions. Use Section 1.1 of the Participant Guide and Appendix A, Decision D21, for the performance-based match-outcome calculation, bracket advancement, and tie-breaks; use D20 for seeding and D50 for awards. T01 plus RC01–RC02/RG03/RG13–RG17 control workbook and HTML validation.\n\n<a id=\"appendix-b-situational-examples-s01s31\"></a>\n\n<a id=\"section-4\"></a>"
+    }
+  ]
+}

@@ -1,0 +1,141 @@
+name: Windows candidate for SignPath review
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: signpath-candidate-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build-candidate:
+    runs-on: windows-2025
+    timeout-minutes: 90
+    steps:
+      - name: Check out exact source revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up pinned Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26.15.0
+          cache: npm
+
+      - name: Set up pinned Python build host
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: 3.15.2
+
+      - name: Install locked Node dependencies
+        run: npm ci
+
+      - name: Prepare pinned test runtimes
+        shell: pwsh
+        run: |
+          ./scripts/prepare-signpath-runtimes.ps1
+          ./scripts/stage-windows-runtime-root.ps1 -OutputDirectory "$PWD/packaging/windows/dist/runtime-root-ci" -RequireVerifiedNodeShasums
+          $dist = Join-Path $PWD 'packaging/windows/dist'
+          $runtime = Join-Path $dist 'runtime-root-ci'
+          $readerTestRoot = Join-Path $dist 'application-stage-r103'
+          $replayTestRoot = Join-Path $dist 'application-stage-final-candidate'
+          foreach ($target in @($readerTestRoot, $replayTestRoot)) {
+            if (Test-Path -LiteralPath $target) { throw 'Refusing to overwrite an existing regression runtime directory.' }
+            New-Item -ItemType Directory -Path $target | Out-Null
+          }
+          Copy-Item -LiteralPath (Join-Path $runtime 'node') -Destination $readerTestRoot -Recurse -ErrorAction Stop
+          Copy-Item -LiteralPath (Join-Path $runtime 'python') -Destination $replayTestRoot -Recurse -ErrorAction Stop
+
+      - name: Run repository test suite
+        shell: pwsh
+        run: |
+          # Resolve the runner's Local AppData path before creating isolated test storage.
+          # Do not use RUNNER_TEMP: it may be on a different volume outside LOCALAPPDATA.
+          $localAppData = node -e "process.stdout.write(require('node:fs').realpathSync.native(process.env.LOCALAPPDATA))"
+          if ($LASTEXITCODE -ne 0 -or -not [IO.Path]::IsPathFullyQualified($localAppData)) { throw 'Could not resolve runner LOCALAPPDATA.' }
+          $testTemp = Join-Path $localAppData "dwbot-regression-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT"
+          if (Test-Path -LiteralPath $testTemp) { throw 'Refusing to reuse an existing regression profile.' }
+          New-Item -ItemType Directory -Path $testTemp -ErrorAction Stop | Out-Null
+          $env:TEMP = $testTemp
+          $env:TMP = $testTemp
+          npm.cmd test
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Prepare application stage
+        shell: pwsh
+        run: |
+          node ./scripts/windows-application-stage.js --runtime-stage runtime-root-ci --output application-stage-ci
+
+      - name: Inventory staged executable and script files
+        shell: pwsh
+        run: ./scripts/inventory-binaries.ps1 -Root ./packaging/windows/dist/application-stage-ci -OutputPath ./packaging/windows/dist/application-stage-ci.signing-inventory.json -FoundationReview
+
+      - name: Build unsigned installer candidate
+        shell: pwsh
+        run: |
+          ./scripts/build-windows-installer.ps1 -StagePath ./packaging/windows/dist/application-stage-ci -OutputDirectory ./packaging/windows/dist/candidate
+          ./scripts/build-windows-installer.ps1 -StagePath ./packaging/windows/dist/application-stage-ci -OutputDirectory ./packaging/windows/dist/signing-input -PrepareExternalSigning
+          # Compile the production-shaped bootstrapper without signing or publishing the preview.
+          ./scripts/build-windows-installer.ps1 -StagePath ./packaging/windows/dist/application-stage-ci -OutputDirectory ./packaging/windows/dist/external-preview -PreviewExternalInstaller
+          # Validate the portable package without signing or uploading it.
+          ./scripts/build-portable-zip.ps1 -StagePath ./packaging/windows/dist/application-stage-ci -OutputDirectory ./packaging/windows/dist/portable-preview -PreviewExternalSigning
+          $portableInfo = Get-Content -LiteralPath './packaging/windows/dist/portable-preview/BUILD_INFO.json' -Raw | ConvertFrom-Json
+          ./scripts/verify-release-package.ps1 -PackagePath (Join-Path './packaging/windows/dist/portable-preview' $portableInfo.packageFile) -ExpectedArchiveSha256 $portableInfo.packageSha256
+          # Build the unconfigured Reader from the production-guarded staged source, without publishing it.
+          $readerStagePin = (Get-Content -LiteralPath './packaging/windows/dist/signing-input/signing-input-manifest.json' -Raw | ConvertFrom-Json).sourceStageManifestSha256
+          ./scripts/build-participant-viewer-package.ps1 -Standalone -StandaloneStagePath ./packaging/windows/dist/application-stage-ci -ExpectedStageManifestSha256 $readerStagePin -PackageName participant-viewer-standalone-preview -OutputRoot ./packaging/windows/dist/reader-preview
+          # Allow only reviewed hidden dependency metadata in the public upload.
+          $dist = (Resolve-Path -LiteralPath './packaging/windows/dist').Path
+          $allowedHidden = @(
+            'application-stage-ci/node_modules/.package-lock.json'
+          )
+          foreach ($folder in @('application-stage-ci', 'candidate', 'signing-input')) {
+            foreach ($file in (Get-ChildItem -LiteralPath (Join-Path $dist $folder) -File -Force -Recurse -ErrorAction Stop)) {
+              $relative = [IO.Path]::GetRelativePath($dist, $file.FullName).Replace('\', '/')
+              if ($relative -match '(^|/)\.' -and $allowedHidden -cnotcontains $relative) {
+                throw 'Unexpected hidden file in release upload; review the staged inventory.'
+              }
+            }
+          }
+          $hiddenLock = Join-Path $dist 'application-stage-ci/node_modules/.package-lock.json'
+          if (Test-Path -LiteralPath $hiddenLock -PathType Leaf) {
+            $lock = Get-Content -LiteralPath $hiddenLock -Raw -ErrorAction Stop | ConvertFrom-Json -AsHashtable -ErrorAction Stop
+            if (-not $lock.packages) { throw 'Hidden dependency lock has no package inventory.' }
+            foreach ($entry in $lock.packages.Values) {
+              if ($entry.resolved) {
+                $uri = [Uri]$entry.resolved
+                if (-not $uri.IsAbsoluteUri -or $uri.Scheme -ne 'https' -or $uri.Host -ne 'registry.npmjs.org' -or $uri.UserInfo -or $uri.Query -or $uri.Fragment) {
+                  throw 'Hidden dependency lock contains an unapproved package source.'
+                }
+              }
+            }
+          }
+
+      - name: Upload unsigned candidate for SignPath setup/review
+        id: unsigned_candidate
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dwbot-unsigned-signpath-candidate-${{ github.sha }}
+          path: |
+            packaging/windows/dist/application-stage-ci
+            packaging/windows/dist/application-stage-ci.signing-inventory.json
+            packaging/windows/dist/candidate
+            packaging/windows/dist/signing-input
+          if-no-files-found: error
+          include-hidden-files: true
+          retention-days: 14
+
+      - name: Report onboarding gate
+        shell: pwsh
+        run: |
+          Write-Host "Unsigned candidate uploaded as ${{ steps.unsigned_candidate.outputs['artifact-id'] }}"
+          Write-Host 'First-party signing input is included in the signing-input directory of the candidate artifact.'
+          Write-Host 'No signing request is submitted by this preparatory workflow. Production signing requires an approved SignPath project and signing policy.'

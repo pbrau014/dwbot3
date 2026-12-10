@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "version": "0.1.12",
+  "sourceCommit": "99a8e4ca2825cc48835846691cc805a0e9056753",
+  "sourceTreeClean": true,
+  "packageFile": "DWBOT-Portable-0.1.12-local-self-signed-99a8e4ca-20261205T230801Z.zip",
+  "signingChannel": "local-development",
+  "productionQualified": false,
+  "smartAppControlEnforcementTested": false,
+  "builtAtUtc": "2026-12-05T23:08:38.5561008Z",
+  "packageSha256": "40f92162caf8a743cfefe2e6ed62291894c0620b24eea74cf941fac32b657a12"
+}

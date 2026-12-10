@@ -1,0 +1,2 @@
+ALTER TABLE application_preferences ADD COLUMN default_evidence TEXT NOT NULL DEFAULT '{"python_log":"required","personal_score":"optional","team_score":"optional","detailed_report":"optional","credits_xp":"optional"}' CHECK(json_valid(default_evidence));
+ALTER TABLE application_preferences ADD COLUMN default_retention TEXT NOT NULL DEFAULT '48_hours_after_resolution' CHECK(default_retention IN ('48_hours_after_resolution','7_days_after_resolution','30_days_after_resolution','90_days_after_resolution'));
