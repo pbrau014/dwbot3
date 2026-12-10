@@ -35,6 +35,9 @@ import { createParticipantManualRewardClaimReviewService } from '../application/
 import { createPythonLogCandidateReconciliationService } from '../application/python-log-candidate-reconciliation.js';
 import { createReplaySubmissionService } from '../application/replay-submissions.js';
 import { createReplayParser } from '../replay/parser.js';
+import { createPostMatchWatcher } from '../replay/post-match-watcher.js';
+import { createToolkitResultsParser } from '../replay/toolkit-results.js';
+import { createPostMatchPublication } from '../discord/post-match-publication.js';
 import { createPythonLogCandidateParser } from '../replay/python-log-candidate-parser.js';
 import { acquireInstanceLock } from './instance-lock.js';
 import { startOwnerInterfaceActivation } from './owner-interface-activation.js';
@@ -123,6 +126,7 @@ const STATIC_ASSETS = new Map([
   ...['/organizer/one-night','/organizer/four-night'].map(route=>[route,{file:'../ui/index.html',contentType:'text/html; charset=utf-8'}]),
   ['/', { file: '../ui/index.html', contentType: 'text/html; charset=utf-8' }],
   ['/assets/app.js', { file: '../ui/app.js', contentType: 'text/javascript; charset=utf-8' }],
+  ['/assets/post-match-results.js', { file: '../ui/post-match-results.js', contentType: 'text/javascript; charset=utf-8' }],
   ['/assets/admin-state-preservation.js', { file: '../ui/admin-state-preservation.js', contentType: 'text/javascript; charset=utf-8' }],
   ['/assets/admin-submission-quarantine.js', { file: '../ui/admin-submission-quarantine.js', contentType: 'text/javascript; charset=utf-8' }],
   ['/assets/discord-authorization-flow-guard.js', { file: '../ui/discord-authorization-flow-guard.js', contentType: 'text/javascript; charset=utf-8' }],
@@ -470,6 +474,7 @@ export async function startLocalServer(options = {}) {
   let participantGatewayServer;
   let directCommunicationServer;
   let participantReplayHistoryClient;
+  let postMatchWatcher;
   let ownerInterfaceActivation;
   let participantGatewayRouteReadiness;
   let publicationTimer;
@@ -510,13 +515,13 @@ export async function startLocalServer(options = {}) {
     ? createSubmissionService({ opened, consentNoticeVersion, maxUploadBytes, writeQueue: options.writeQueue })
     : null;
   const replayParser = options.replayParser || createReplayParser({
-    pythonExecutable: options.replayPythonExecutable,
+    pythonExecutable: options.replayPythonExecutable ?? runtimeEnv.DWBOT_REPLAY_PYTHON_EXECUTABLE,
     scriptPath: options.replayParserScriptPath,
     artifactRoot: opened.artifactsPath,
     timeoutMs: options.replayParserTimeoutMs,
   });
   const pythonLogCandidateParser = options.pythonLogCandidateParser || createPythonLogCandidateParser({
-    pythonExecutable: options.replayPythonExecutable,
+    pythonExecutable: options.replayPythonExecutable ?? runtimeEnv.DWBOT_REPLAY_PYTHON_EXECUTABLE,
     scriptPath: options.pythonLogCandidateParserScriptPath,
   });
   const shipCatalogReadiness = await resolveShipCatalogReadiness({
@@ -881,6 +886,7 @@ export async function startLocalServer(options = {}) {
     await publicationPumpPromise;
     await previous?.close();
     publicationRuntime = await createPublicationCredentialRuntime({
+      getPostMatchWatcher: (options.postMatchGameDirectory ?? runtimeEnv.DWBOT_WOWS_GAME_DIR) ? ()=>postMatchWatcher : null,
       store: options.publicationCredentialStore, env: options.env || process.env, opened,
       fetchImpl: options.fetchImpl, WebSocketImpl: options.discordWebSocketImpl,
       participantSnapshotSigner, publicTournamentProjection: apiServices.publicTournamentProjection,
@@ -1067,6 +1073,7 @@ export async function startLocalServer(options = {}) {
     apiServices.betaUpdateCheck ||= createUpdateCheckService({ currentVersion: applicationVersion, channel: 'beta', fetchImpl: options.updateFetchImpl || globalThis.fetch });
     if (options.publicationCredentialStore) {
       publicationRuntime = await createPublicationCredentialRuntime({
+        getPostMatchWatcher: (options.postMatchGameDirectory ?? runtimeEnv.DWBOT_WOWS_GAME_DIR) ? ()=>postMatchWatcher : null,
         store: options.publicationCredentialStore, env: options.env || process.env, opened,
         fetchImpl: options.fetchImpl, WebSocketImpl: options.discordWebSocketImpl,
         participantSnapshotSigner, publicTournamentProjection: apiServices.publicTournamentProjection,
@@ -1374,6 +1381,38 @@ export async function startLocalServer(options = {}) {
         } catch {
           sendJson(response, 409, { error: 'direct_communication_operation_rejected' });
         }
+        return;
+      }
+
+      const resultAction = /^\/api\/admin\/post-match-replays\/([1-9][0-9]{0,39})\/(merge|decision|archive)(?:\/([a-zA-Z0-9_.-]+))?$/.exec(url.pathname);
+      if (resultAction) {
+        const [,arena,action,filename] = resultAction;
+        const method = action === 'archive' ? 'GET' : 'POST';
+        if (request.method !== method) { sendJson(response,405,{error:'method_not_allowed'}); return; }
+        const access = await resolveApiActor({options,request,expectedOrigin,sessionEstablished,sessionToken,
+          operation: action === 'archive' ? 'read-post-match-replays' : 'manage-post-match-replays',details:{arena}});
+        if (access.error) { sendJson(response,access.status,{error:access.error}); return; }
+        if (!postMatchWatcher) { sendJson(response,503,{error:'watcher_disabled'}); return; }
+        try {
+          if (action === 'archive') {
+            const bytes = filename && await postMatchWatcher.download(arena,filename);
+            if (!bytes) { sendJson(response,404,{error:'archive_missing'}); return; }
+            response.writeHead(200,{'Content-Type':'application/octet-stream','Content-Disposition':'attachment; filename="'+filename+'"'});
+            response.end(bytes); return;
+          }
+          if (action === 'merge') await postMatchWatcher.attach(arena,await readBody(request,maxReplayUploadBytes));
+          else await postMatchWatcher.decide(arena,await readJsonBody(request,4096),access.actor.identity);
+          sendJson(response,200,{saved:true});
+        } catch (error) { sendJson(response,error.status === 413 ? 413 : 409,{error:'Result action failed. Verify the replay, arena, decision and note.'}); }
+        return;
+      }
+      if (url.pathname === '/api/admin/post-match-replays' && request.method === 'GET') {
+        const statusOnly = url.searchParams.get('statusOnly') === '1';
+        const access = await resolveApiActor({ options, request, expectedOrigin, sessionEstablished, sessionToken,
+          operation: statusOnly ? 'read-organizer-setup-readiness' : 'read-post-match-replays', details: {} });
+        if (access.error) { sendJson(response, access.status, { error: access.error }); return; }
+        if (statusOnly) { sendJson(response,200,{enabled:Boolean(postMatchWatcher)}); return; }
+        sendJson(response, 200, { enabled: Boolean(postMatchWatcher), matches: postMatchWatcher?.list() ?? [] });
         return;
       }
 
@@ -3812,6 +3851,21 @@ if (publicationTargetMatch && request.method === 'GET') {
         requestShutdown: options.requestOwnerShutdown,
       });
     }
+    const gameDirectory = options.postMatchGameDirectory ?? runtimeEnv.DWBOT_WOWS_GAME_DIR;
+    if (!simulationMode && gameDirectory) {
+      const executable = options.postMatchReplaySharkExecutable ?? runtimeEnv.DWBOT_REPLAYSHARK_EXECUTABLE;
+      postMatchWatcher = createPostMatchWatcher({
+        opened, gameDirectory, parser: options.postMatchReplayParser ?? replayParser, logParser: pythonLogCandidateParser,
+        replayInbox: options.postMatchReplayInbox ?? runtimeEnv.DWBOT_POST_MATCH_REPLAY_INBOX,
+        publishReports: runtimeEnv.DWBOT_TOURNAMENT_REPORT_CHANNEL_ID ? createPostMatchPublication({
+          opened,channelId:runtimeEnv.DWBOT_TOURNAMENT_REPORT_CHANNEL_ID,baseUrl:runtimeEnv.DWBOT_ADMIN_BASE_URL,
+          credentialStore:options.credentialStore,fetchImpl:options.fetchImpl,pythonExecutable:options.replayPythonExecutable ?? runtimeEnv.DWBOT_REPLAY_PYTHON_EXECUTABLE,
+        }) : null,
+        toolkit: options.postMatchToolkit ?? (executable ? createToolkitResultsParser({ executable,
+          pythonExecutable: options.replayPythonExecutable ?? runtimeEnv.DWBOT_REPLAY_PYTHON_EXECUTABLE }) : null),
+      });
+      postMatchWatcher.start();
+    }
     return {
       address,
       origin,
@@ -3832,6 +3886,7 @@ if (publicationTargetMatch && request.method === 'GET') {
           participantTunnelControl: apiServices.participantTunnelControl,
           directCommunicationServer,
           participantReplayHistoryClient,
+          postMatchWatcher,
           backupScheduler,
           activeSessionSleepGuard,
           server,
@@ -3855,6 +3910,7 @@ if (publicationTargetMatch && request.method === 'GET') {
         participantTunnelControl: apiServices.participantTunnelControl,
         directCommunicationServer,
         participantReplayHistoryClient,
+        postMatchWatcher,
         backupScheduler,
         activeSessionSleepGuard,
         server,
@@ -3880,6 +3936,7 @@ async function closeLocalServerResources({
   participantTunnelControl,
   directCommunicationServer,
   participantReplayHistoryClient,
+  postMatchWatcher,
   backupScheduler,
   server,
   opened,
@@ -3905,6 +3962,7 @@ async function closeLocalServerResources({
   await attempt('Participant gateway cleanup', () => participantGatewayServer?.close?.());
   await attempt('Direct communication server cleanup', () => directCommunicationServer?.close?.());
   await attempt('Replay reconciliation client cleanup', () => participantReplayHistoryClient?.clear());
+  await attempt('Post-match replay watcher cleanup', () => postMatchWatcher?.close());
   await attempt('Backup scheduler cleanup', () => backupScheduler?.stop());
   if (server?.listening) {
     await attempt('HTTP server cleanup', () => new Promise((resolve, reject) => {

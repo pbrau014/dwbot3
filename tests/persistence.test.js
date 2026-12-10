@@ -22,6 +22,12 @@ async function latestMigrationId() {
 
 function makeDirectCommunicationMigrationPending(database) {
   database.db.exec(`
+    DROP TABLE post_match_report_publications;
+    DROP TABLE post_match_command_receipts;
+    DROP TABLE post_match_decisions;
+    DROP TABLE post_match_archives;
+    DROP TABLE post_match_replays;
+    DROP TABLE post_match_arena_results;
     DROP TABLE direct_comms_rotation_challenges;
     DROP TABLE direct_comms_seen_messages;
     DROP TABLE direct_comms_sessions;
@@ -31,7 +37,7 @@ function makeDirectCommunicationMigrationPending(database) {
     DROP TABLE direct_comms_inbox;
     DROP TABLE direct_comms_outbox;
   `);
-  database.db.prepare("DELETE FROM schema_migrations WHERE migration_id IN ('0093', '0094')").run();
+  database.db.prepare("DELETE FROM schema_migrations WHERE migration_id IN ('0093', '0094', '0095', '0096', '0097')").run();
 }
 
 test('forced process exit rolls back pending SQLite writes and retains committed writes', { timeout: 20000 }, async () => {

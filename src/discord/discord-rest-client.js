@@ -152,7 +152,7 @@ export function createDiscordRestClient({ botToken, fetchImpl = globalThis.fetch
     if (!/^\d{17,24}$/.test(channel.id || '')) throw new Error('Discord direct channel ID is invalid.');
     return channel.id;
   }
-  async function publishMessage({ channelId, messageId = null, content, idempotencyKey, durableReceipt = false, recoverReceipt = false } = {}) {
+  async function publishMessage({ channelId, messageId = null, content, idempotencyKey, durableReceipt = false, recoverReceipt = false, scoreboard } = {}) {
     if (!/^\d{17,24}$/.test(channelId || '') || (messageId !== null && !/^\d{17,24}$/.test(messageId))) throw new Error('Discord channel or message ID is invalid.');
     if (typeof content !== 'string' || content.length < 1 || content.length > 2000) throw new Error('Discord message content is invalid.');
     if (typeof idempotencyKey !== 'string' || idempotencyKey.length > 120) throw new Error('Discord publication idempotency key is invalid.');
@@ -160,6 +160,10 @@ export function createDiscordRestClient({ botToken, fetchImpl = globalThis.fetch
     const marker = 'DWBOT publication ' + nonce;
     const body = { content, allowed_mentions: { parse: [], users: [], roles: [], replied_user: false },
       ...(durableReceipt ? { embeds: [{ footer: { text: marker } }] } : {}) };
+    if (scoreboard) {
+      body.embeds = scoreboard.embeds;
+      body.components = scoreboard.components;
+    }
     if (durableReceipt && recoverReceipt) {
       const bot = await getCurrentUser();
       let before = null;
@@ -468,6 +472,16 @@ export function createDiscordRestClient({ botToken, fetchImpl = globalThis.fetch
     const match = Array.isArray(existing) ? existing.find((item) => item?.name === command.name && item?.type === command.type) : null;
     return request(match ? 'PATCH' : 'POST', match ? collection + '/' + encodeURIComponent(match.id) : collection, command);
   }
+  async function registerTournamentCommand({applicationId,guildId,name}) {
+    if(!/^\d{17,24}$/.test(applicationId)||!/^\d{17,24}$/.test(guildId)||!['submit-replay','match-status'].includes(name)) throw new Error('Invalid command scope');
+    const submit=name==='submit-replay';
+    const collection='/applications/'+applicationId+'/guilds/'+guildId+'/commands';
+    const command={name,type:1,description:submit?'Privately submit a tournament replay':'Look up a tournament arena',
+      options:[submit?{name:'replay_file',type:11,required:true,description:'World of Warships replay up to 25 MiB'}:
+        {name:'arena_id',type:3,required:true,description:'Server arena ID',max_length:40}]};
+    const existing=(await request('GET',collection)).find(item=>item.type===1&&item.name===name);
+    return request(existing?'PATCH':'POST',existing?collection+'/'+existing.id:collection,command);
+  }
   async function registerParticipantResultCommand({ applicationId, guildId } = {}) {
     if (!/^\d{17,24}$/.test(applicationId || '') || !/^\d{17,24}$/.test(guildId || '')) throw new Error('Discord application and guild IDs are required.');
     const collection = `/applications/${applicationId}/guilds/${guildId}/commands`;
@@ -534,7 +548,7 @@ export function createDiscordRestClient({ botToken, fetchImpl = globalThis.fetch
     return interactionRequest('POST', `/interactions/${encodeURIComponent(interactionId)}/${encodeURIComponent(interactionToken)}/callback`,
       { type: 5, data: { flags: 64 } }, { acknowledgeDeadline: performance.now() + 2_500 });
   }
-  async function editViewerInteractionReply({ applicationId, interactionToken, content } = {}) {
+  async function editViewerInteractionReply({ applicationId, interactionToken, content,scoreboard } = {}) {
     if (!/^\d{17,24}$/.test(applicationId || '') || typeof interactionToken !== 'string' || interactionToken.length < 20 || interactionToken.length > 2048 || typeof content !== 'string' || !content.length || content.length > 10000) throw new Error('Discord interaction reply is invalid.');
     const endpoint = '/webhooks/' + applicationId + '/' + encodeURIComponent(interactionToken);
     const mentions = { parse: [], users: [], roles: [] };
@@ -548,6 +562,7 @@ export function createDiscordRestClient({ botToken, fetchImpl = globalThis.fetch
         else if (/[\uD800-\uDBFF]/.test(content[end - 1])) end--;
       }
       const body = { content: content.slice(0, end), allowed_mentions: mentions };
+      if(first && scoreboard) Object.assign(body,{embeds:scoreboard.embeds,components:scoreboard.components});
       if (first) result = await interactionRequest('PATCH', endpoint + '/messages/@original', body);
       else await interactionRequest('POST', endpoint, { ...body, flags: 64 });
       content = content.slice(end);
@@ -555,7 +570,7 @@ export function createDiscordRestClient({ botToken, fetchImpl = globalThis.fetch
     }
     return result;
   }
-  return Object.freeze({ publishMessage, openDirectChannel, getCurrentUser, getCurrentApplicationId, listGuildCommands, listGuildChannels, getChannel, listChannelMessages, searchGuildMembers, getGuildDetails, getGuildMemberPermissions, checkPostingPermissions, createGuildChannel, listChannelWebhooks, createIncomingWebhook,
+  return Object.freeze({ publishMessage, registerTournamentCommand, openDirectChannel, getCurrentUser, getCurrentApplicationId, listGuildCommands, listGuildChannels, getChannel, listChannelMessages, searchGuildMembers, getGuildDetails, getGuildMemberPermissions, checkPostingPermissions, createGuildChannel, listChannelWebhooks, createIncomingWebhook,
     registerAdminHealthCommand, registerParticipantViewerCommand, registerParticipantScoreCommand, registerParticipantStatusCommand, registerParticipantReceiptCommand,
     registerParticipantSubmissionsCommand, registerParticipantAppealsCommand, registerParticipantEventsCommand,
     registerParticipantReportValuesCommand, registerParticipantCorrectionCommand, registerParticipantSupportCommand, registerParticipantStandingsCommand,

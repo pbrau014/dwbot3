@@ -4298,3 +4298,4 @@ document.addEventListener('keydown', (event) => {
     }
   }
 });
+import './post-match-results.js';

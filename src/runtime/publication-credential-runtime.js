@@ -56,7 +56,7 @@ export async function downloadDiscordAttachment({ url, maximumBytes, signal } = 
   return Object.freeze({ bytes: Buffer.concat(chunks, total), declaredMediaType: response.headers.get('content-type') || '' });
 }
 
-export async function createPublicationCredentialRuntime({ store = createWindowsCredentialStore(), env = process.env, opened,
+export async function createPublicationCredentialRuntime({ store = createWindowsCredentialStore(), env = process.env, opened, getPostMatchWatcher,
   participantSnapshotSigner = null, publicTournamentProjection = null, fetchImpl = globalThis.fetch,
   WebSocketImpl = globalThis.WebSocket, logger = (event, details) => {
     if (typeof event !== 'string' || !/^[a-z][a-z0-9_]{0,63}$/.test(event)) return;
@@ -212,6 +212,7 @@ export async function createPublicationCredentialRuntime({ store = createWindows
     gateway = createParticipantViewerGateway({
       botToken: discordToken, applicationId: env.DWBOT_DISCORD_APPLICATION_ID, guildId: env.DWBOT_DISCORD_GUILD_ID,
       opened, feedClient: viewerFeedClient, restClient: discordClient,
+      getPostMatchWatcher, downloadTournamentReplay:input=>downloadDiscordAttachment(input,fetchImpl),
       replayIntakeHandler, participantStatusService, participantReaderUpdateService, scoreCollectionHandler, screenshotEvidenceHandler,
       registerCommand: env.DWBOT_REGISTER_VIEWER_COMMAND === '1', fetchImpl, WebSocketImpl, logger,
     });
@@ -235,6 +236,8 @@ export async function createPublicationCredentialRuntime({ store = createWindows
       const selectedFeedClient = workspace.guildId === env.DWBOT_DISCORD_GUILD_ID ? viewerFeedClient : null;
       const candidate = createParticipantViewerGateway({
         botToken: discordToken, applicationId, guildId, opened, feedClient: selectedFeedClient,
+        getPostMatchWatcher:guildId === env.DWBOT_DISCORD_GUILD_ID ? getPostMatchWatcher : null,
+        downloadTournamentReplay:input=>downloadDiscordAttachment(input,fetchImpl),
         restClient: discordClient, participantStatusService, replayIntakeHandler: selectedReplayIntake, participantReaderUpdateService,
         participantOperationsService: createLocalParticipantOperations(guildId),
         scoreCollectionHandler, screenshotEvidenceHandler,

@@ -176,7 +176,7 @@
           <select id="participant-select" required disabled><option value="">Choose an event first</option></select>
             <section class="replay-intake held-route-controls" aria-labelledby="replay-intake-title" hidden>
             <h4 id="replay-intake-title">Battle replay <span class="badge">Primary</span></h4>
-            <p class="help">The folder picker lists recent <code>.wowsreplay</code> files newest-first. DWBOT does not scan folders in the background. Select and confirm one replay to add it to this submission.</p>
+            <p class="help">The folder picker lists recent <code>.wowsreplay</code> files newest-first. Select and confirm one replay to add it to this submission.</p>
             <div class="action-row">
               <button type="button" id="choose-replay-folder" class="button primary" disabled>Select Replays folder</button>
               <button type="button" id="choose-replay-file" class="button secondary" disabled>Browse for a replay</button>
@@ -623,6 +623,13 @@
     </section>
 
     <footer><span>Authoritative DWBOT runs locally · Discord and signed participant updates</span><span id="session-state">Session not established</span><span class="keyboard-help">Ctrl+S saves the current setup when available · Esc closes an open section · Alt+F4 closes this window</span></footer>
+    <section aria-labelledby="post-match-heading">
+      <h2 id="post-match-heading">Tournament match results</h2>
+      <button id="load-match-results" type="button">Load match reports</button>
+      <label>Match <select id="match-report-picker"></select></label>
+      <p id="match-report-status" role="status"></p>
+      <article id="match-report"></article>
+    </section>
   </main>
 </body>
 </html>

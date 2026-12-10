@@ -200,7 +200,7 @@ function participantScheduleReply(result) {
 }
 
 export function createParticipantViewerGateway({ botToken, applicationId, guildId, opened, feedClient, restClient, participantStatusService = null, replayIntakeHandler = null,
-  participantOperationsService = null, participantReaderUpdateService = null, scoreCollectionHandler = null, screenshotEvidenceHandler = null,
+  participantOperationsService = null, participantReaderUpdateService = null, scoreCollectionHandler = null, screenshotEvidenceHandler = null, getPostMatchWatcher, downloadTournamentReplay,
   WebSocketImpl = globalThis.WebSocket, fetchImpl = globalThis.fetch, registerCommand = false, logger = () => {}, clock = tournamentDate } = {}) {
   if (typeof botToken !== 'string' || botToken.length < 40) throw new Error('A protected Discord bot token is required.');
   if (!/^\d{17,24}$/.test(applicationId || '') || !/^\d{17,24}$/.test(guildId || '')) throw new Error('Discord application and guild IDs are required.');
@@ -486,6 +486,30 @@ export function createParticipantViewerGateway({ botToken, applicationId, guildI
         await replyAfterCommandFailure(interaction, 'reader-update', error,
           'DWBOT could not create a signed Participant Reader update. Try again or contact the tournament administrator.');
       }
+      return;
+    }
+    if (['submit-replay','match-status'].includes(interaction.data?.name)) {
+      const command=interaction.data.name;
+      await restClient.deferViewerInteraction({interactionId:interaction.id,interactionToken:interaction.token});
+      try {
+        const watcher=getPostMatchWatcher?.();
+        if(!watcher) throw new Error('Watcher unavailable');
+        let arena=interaction.data.options?.find(o=>o.name==='arena_id')?.value;
+        if(command==='submit-replay'){
+          const attachment=selectedAttachment(interaction,'replay_file');
+          const limit=25*1024*1024;
+          if(!attachment || !/\.wowsreplay$/i.test(attachment.filename) || !Number.isInteger(attachment.size) || attachment.size<12 || attachment.size>limit) {
+            await restClient.editViewerInteractionReply({applicationId,interactionToken:interaction.token,content:'Choose a .wowsreplay file up to 25 MiB.'});return;
+          }
+          const {bytes}=await downloadTournamentReplay({url:attachment.url,maximumBytes:limit,signal:AbortSignal.timeout(30000)});
+          if(bytes.length!==attachment.size) throw new Error('Incomplete attachment');
+          arena=await watcher.attach(null,bytes,interaction.id);
+        }
+        const record=typeof arena==='string' && /^[1-9][0-9]{0,39}$/.test(arena) && watcher.statusFor(arena);
+        const scoreboard=record ? await renderScoreboard(JSON.stringify({record})) : null;
+        await restClient.editViewerInteractionReply({applicationId,interactionToken:interaction.token,scoreboard,
+          content:record?'Tournament match '+arena:'No match found for that arena ID.'});
+      } catch(error){await replyAfterCommandFailure(interaction,command,error,'Tournament replay results unavailable. Check the arena, replay and game build.');}
       return;
     }
     if (interaction.data?.name === 'submit-result') {
@@ -853,6 +877,9 @@ export function createParticipantViewerGateway({ botToken, applicationId, guildI
           await register('support-request', restClient.registerParticipantSupportCommand.bind(restClient));
         }
         if (scoreCollectionHandler) await register('submit-result', restClient.registerParticipantResultCommand.bind(restClient));
+        if (getPostMatchWatcher) for (const name of ['submit-replay','match-status']) {
+          await register(name, scope=>restClient.registerTournamentCommand({...scope,name}));
+        }
         if (screenshotEvidenceHandler) await register('submit-screenshot', restClient.registerParticipantScreenshotCommand.bind(restClient));
         if (participantStatusService && typeof participantStatusService.getStandings === 'function') await register('standings', restClient.registerParticipantStandingsCommand.bind(restClient));
         if (participantStatusService && typeof participantStatusService.getEventStatus === 'function') await register('event-status', restClient.registerParticipantEventStatusCommand.bind(restClient));
@@ -887,3 +914,4 @@ export function createParticipantViewerGateway({ botToken, applicationId, guildI
     async handleInteractionForDevelopment(interaction) { return handleInteraction(interaction); },
   });
 }
+import { renderScoreboard } from './post-match-publication.js';

@@ -18,6 +18,8 @@ const OPERATIONS = new Map([
   ['check-for-updates', new Set(['administrator'])],
   ['export-support-bundle', new Set(['administrator'])],
   ['manage-backups', new Set(['administrator'])],
+  ['read-post-match-replays', new Set(['administrator'])],
+  ['manage-post-match-replays', new Set(['administrator'])],
   ['read-participant-operation-health', new Set(['administrator'])],
   ['read-submission-evidence', new Set(['administrator', 'participant'])],
   ['corroborate-map-mode', new Set(['administrator'])],
