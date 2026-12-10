@@ -149,6 +149,7 @@ export function createProtocolV1ReaderClient({
       return;
     }
     const now = clock();
+    if (sessionToken && now >= sessionExpiresAt) { endCredential('EXPIRED', 'protocol_v1_session_expired'); return; }
     const createdAt = Date.parse(response.createdAt);
     const expiresAt = Date.parse(response.expiresAt);
     const request = pending.get(response.correlationId);
@@ -315,6 +316,10 @@ export function createProtocolV1ReaderClient({
   }
 
   function sendRequest(messageType) {
+    if (sessionToken && clock() >= sessionExpiresAt) {
+      endCredential('EXPIRED', 'protocol_v1_session_expired');
+      return Promise.reject(errorWithCode('protocol_v1_session_expired'));
+    }
     if (state !== 'CONNECTED' || socket?.readyState !== WebSocketImpl.OPEN) {
       return Promise.reject(errorWithCode(state === 'REVOKED'
         ? 'protocol_v1_revoked' : 'protocol_v1_disconnected'));

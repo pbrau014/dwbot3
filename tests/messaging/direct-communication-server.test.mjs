@@ -154,6 +154,28 @@ test('dedicated loopback service enrolls devices and authenticates before WebSoc
   }
 });
 
+test('concurrent enrollment failures share a bounded rate budget and unavailable authorization rejects upgrades', async () => {
+  const registry = { enroll() { throw new Error('invalid enrollment'); }, authorizeUpgrade() { throw new Error('database unavailable'); } };
+  const server = await startDirectCommunicationServer({ registry, expectedOrigin: ORIGIN, port: 0, onAuthorizedUpgrade() {} });
+  try {
+    const requests = Array.from({ length: 25 }, () => postEnrollment(server.address.port, ORIGIN,
+      { code: 'synthetic-invalid', publicKeyPem: 'invalid', proof: 'invalid' }));
+    const results = await Promise.all(requests);
+    assert.equal(results.filter(result => result.status === 401).length, 20);
+    assert.equal(results.filter(result => result.status === 429).length, 5);
+    assert.equal((await postEnrollment(server.address.port, ORIGIN, {})).status, 429);
+    assert.match(await connectUpgrade(server.address.port), /^HTTP\/1\.1 401 Unauthorized/);
+  } finally { await server.close(); }
+});
+
+test('kill switch closes the listener even if transport cleanup rejects', async () => {
+  const server = await startDirectCommunicationServer({ registry: createRegistry(), expectedOrigin: ORIGIN, port: 0,
+    onAuthorizedUpgrade() {}, websocketTransport: { async closeAll() { throw new Error('synthetic cleanup failure'); } } });
+  await assert.rejects(server.activateKillSwitch(), /synthetic cleanup failure/);
+  assert.equal(server.getStatus().enabled, false);
+  await assert.rejects(postEnrollment(server.address.port, ORIGIN, {}));
+});
+
 test('dedicated communication listener refuses non-loopback binds and missing application handlers', async () => {
   const registry = createRegistry();
   await assert.rejects(startDirectCommunicationServer({

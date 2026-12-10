@@ -1,5 +1,6 @@
 import { lstat, open } from 'node:fs/promises';
 import path from 'node:path';
+import { assertIndependentDataPath } from '../persistence/local-data-path.js';
 import { PARTICIPANT_DIAGNOSTICS_LOG_FILES, sanitizeParticipantDiagnosticEvents } from '../participant-viewer/diagnostics-log.js';
 
 const MAX_TAIL_BYTES = 128 * 1024;
@@ -27,11 +28,12 @@ const TRACE_ID = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$
 
 async function readTailLines(directory, fileName, maxFileBytes) {
   if (typeof directory !== 'string' || !path.isAbsolute(directory)) return [];
+  assertIndependentDataPath(directory);
   const filePath = path.join(directory, fileName);
   let info;
   try { info = await lstat(filePath); }
   catch (error) { if (error?.code === 'ENOENT') return []; throw error; }
-  if (!info.isFile() || info.isSymbolicLink() || info.size > maxFileBytes) return [];
+  if (!info.isFile() || info.isSymbolicLink() || info.nlink !== 1 || info.size > maxFileBytes) return [];
   const handle = await open(filePath, 'r');
   try {
     const length = Math.min(info.size, MAX_TAIL_BYTES);

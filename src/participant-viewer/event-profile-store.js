@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { mergeParticipantEventProfiles, normalizeParticipantEventProfile, participantEventProfileLimits, recoverStoredParticipantProfiles } from './event-profile.js';
 import { createReaderRecovery } from './reader-recovery.js';
+import { assertPrivateDataFile } from '../persistence/local-data-path.js';
 
 const STORE_FILE = 'event-profiles.json';
 const LAST_GOOD_FILE = 'event-profiles.last-good.json';
@@ -35,6 +36,7 @@ export function createParticipantEventProfileStore({ dataDirectory } = {}) {
   function readProfiles(targetPath) {
     let raw;
     try {
+      assertPrivateDataFile(targetPath);
       if (statSync(targetPath).size > MAX_STORE_BYTES) throw new Error('Participant event profile library exceeds its supported size.');
       raw = readFileSync(targetPath);
     } catch (error) { if (error?.code === 'ENOENT') return null; throw error; }
@@ -49,6 +51,7 @@ export function createParticipantEventProfileStore({ dataDirectory } = {}) {
   }
 
   function writeDocument(targetPath, profiles) {
+    assertPrivateDataFile(targetPath);
     const normalized = mergeParticipantEventProfiles([], profiles);
     const bytes = Buffer.from(JSON.stringify({ schemaVersion: STORE_SCHEMA_VERSION, profiles: normalized }), 'utf8');
     if (bytes.byteLength > MAX_STORE_BYTES) throw new Error('Participant event profile library exceeds its supported size.');
@@ -64,8 +67,10 @@ export function createParticipantEventProfileStore({ dataDirectory } = {}) {
   }
 
   function transaction(operation) {
+    const databasePath = path.join(directory, 'participant-reader.sqlite');
+    for (const suffix of ['', '-wal', '-shm', '-journal']) assertPrivateDataFile(databasePath + suffix);
     mkdirSync(directory, { recursive: true });
-    const db = new DatabaseSync(path.join(directory, 'participant-reader.sqlite'));
+    const db = new DatabaseSync(databasePath);
     try {
       db.exec('PRAGMA busy_timeout=5000; PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; BEGIN IMMEDIATE');
       db.exec('CREATE TABLE IF NOT EXISTS reader_profiles(event_code TEXT PRIMARY KEY, profile_json TEXT NOT NULL); CREATE TABLE IF NOT EXISTS reader_settings(name TEXT PRIMARY KEY, value TEXT NOT NULL)');

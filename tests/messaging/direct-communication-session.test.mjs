@@ -216,6 +216,26 @@ test('session validates and sends correlated handler responses over the transpor
   assert.equal(rig.transport.closes.length, 0);
 });
 
+test('session refuses credential-bearing outbound responses before any transport send', async () => {
+  const deviceId = 'dev_123456789012';
+  const rig = createHandler({
+    onMessage: async (envelope) => [
+      makeEnvelope('admin_host', { messageType: 'MESSAGE_ACK', recipientDeviceId: deviceId,
+        correlationId: envelope.messageId, ackState: 'PROCESSED', sequence: undefined }),
+      makeEnvelope('admin_host', { messageType: 'MESSAGE_ACK', recipientDeviceId: deviceId,
+        correlationId: envelope.messageId, ackState: 'PROCESSED', sequence: undefined,
+        payload: { sessionToken: 'SYNTHETIC_OUTBOUND_SECRET' } }),
+    ],
+  });
+  const socket = {};
+  rig.handler.attach(socket, rig.context);
+  rig.transport.emitMessage(socket, makeEnvelope(deviceId));
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(rig.transport.sends.length, 0);
+  assert.equal(rig.transport.closes.at(-1).code, 1011);
+  assert.doesNotMatch(JSON.stringify(rig.logs), /SYNTHETIC_OUTBOUND_SECRET/);
+});
+
 test('session rejects oversized, unauthorized, and credential-bearing frames without exposing values', async () => {
   const rig = createHandler({ maxMessageBytes: 256 });
   const socket = {};

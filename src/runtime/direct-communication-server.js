@@ -9,6 +9,7 @@ const MAX_BODY_BYTES = 8192;
 const MAX_FAILURES_PER_WINDOW = 20;
 const FAILURE_WINDOW_MS = 10 * 60 * 1000;
 const MAX_FAILURE_KEYS = 1024;
+const MAX_CONCURRENT_ENROLLMENTS = 64;
 const LOOPBACK_PORT_MIN = 42_000;
 const LOOPBACK_PORT_MAX = 61_999;
 
@@ -47,7 +48,7 @@ async function readJsonBody(request) {
     if (length > MAX_BODY_BYTES) throw Object.assign(new Error('Enrollment request is invalid.'), { status: 413 });
     chunks.push(chunk);
   }
-  try { return JSON.parse(Buffer.concat(chunks, length).toString('utf8')); }
+  try { return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(chunks, length))); }
   catch { throw Object.assign(new Error('Enrollment request is invalid.'), { status: 400 }); }
 }
 
@@ -92,8 +93,12 @@ export async function startDirectCommunicationServer({
     throw new TypeError('A dedicated WebSocket application handler is required.');
   }
   const failures = new Map();
+  const inFlight = new Map();
+  let activeRequests = 0;
+  let stopping = false;
   const sockets = new Set();
   const server = http.createServer({ headersTimeout: 10_000, requestTimeout: 15_000 }, async (request, response) => {
+    if (stopping) { sendJson(response, 503, { error: 'service_stopped' }); return; }
     const requestOrigin = request.headers.origin;
     const requestHost = String(request.headers.host || '').toLowerCase();
     if (requestHost !== origin.host.toLowerCase() || requestOrigin !== origin.origin) {
@@ -139,12 +144,17 @@ export async function startDirectCommunicationServer({
       else failures.delete(key);
     }
     const recent = (failures.get(clientKey) || []).filter((timestamp) => now - timestamp < FAILURE_WINDOW_MS);
-    if (recent.length >= MAX_FAILURES_PER_WINDOW) {
+    const pending = inFlight.get(clientKey) || 0;
+    if (recent.length + pending >= MAX_FAILURES_PER_WINDOW || activeRequests >= MAX_CONCURRENT_ENROLLMENTS) {
       sendJson(response, 429, { error: 'enrollment_rate_limited' });
       return;
     }
+    inFlight.set(clientKey, pending + 1);
+    activeRequests += 1;
     try {
       const body = await readJsonBody(request);
+      // An enrollment body can finish arriving after the owner activates the kill switch.
+      if (stopping) { sendJson(response, 503, { error: 'service_stopped' }); return; }
       if (rotationRequest) {
         const bearer = typeof request.headers.authorization === 'string'
           ? /^Bearer ([A-Za-z0-9_-]{40,64})$/.exec(request.headers.authorization) : null;
@@ -170,10 +180,16 @@ export async function startDirectCommunicationServer({
       sendJson(response, 201, enrollment);
     } catch (error) {
       if (failures.size < MAX_FAILURE_KEYS || failures.has(clientKey)) {
-        failures.set(clientKey, [...recent, now].slice(-MAX_FAILURES_PER_WINDOW));
+        const current = (failures.get(clientKey) || []).filter(timestamp => now - timestamp < FAILURE_WINDOW_MS);
+        failures.set(clientKey, [...current, now].slice(-MAX_FAILURES_PER_WINDOW));
       }
       const status = error.status === 413 ? 413 : error.status === 400 ? 400 : 401;
       sendJson(response, status, { error: status === 401 ? 'enrollment_rejected' : 'invalid_enrollment_request' });
+    } finally {
+      activeRequests -= 1;
+      const remaining = (inFlight.get(clientKey) || 1) - 1;
+      if (remaining) inFlight.set(clientKey, remaining);
+      else inFlight.delete(clientKey);
     }
   });
   server.maxHeadersCount = 32;
@@ -205,13 +221,19 @@ export async function startDirectCommunicationServer({
   let closePromise = null;
   async function closeServer() {
     if (closePromise) return closePromise;
+    stopping = true;
     closePromise = (async () => {
       upgradeGate.close();
-      sessionHandler?.killSwitch();
-      await activeTransport?.closeAll?.();
-      for (const socket of sockets) socket.destroy();
-      if (server.listening) {
-        await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+      // Close the listener before waiting for WebSocket cleanup. Always destroy
+      // remaining sockets even if an injected transport's cleanup rejects.
+      const listenerClosed = new Promise(resolve => server.close(error => resolve(error)));
+      try {
+        sessionHandler?.killSwitch();
+        await activeTransport?.closeAll?.();
+      } finally {
+        for (const socket of sockets) socket.destroy();
+        const error = await listenerClosed;
+        if (error && error.code !== 'ERR_SERVER_NOT_RUNNING') throw error;
       }
     })();
     return closePromise;
@@ -219,7 +241,7 @@ export async function startDirectCommunicationServer({
   return Object.freeze({
     address,
     baseUrl: `http://${HOST}:${address.port}`,
-    getStatus: () => Object.freeze({ enabled: server.listening, host: HOST, port: address.port }),
+    getStatus: () => Object.freeze({ enabled: !stopping && server.listening, host: HOST, port: address.port }),
     getSessionStatus: () => sessionHandler?.getStatus() ||
       Object.freeze({ configured: false, state: 'custom_handler' }),
     changeDeviceAuthorization({ actor, deviceId, action } = {}) {
