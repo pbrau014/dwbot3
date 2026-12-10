@@ -12,7 +12,7 @@ async function withServer(actor, run) {
   const dataDir = path.join(root, 'data');
   const logDirectory = path.join(root, 'configured-owner-logs');
   const localAppData = path.join(root, 'local');
-  const readerDirectory = path.join(localAppData, 'dwbot2', 'logs');
+  const readerDirectory = path.join(localAppData, 'DWBOT3', 'logs');
   await fs.mkdir(logDirectory, { recursive: true });
   await fs.mkdir(readerDirectory, { recursive: true });
   const opened = openDatabase({ dataDir });

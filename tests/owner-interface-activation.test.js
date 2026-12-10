@@ -36,7 +36,7 @@ test('owner support bundle reports an interrupted prior session and only sanitiz
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'dwbot-support-session-'));
   const dataDir = path.join(root, 'data');
   const localAppData = path.join(root, 'AppData', 'Local');
-  const diagnosticsDirectory = path.join(localAppData, 'dwbot2', 'logs');
+  const diagnosticsDirectory = path.join(localAppData, 'DWBOT3', 'logs');
   await fs.mkdir(dataDir, { recursive: true });
   await fs.mkdir(diagnosticsDirectory, { recursive: true });
   const marker = path.join(dataDir, 'owner-session.json');

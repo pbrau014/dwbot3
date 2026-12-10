@@ -269,6 +269,7 @@ export function createDirectCommunicationSessionHandler({
             const validatedResponses = [];
             for (const response of outgoing) {
               const checked = decodeEnvelope(JSON.stringify(response), maxMessageBytes);
+              if (containsCredentialMaterial(checked.payload)) throw new Error('response_contains_credential_material');
               if (checked.senderDeviceId !== 'admin_host' ||
                   checked.recipientDeviceId !== envelope.senderDeviceId ||
                   checked.correlationId !== envelope.messageId) {

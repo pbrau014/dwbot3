@@ -31,7 +31,7 @@ test('runtime starts the Reader on loopback with its durable replay outbox under
   assert.equal(new URL(app.origin).hostname, '127.0.0.1');
   const page = await fetch(app.origin + '/');
   assert.equal(page.status, 200);
-  assert.match(await page.text(), /DWBOT participant viewer/i);
+  assert.match(await page.text(), /DWBOT3 Participant Reader/i);
 });
 
 test('runtime refuses relative replay outbox paths before opening a listener', async () => {

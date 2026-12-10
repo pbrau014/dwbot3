@@ -1,6 +1,7 @@
 import { mkdir, open, rename, rm, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { Writable } from 'node:stream';
+import { assertLocalDataPath, assertPrivateDataFile } from '../persistence/local-data-path.js';
 
 const DEFAULT_MAX_BYTES = 5 * 1024 * 1024;
 
@@ -10,9 +11,13 @@ export async function createRotatingLogWriter({ directory, fileName, maxBytes = 
       !Number.isSafeInteger(maxBytes) || maxBytes < 1024 || !Number.isSafeInteger(fileCount) || fileCount < 1 || fileCount > 10) {
     throw new TypeError('Rolling log configuration is invalid.');
   }
-  const root = path.resolve(directory);
+  const root = assertLocalDataPath(directory);
   const currentPath = path.join(root, fileName);
   const getPath = (index) => index === 0 ? currentPath : `${currentPath}.${index}`;
+  function verifyFiles() {
+    for (let index = 0; index < fileCount; index += 1) assertPrivateDataFile(getPath(index));
+  }
+  verifyFiles();
   await mkdir(root, { recursive: true, mode: 0o700 });
   let handle = null;
   let byteCount = 0;
@@ -26,6 +31,7 @@ export async function createRotatingLogWriter({ directory, fileName, maxBytes = 
 
   async function rotate() {
     await closeCurrent();
+    verifyFiles();
     for (let index = fileCount - 1; index >= 1; index -= 1) {
       const source = getPath(index - 1);
       const destination = getPath(index);
@@ -56,7 +62,10 @@ export async function createRotatingLogWriter({ directory, fileName, maxBytes = 
       const writeChunk = async () => {
         if (byteCount + bytes.length > maxBytes) await rotate();
         const bounded = bytes.length > maxBytes ? bytes.subarray(bytes.length - maxBytes) : bytes;
-        if (!handle) handle = await open(currentPath, 'a', 0o600);
+        if (!handle) {
+          assertPrivateDataFile(currentPath);
+          handle = await open(currentPath, 'a', 0o600);
+        }
         await handle.writeFile(bounded);
         byteCount += bounded.length;
       };

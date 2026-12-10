@@ -34,7 +34,7 @@ test('backup scheduler defaults to the current user Local AppData folder', async
     const state = await scheduler.start();
     assert.equal(
       path.resolve(path.dirname(bundleDestination)).toLowerCase(),
-      path.resolve(localAppData, 'DWBOT', 'backups').toLowerCase(),
+      path.resolve(localAppData, 'DWBOT3', 'backups').toLowerCase(),
     );
     assert.equal(state.state, 'error');
   } finally {

@@ -1,6 +1,7 @@
 import path from 'node:path';
 import { open } from 'node:fs/promises';
 import os from 'node:os';
+import { assertIndependentDataPath, assertPrivateDataFile } from '../persistence/local-data-path.js';
 
 export const PARTICIPANT_DIAGNOSTICS_LOG_NAME = 'participant-viewer.jsonl';
 export const PARTICIPANT_DIAGNOSTICS_MAX_BYTES = 2 * 1024 * 1024;
@@ -41,11 +42,12 @@ export function sanitizeParticipantDiagnosticEvents(lines, { limit = 100, now = 
 }
 
 export async function readParticipantDiagnosticHistory(directory, limit = 100) {
+  assertIndependentDataPath(directory);
   const items = [];
   for (const name of PARTICIPANT_DIAGNOSTICS_LOG_FILES) {
     let file;
     try {
-      file = await open(path.join(directory, name), 'r');
+      file = await open(assertPrivateDataFile(path.join(directory, name)), 'r');
       const info = await file.stat();
       if (!info.isFile() || info.size > PARTICIPANT_DIAGNOSTICS_MAX_BYTES) throw new Error('Invalid Reader diagnostic log.');
       const buffer = Buffer.alloc(info.size);
