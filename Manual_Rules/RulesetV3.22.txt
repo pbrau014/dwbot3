@@ -1,0 +1,385 @@
+General Tournament Rule Set v3.22
+
+------------------------------------------------------------
+
+## 🗺️ 1.4 — Operate each match
+
+⚓ Quick hint: Do not announce or issue the event until required settings, ownership, approvals, and release gates are complete.
+> 👥 1.  Check in: participants and representatives monitor official notices and arrive within the declared attendance window (as stated in the approved event rules).
+>
+> ⚙️ 2.  Create the room: assigned host opens the Training Room, invites the opponent and authorized observers, and identifies the match/game (as stated in the approved event rules).
+>
+> 👥 3.  Verify settings: both representatives check the fixture's mode, map, timer, sides/spawns, player slots, lineup legality/visibility, and observer permissions (the approved event rules and the approved event-settings record).
+>
+> ⚙️ 4.  Resolve objections before ready-up: record corrections; if unresolved, contact the referee. Do not start under contradictory settings.
+>
+> ⏱️ 5.  Play and document incidents: use the applicable clock, restart, and lineup-change rules (the approved event rules and the approved event-settings record). Different clocks remain distinct; see the matching situational examples.
+>
+> 👥 6.  Submit evidence: each participant supplies the required readable post-game screenshot. Preserve replays and incidents under the approved event rules.
+>
+> ⏱️ 7.  Validate the official record: the scorekeeper checks evidence, enters results, retains corrections, and routes disputes under the approved event rules and the approved event-settings record.
+>
+> 🏆 8.  Recalculate the published performance-based match outcome from accepted inputs and verified calculation outputs, apply published tie-breaks, and update the bracket only after the outcome is checked. Retain participant-level `dblns` values and the full calculation trail. If inputs or scoring outputs conflict, pause advancement and obtain an authorized ruling rather than guessing or silently changing the outcome.
+>
+✅ **Done when:** The room matches approved settings, both lineups are legal and ready, the correct timing rule is applied, and the result and supporting evidence are recorded.
+
+------------------------------------------------------------
+
+## 🔄 1.5 — Enforce the normal timing and restart procedure
+
+⚓ Quick hint: Apply the declared clock and restart rule for this event; record the trigger, time, and decision.
+Use the detailed recurring rules as the normal baseline unless the selected format's approved settings state otherwise:
+
+📋  Timing and restart rule: apply the approved event rules and settings record first; use the normal thresholds below only where no authorized event-specific setting differs.
+
+⏱️  Attendance: allow 10 minutes from the scheduled start, or use the published between-game clock.
+
+⏱️  No-show: apply the published outcome for one or both absent sides and preserve timestamp evidence.
+
+🔄  Restart grounds: qualifying load/disconnect, incorrect settings/sides/spawns, bugged spawn, or official fault; report promptly.
+
+⏱️  Request cutoff: allow 2 minutes of game time, except for documented official faults.
+
+⏱️  Restart window: allow 5 minutes from the call; keep this clock separate from attendance timing. See Appendix B of the Technical Reference for examples.
+
+👥  Per-team allowance: allow one team-requested restart per team in best-of-one/two/three, and two in best-of-five. Official-fault restarts do not count; record the chosen limit and any exceptions.
+
+These are default thresholds from the detailed rules. Record any authorized format-specific values in the approved event-settings record. If published rules, dated settings, or other controlling records conflict, pause the affected decision and obtain an authorized ruling; do not improvise a threshold.
+
+✅ **Done when:** The correct no-show and restart thresholds are applied, separate clocks/quotas are recorded, and the restart, continuation, or ruling is documented before the next match step.
+
+------------------------------------------------------------
+
+## 📣 1.6 — Close the event
+
+⚓ Quick hint: Apply the declared clock and restart rule for this event; record the trigger, time, and decision.
+> 👥 1.  Reconcile participant evidence with official records; record missing/ambiguous evidence and resolve disputes (as stated in the approved event rules).
+>
+> 🏆 2.  Compute or import the approved dblns result and verify round aggregation with the identified workbook version (Chapter 3 of the Technical Reference; Appendix K of the Technical Reference; and the internal reconciliation record).
+>
+> 🏆 3.  Publish only approved standings/awards and explain any correction within the published appeal rules (as stated in the approved event rules).
+>
+> ⚙️ 4.  Archive versioned settings, evidence, corrections, replays, rulings, and final results for the declared retention period (as stated in the approved event rules).
+>
+> ⚙️ 5.  Close required release gates, complete the publication-approval record, and freeze the issued rules/settings version (Appendices G–H).  
+✅ **Done when:** Results and evidence are reconciled, open disputes have an owner and status, official standings and progression are confirmed, and required retention and award actions are recorded.
+
+
+
+⚓ ⚓ ⚓ ⚓ ⚓ ⚓ ⚓ ⚓ ⚓ ⚓ ⚓ ⚓ ⚓ ⚓ ⚓ ⚓ ⚓ ⚓ ⚓ ⚓ ⚓ ⚓ 
+
+
+------------------------------------------------------------
+
+### D01 — Governing document model
+
+**Decision:** B. Maintain a short Pilot Event ruleset and a separate detailed regular-season/postseason ruleset, with a shared glossary and master policy. Apply R-01 and D52 to hierarchy, settings, and exceptions.
+
+------------------------------------------------------------
+
+### D02 — Eligibility
+
+**Decision:** B. Publish eligibility and any safety/platform/account requirements before registration opens. Do not adopt historical account-battle counts, win-rate thresholds, press-account requirements, or historical clan-tenure rules as general eligibility criteria. The organizer designates an eligibility reviewer; an appeal goes to a different official when practical.
+
+------------------------------------------------------------
+
+### D03 — Team formation
+
+**Decision:** C, hybrid. Default to individual signup followed by an organizer-managed, auditable draft/assignment. A fixed-team or alternative model is allowed only when the settings announce it before signup. Roster lock is governed by D06.
+
+------------------------------------------------------------
+
+### D04 — Registration
+
+**Decision:** individual by default; fixed-team registration only when announced. Collect the participant's game identity, Discord identity or declared alias, availability, and required eligibility confirmations. Publish open/close times, approval steps, a waitlist rule, duplicate-registration handling, correction route, and final roster publication time. A late entrant is not guaranteed a place after play begins.
+
+------------------------------------------------------------
+
+### D05 — Multiple teams
+
+**Decision:** one active team per player within the same event/stage. A player may be assigned to a different team in a separately registered weekly session when that format uses a new draft. A player cannot play for two teams in the same stage or switch teams to influence a result. Approved emergency substitution is governed by D06.
+
+------------------------------------------------------------
+
+### D06 — Roster changes
+
+**Decision:** lock rosters before the first game; allow only approved exceptions. The event settings name the lock time. After lock, changes require the referee/organizer's approval, a recorded reason, and an update to the official roster. Emergency replacement is allowed only when needed to keep the event moving or address a genuine availability/connection problem; it must not be used to evade eligibility, bans, or a match result. In-game restart restrictions are separately governed by D40.
+
+------------------------------------------------------------
+
+### D07 — Substitutes, bots, and short-handed teams
+
+**Decision:** configure before play. Use bots or substitutes only when the event's approved lineup design permits them. Publish their purpose, count/limit, required behavior, and scoring treatment; no ad hoc additions are allowed. Apply D28 for roster limits and D34–D36 for failure to field a legal lineup.
+
+------------------------------------------------------------
+
+### D08 — Team names, tags, and logos
+
+**Decision:** basic conduct and intellectual-property standard. Names and images must be appropriate for the intended audience, non-harassing, and not misleading or unlawfully copied. The organizer can request correction or reject a submission under stated criteria. Give the team a correction route and a neutral appeal. Exact image dimensions are optional implementation guidance, not a core rule.
+
+------------------------------------------------------------
+
+### D09 — Minimum Discord participation
+
+**Decision:** every participant must be reachable; each team must have a primary and backup representative. Representatives must attend required briefings and monitor official notices during the event. Individual players must join or obtain access to the communication spaces required by the event's permissions and match procedure. Do not hard-code a server name or server-specific role/channel.
+
+------------------------------------------------------------
+
+### D10 — Identity matching
+
+**Decision:** publish an identity mapping. The roster must map each participant's in-game name to their Discord display name or declared alias. Exact matching is not required if the mapping is reliable and updated before play. A mismatch that prevents verification must be corrected before the player participates.
+
+------------------------------------------------------------
+
+### D11 — Discord functions
+
+**Decision:** define functions, not channel names. Provide official announcements/rules, schedule and fixtures, registration/waitlist, participant help/escalation, result submissions, role/access requests, and team communication. Team voice and observer/streamer spaces are created only if the event uses them. Place concrete channel names and setup details in a separate implementation appendix.
+
+------------------------------------------------------------
+
+### D12 — Team voice
+
+**Decision:** use it for scheduled competitive coordination; require representatives at the briefing. Each team must have access to an appropriate private coordination space when the format uses voice. Team representatives attend the announced pre-event briefing. All-player voice participation is required only when published for that format; an announced text-based fallback is available for accessibility or technical problems. Officials may join only for authorized administration or troubleshooting.
+
+------------------------------------------------------------
+
+### D13 — Staff contact
+
+**Decision:** use a combination of routes. Routine questions go to a public help function; personal/account-sensitive matters use a private ticket or thread; urgent match issues go directly to the assigned referee/official route. Participants should notify both opponent and official promptly about a match-impacting technical problem.
+
+------------------------------------------------------------
+
+### D14 — Role/access requests
+
+**Decision:** staff-approved, least-privilege access. Grant only permissions needed for the participant's published role, preferably before the event; never require elevated permissions merely to participate. Use D16 for automation failure handling.
+
+------------------------------------------------------------
+
+### D15 — Official notice
+
+**Decision:** timestamped announcement plus direct representative notice for critical changes. Each notice identifies the rule/settings version, the change, and its effective time. For match-critical changes, message both team representatives and request acknowledgement when feasible. A participant must not be expected to discover a critical change by monitoring an unrelated chat.
+
+------------------------------------------------------------
+
+### D16 — Discord automation
+
+**Decision:** bot-assisted with a human fallback. Automate tasks only when results can be audited and corrected. Report failures, log actions that affect registrations/results/settings, and provide a manual fallback. Participation must not depend on one command or bot being available. Apply Appendix C to deployment details and credential handling.
+
+------------------------------------------------------------
+
+### D17 — Schedule
+
+**Decision:** fixed published schedule by default. Publish each match's date/time, time zone, opponent, and contact route. Issue schedule changes under D15. Self-scheduling is allowed only when explicitly selected and bounded by deadlines.
+
+------------------------------------------------------------
+
+### D18 — Structure
+
+**Decision:** declare format/stages before signup; publish pairings, transitions, elimination conditions, consolation placement, and finale rules. Put any historic counts, rounds, or diagrams in dated settings only. See D21 for progression authority.
+
+------------------------------------------------------------
+
+### D19 — Series length
+
+**Decision:** declare by stage; otherwise one game is the default. The settings sheet must state whether each matchup is single-game or a best-of series, how many games form the series and how their dblns values are aggregated, and what happens if a game result is invalid or tied. If no series length is published, treat the matchup as one game rather than inventing a best-of format. Any longer series must be announced before the stage begins.
+
+------------------------------------------------------------
+
+### D20 — Seeding/pairings
+
+**Decision:** publish an auditable pairing/seeding method (registration order, draw, rating, or approved cumulative metrics). Record whether prior results affect seeding; do not import historic formulas. See D21 for progression.
+
+------------------------------------------------------------
+
+### D21 — Performance-based match outcome, bracket advancement, and tie-breaks
+
+**Decision:** In the detailed recurring format, the verified match outcome determines bracket advancement. Calculate that outcome using the approved, published scoring method applied to individual performance across the applicable game metrics (including Damage and Kills), with its input rules, aggregation, rounding, and tie-break procedure declared before play. Record the resulting outcome as the bracket decision; do not substitute a single raw metric or unverified calculator display. For an unresolved tie in the calculated outcome or standings, apply the published hierarchy: (1) head-to-head outcome, (2) record among the tied teams, (3) a team metric/point differential declared in advance, (4) an extra deciding game when feasible, and (5) an auditable random draw only when expressly authorized. The participant `dblns` value is an auditable participant-level output; it contributes to the match outcome only as specified by the approved formula and is not used alone unless the published formula expressly says so. In the Pilot Event, apply announced individual Damage awards; if a bracket is also used, publish its performance-based outcome calculation and tie-breaks before signup.
+
+------------------------------------------------------------
+
+### D22 — Withdrawals and byes
+
+**Decision:** waitlist before play; published forfeit rules after play starts. Before the first game, fill a vacant place from the waitlist if the roster can be finalized fairly. Once the stage starts, do not reshuffle completed pairings without an announced rule. An absent team is handled under D34–D36; standings and prize effects are recorded. A replacement team is allowed only if the format and timing permit it without unfairly changing results.
+
+------------------------------------------------------------
+
+### D23 — Room host
+
+**Decision:** the designated Home Team hosts by default. In a bracket, the Home Team is the side assigned the top slot in the published matchup unless the fixture says otherwise. It creates the room and invites the opponent and authorized observers. The fixture must identify a fallback host; if the assigned host cannot create the room promptly, the referee or named fallback takes over.
+
+------------------------------------------------------------
+
+### D24 — Room name
+
+**Decision:** team names plus match/game identifier. Use a concise form such as Team A vs Team B — Match ID — Game \# when the client permits. If the game client imposes a title-length limit, use shortened team names and retain the full match/game ID in the official tracker. Avoid server-specific or personal identifiers.
+
+------------------------------------------------------------
+
+### D25 — Mandatory room checklist
+
+**Decision:** verify the room against the fixture. Check mode, map, timer, sides/spawns, player slots, spectator access, and declared settings. Use D26 for lineup visibility and D29 for lineup legality. Provide hosts a compact checklist.
+
+------------------------------------------------------------
+
+### D26 — Lineup visibility
+
+**Decision:** hidden in the normal detailed format. Declare and verify visibility before ready-up; apply an alternate mode only when the governing rules/settings expressly authorize it. S02 illustrates the visible-lineup pilot case.
+
+------------------------------------------------------------
+
+### D27 — Battle timer
+
+**Decision:** 10 minutes for the normal detailed match. Verify the fixture's value before ready-up; any alternate duration or mode must be expressly declared in the event settings. S05 illustrates a format-specific timer variation.
+
+------------------------------------------------------------
+
+### D28 — Lineup size and legality
+
+**Decision:** declare all limits per event. Specify minimum/maximum humans, required slots, substitute/bot allowances, short-handed treatment, and the consequence for an illegal lineup. Historical counts are not defaults; refer to D07 for bot/substitute design.
+
+------------------------------------------------------------
+
+### D29 — Lineup legality
+
+**Decision:** each representative checks their own team's roster against published restrictions. The host owns room configuration; each team owns its lineup confirmation. Refer any disagreement to staff rather than relying on the opponent to identify every violation.
+
+------------------------------------------------------------
+
+### D30 — Maps/spawns
+
+**Decision:** a fixed, published event rotation is the default. List map and mode selection in the dated settings sheet, without embedding a historical named map pool in the general rules. Pick/ban or random selection is allowed only if order, timing, duplicate/illegal pick handling, and recording are published before play. Use a documented manual fallback if an automation/tool fails.
+
+------------------------------------------------------------
+
+### D31 — Ship/class bans
+
+**Decision:** no ban list by default; event bans must be published. If the selected format needs bans, publish the restricted categories/list, when it takes effect, selection order, overlap handling, and penalty for an illegal choice. Do not carry over named ships or a historical ban list. An urgent client/game change must be announced as a versioned event-setting change before it is enforced, except for an immediate safety/security problem.
+
+------------------------------------------------------------
+
+### D32 — Spectators
+
+**Decision:** event-authorized access only. Enable spectator slots only when official observation or an approved broadcast is needed. Restrict access to designated people and notify teams through the official process. Apply D48 for broadcast conditions.
+
+------------------------------------------------------------
+
+### D33 — Ready-up
+
+**Decision:** a two-side confirmation gate. Players may ready only after the checks in D25, D26, and D29 are complete and both representatives confirm. Send an unresolved objection to D44 before starting.
+
+------------------------------------------------------------
+
+### D34 — No-show grace period
+
+**Decision:** 10 minutes after scheduled start. The same normal period applies between games in a series unless the published settings say otherwise; restart timing is separate under D38.
+
+------------------------------------------------------------
+
+### D35 — Both teams absent/not ready
+
+**Decision:** record a double forfeit if neither side is ready by the D34 deadline. Preserve timestamped evidence and apply the no-show score treatment in T01/D52. A verified platform/Training Room failure may justify a documented extension; silence or an unverified claim does not.
+
+------------------------------------------------------------
+
+### D36 — One team ready, the other absent/not ready
+
+**Decision:** record the attendance default when one side is ready and the other is absent/not ready. Confirm a legal lineup and room checks; preserve time evidence. Apply the no-show score treatment in T01/D52. Extensions require a verified fault or another published exception.
+
+------------------------------------------------------------
+
+### D37 — Restart triggers
+
+**Decision:** enumerated objective faults only. Eligible grounds are a load failure/disconnect, incorrect sides/spawns/room settings, bugged spawn, or an officially confirmed Training Room/platform fault. Follow D13 for notification; dissatisfaction with a matchup or poor performance is not grounds.
+
+------------------------------------------------------------
+
+### D38 — Restart request cutoff
+
+**Decision:** two minutes of game time. Report qualifying faults under D13 and request action within the cutoff; afterwards, play normally continues to completion. Any exceptional voiding requires an explicit, recorded order from the designated event official. Apply D39 to quota treatment.
+
+------------------------------------------------------------
+
+### D39 — Restart count
+
+**Decision:** series-based normal rule. Allow one team-requested restart per team in best-of-one, best-of-two, or best-of-three series and two in best-of-five; publish limits for other lengths. The organizer may authorize additional restarts for confirmed Training Room/platform faults. Officially ordered Battle Faults do not use a team's quota; see S07 for the pilot variant.
+
+------------------------------------------------------------
+
+### D40 — Changes during a restart
+
+**Decision:** no competitive configuration changes. Teams may not change their ship/vehicle lineup or its competitive settings (including equipment, consumables, captain/setup, or equivalent loadout selections). A player may be replaced or moved only when required to address a failure to reconnect or restore the already approved lineup. The referee records any permitted change. A restart is not a new draft or a chance to counter-pick.
+
+------------------------------------------------------------
+
+### D41 — Player evidence
+
+**Decision:** each participant submits a readable post-game screenshot showing damage and the result; include the player identity and client time where needed for timing or attendance. Replays must be enabled and preserved for at least 48 hours; provide them for disputes or when officials request them. See D45.
+
+------------------------------------------------------------
+
+### D42 — Official result entry
+
+**Decision:** each participant completes the evidence step in D41. A designated representative may coordinate the submission process, but does not waive individual evidence unless the approved event settings expressly define an alternate process. The scorekeeper validates the official record and retains corrections.
+
+------------------------------------------------------------
+
+### D43 — Missing/unreadable/disputed evidence
+
+**Decision:** result remains provisional until verified. Give the submitter a correction opportunity within a published deadline. Use the opponent's screenshot, replay, room evidence, or other verifiable record where appropriate. Preserve the original submission and log corrections. Do not finalize a disputed result based solely on an unsupported claim.
+
+------------------------------------------------------------
+
+### D44 — Disputes and appeals
+
+**Decision:** referee first, then one impartial appeal. Participants are encouraged to resolve simple clerical misunderstandings in good faith, but no one must abandon a legitimate concern to avoid a formal dispute. The referee records the issue and ruling. One appeal may be made within the published appeal window to an official who did not make the original ruling and has no material conflict.
+
+------------------------------------------------------------
+
+### D45 — Retention
+
+**Decision:** keep replay files at least 48 hours and records through final review. Preserve result evidence, official entries, corrections, no-show/restart records, rulings, and appeals until the event's audit/appeal period ends. Extend replay retention for open disputes, then apply the published deletion schedule and remove unnecessary personal data.
+
+------------------------------------------------------------
+
+### D46 — Conduct and penalties
+
+**Decision:** published ladder with severity exceptions. Require respectful play and prohibit trolling, intentionally throwing, cheating, harassment, bad-faith delay, and abuse of staff or opponents. Publish the possible consequences and who can impose them. Minor first-time issues may receive a warning; serious misconduct can receive an immediate match/event sanction. Sanctions and prize effects must be reasoned and recorded.
+
+------------------------------------------------------------
+
+### D47 — Staff impartiality
+
+**Decision:** recuse material conflicts. No official adjudicates their own match or a case where personal/team/community interests undermine neutrality. Record the recusal and assign a neutral replacement; a separate appeal reviewer is preferred.
+
+------------------------------------------------------------
+
+### D48 — Streaming
+
+**Decision:** optional and governed by event settings. Declare broadcasted matches, approved streamers/observers, access controls, information-leak protections, delay, recording/VOD expectations, neutrality, conflicts, and technical-fault handling. Do not import another event's delay, overlay, registration, or promotional conditions.
+
+------------------------------------------------------------
+
+### D49 — Mid-event amendments
+
+**Decision:** prospective by default; emergencies documented. Use D15 for notice format. Ordinary changes affect future/remaining games, not completed results. An urgent operational/security/platform action requires a recorded reason, scope, and review/correction route approved by a non-conflicted official.
+
+------------------------------------------------------------
+
+### D50 — Awards
+
+**Decision:** Publish award eligibility, recipients, values, and distribution before play. Keep individual awards as distinct outputs from bracket progression; bracket progression follows the verified match outcome calculated from the approved performance-based scoring method and published D21 tie-break procedure. If the HTML interface calculates awards or match inputs, record its approved equation/version under D52 and consult I02; do not assume HTML/Excel equivalence. Define completion/misconduct conditions and do not treat game currency as cash unless explicitly approved.
+
+------------------------------------------------------------
+
+### D51 — Training/support materials
+
+**Decision:** quick-start plus full reference. Provide a short participant checklist and a detailed guide, common glossary, Training Room pre-ready checklist, score-report sample, restart/dispute flow, Discord function map, and FAQ. The step-by-step game-client tutorial must be verified against the current client; a source that merely refers to an external guide does not prove its detailed instructions.
+
+------------------------------------------------------------
+
+### D52 — Master policy and Event Settings Sheet
+
+Keep stable policy in the master rules; record variable choices in an approved, dated T01 and complete each field or mark it “not used.” R-01 governs exceptions. Use Section 1.1 of the Participant Guide and Appendix A, Decision D21, for the performance-based match-outcome calculation, bracket advancement, and tie-breaks; use D20 for seeding and D50 for awards. T01 plus RC01–RC02/RG03/RG13–RG17 control workbook and HTML validation.
+
+
+
