@@ -1,0 +1,270 @@
+<!DOCTYPE html>
+
+<html lang="en"><head><meta charset="utf-8"/><meta content="width=device-width,initial-scale=1" name="viewport"/><title>The Admiralty Decision Architecture — Reconciled Dossier</title><style>
+:root{--navy:#061425;--navy2:#0b2037;--panel:#102944;--gold:#e8c66c;--brass:#b58a43;--cyan:#65c6dc;--text:#eaf1f7;--muted:#a9bbcc;--line:rgba(101,198,220,.25)}
+*{box-sizing:border-box}html{scroll-behavior:smooth}body{margin:0;background:radial-gradient(circle at 12% 5%,#173b58 0,#081a2c 42%,#030b14 100%);color:var(--text);font:16px/1.58 Georgia,serif}
+a{color:var(--cyan)}.topbar{position:sticky;top:0;z-index:30;background:rgba(4,14,25,.95);border-bottom:1px solid var(--line);backdrop-filter:blur(10px);padding:12px clamp(16px,4vw,56px);display:flex;align-items:center;justify-content:space-between;gap:16px}.brand{font:800 13px/1.2 Arial,sans-serif;letter-spacing:.18em;color:var(--gold);text-transform:uppercase}.topbar nav{display:flex;flex-wrap:wrap;gap:8px}.topbar nav a{font:700 11px Arial,sans-serif;letter-spacing:.06em;text-decoration:none;padding:6px 10px;border:1px solid var(--line);border-radius:20px;color:var(--text)}
+main{max-width:1180px;margin:auto;padding:30px clamp(16px,4vw,54px) 70px}.cover{min-height:390px;display:flex;flex-direction:column;justify-content:center;padding:36px 0 44px;border-bottom:1px solid var(--line);margin-bottom:30px}.eyebrow{font:800 11px Arial,sans-serif;letter-spacing:.24em;color:var(--cyan);text-transform:uppercase}.cover h1{font:800 clamp(34px,6vw,68px)/1.02 Georgia,serif;color:var(--gold);max-width:900px;margin:16px 0}.subtitle{font:600 clamp(17px,2.3vw,25px)/1.3 Arial,sans-serif;color:#d7e6f1;max-width:850px}.stamp{margin-top:24px;color:var(--muted);font:700 11px Arial,sans-serif;letter-spacing:.14em;text-transform:uppercase}.notice{margin:20px 0 28px;padding:20px 22px;background:linear-gradient(135deg,rgba(19,48,73,.95),rgba(8,26,43,.96));border:1px solid rgba(232,198,108,.42);border-left:4px solid var(--gold);border-radius:10px}.notice h2{margin:0 0 10px;color:var(--gold);font:800 16px Arial,sans-serif;letter-spacing:.1em;text-transform:uppercase}.notice p{margin:8px 0;color:#dce7f0}.notice strong{color:#fff}.chapter{margin:26px 0;padding:24px 26px 28px;background:rgba(9,27,46,.86);border:1px solid var(--line);border-radius:12px;box-shadow:0 12px 28px rgba(0,0,0,.18);break-inside:avoid}.chapter h2{font:800 22px/1.18 Arial,sans-serif;color:var(--gold);margin:0 0 16px}.chapter h3{font:800 15px/1.3 Arial,sans-serif;color:var(--cyan);margin:22px 0 8px}.chapter p{margin:9px 0;color:#e1eaf2}.chapter p:first-of-type{margin-top:0}.tag{display:inline-block;color:var(--cyan);font:800 10px Arial,sans-serif;letter-spacing:.15em;text-transform:uppercase;margin-bottom:10px}.footer{max-width:1180px;margin:auto;padding:20px clamp(16px,4vw,54px) 35px;color:var(--muted);font:11px Arial,sans-serif;border-top:1px solid var(--line)}.source-copy p{overflow-wrap:anywhere}.source-copy h2{break-after:avoid-page}.muted{color:var(--muted)}
+@media print{body{background:#fff!important;color:#162638!important;font-size:10pt}.topbar{display:none!important}main{max-width:none;padding:0}.cover{min-height:180px;border-color:#9aa9b7}.cover h1{color:#13314b;font-size:30pt}.subtitle{color:#31516b}.eyebrow,.tag{color:#256b7e}.stamp,.muted{color:#516575}.notice,.chapter{background:#fff!important;color:#162638!important;box-shadow:none;border:1px solid #becbd5;break-inside:auto}.notice h2,.chapter h2{color:#173c59}.chapter h3{color:#226b80}.chapter p,.notice p{color:#162638}.footer{color:#516575;border-color:#becbd5}.chapter{margin:0 0 7mm;padding:5mm;}}
+.source-copy{font-size:14px}.source-copy h2{font-size:19px}.source-copy p{font:14px/1.55 Arial,sans-serif;color:#d9e5ef;margin:7px 0 13px}.align-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.align-grid>div{background:#0b2239;border:1px solid var(--line);padding:13px;border-radius:8px}.align-grid h3{margin:0 0 7px;color:var(--cyan);font:800 12px Arial,sans-serif}.align-grid p{margin:0;font:13px/1.5 Arial,sans-serif;color:#dce8f0}@media(max-width:700px){.align-grid{grid-template-columns:1fr}}
+@media print {
+  #source, #source * { color: #162638 !important; background-color: transparent !important; background-image: none !important; text-shadow: none !important; box-shadow: none !important; }
+  #source h2 { color: #173c59 !important; }
+  #source h3 { color: #226b80 !important; }
+  #source a { color: #165d7b !important; text-decoration: underline !important; }
+  #source p, #source li, #source td, #source th, #source blockquote, #source span, #source strong, #source em { color: #162638 !important; }
+}
+</style><style>@page{size:A4 landscape;margin:10mm 11mm}@media print{footer,.footer,.doc-footer{display:none!important}}</style><style>@page{size:A4 landscape;margin:10mm 11mm}@media print{footer{display:none!important}}</style><style id="continuity-atlas-style">
+.cw-shell{--cw-gold:var(--gold,var(--brass,#d4af37));--cw-cyan:var(--cyan,#65c6dc);--cw-panel:var(--panel,#102944);margin:56px auto 40px;max-width:1200px;padding:clamp(20px,4vw,48px);border:1px solid rgba(212,175,55,.42);border-radius:22px;background:linear-gradient(145deg,rgba(8,25,43,.97),rgba(5,14,26,.98));box-shadow:0 24px 70px rgba(0,0,0,.28);color:var(--text,#eaf1f7)}
+.cw-shell h2{font-size:clamp(27px,4vw,42px);line-height:1.12;color:var(--cw-gold);margin:8px 0 12px}.cw-kicker{font:800 10px/1.4 Arial,sans-serif;letter-spacing:.2em;text-transform:uppercase;color:var(--cw-cyan)}.cw-intro{font-size:1.12rem;color:var(--muted,#a9bbcc);max-width:850px}.cw-principle,.cw-interlude,.cw-method{padding:18px 20px;border:1px solid rgba(101,198,220,.22);border-radius:14px;background:rgba(16,41,68,.62);margin:20px 0}.cw-principle p,.cw-interlude p,.cw-method p{margin:.45em 0}.cw-tabs,.cw-filter{display:flex;flex-wrap:wrap;gap:8px;margin:22px 0 14px}.cw-tabs button,.cw-filter button{border:1px solid rgba(212,175,55,.4);border-radius:999px;background:#0b2037;color:#eaf1f7;padding:9px 14px;cursor:pointer;font:700 12px Arial,sans-serif}.cw-tabs button.active,.cw-filter button.active{background:var(--cw-gold);color:#091522}.cw-view{display:none}.cw-view.active{display:block}.cw-timeline{display:grid;grid-template-columns:repeat(auto-fit,minmax(245px,1fr));gap:12px}.cw-event,.cw-record,.cw-person,.cw-link{border:1px solid rgba(101,198,220,.2);border-radius:12px;background:rgba(16,41,68,.58);padding:16px}.cw-event h4,.cw-record h4{color:var(--cw-gold);margin:7px 0}.cw-event p,.cw-record p{margin:0;color:var(--muted,#a9bbcc);font-size:.94rem}.cw-date,.cw-record>span{font:800 10px Arial,sans-serif;letter-spacing:.14em;text-transform:uppercase;color:var(--cw-cyan)}.cw-people,.cw-links,.cw-archive{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px}.cw-person,.cw-link{text-align:left;cursor:pointer;color:inherit;display:flex;flex-direction:column;gap:6px}.cw-person strong,.cw-link strong{color:var(--cw-gold)}.cw-person span,.cw-link span{color:var(--muted,#a9bbcc);font-size:.9rem}.cw-person:hover,.cw-link:hover,.cw-person:focus-visible,.cw-link:focus-visible{border-color:var(--cw-gold);outline:none;transform:translateY(-1px)}.cw-detail{margin-top:14px;min-height:54px;padding:16px;border-left:3px solid var(--cw-gold);background:rgba(4,14,25,.75);border-radius:6px;color:var(--muted,#a9bbcc)}.cw-search-label{display:block;color:var(--cw-gold);font-weight:bold;margin:10px 0}.cw-shell input[type=search]{width:100%;padding:12px 14px;border-radius:9px;border:1px solid rgba(101,198,220,.35);background:#071728;color:#fff;margin-bottom:12px}.cw-hint,.cw-note{color:var(--muted,#a9bbcc);font-size:.9rem}.cw-note{font-style:italic;border-top:1px solid rgba(212,175,55,.22);padding-top:10px}.cw-record[hidden],.cw-event[hidden]{display:none!important}
+@media(max-width:620px){.cw-shell{padding:18px;border-radius:14px}.cw-tabs button{flex:1}.cw-timeline,.cw-people,.cw-links,.cw-archive{grid-template-columns:1fr}}
+@media print{.cw-shell{background:#fff!important;color:#172333!important;box-shadow:none;break-before:page}.cw-event,.cw-record,.cw-person,.cw-link,.cw-principle,.cw-interlude,.cw-method{background:#f4f7fa!important;color:#172333!important;break-inside:avoid}.cw-tabs,.cw-filter{display:none}.cw-view{display:block!important}.cw-detail{display:none}}
+</style><style id="cw-network-style">.cw-network{position:relative;width:min(100%,850px);aspect-ratio:800/420;margin:14px auto 22px;border:1px solid rgba(101,198,220,.2);border-radius:16px;background:radial-gradient(ellipse at center,rgba(16,41,68,.85),rgba(4,14,25,.7));overflow:hidden}.cw-network svg{position:absolute;inset:0;width:100%;height:100%}.cw-network line{stroke:rgba(212,175,55,.55);stroke-width:2}.cw-network circle{fill:#0b2037;stroke:#d4af37;stroke-width:2}.cw-hub{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:112px;height:112px;border-radius:50%;display:grid;place-items:center;text-align:center;background:linear-gradient(145deg,#183b59,#071728);border:2px solid #d4af37;color:#f3d576;font:800 11px Arial,sans-serif;letter-spacing:.12em;box-shadow:0 0 28px rgba(212,175,55,.18)}.cw-map-node{position:absolute;left:var(--x);top:var(--y);transform:translate(-50%,-50%);max-width:160px;min-width:112px;padding:10px 12px;border-radius:999px;border:1px solid rgba(101,198,220,.55);background:#102944;color:#eaf1f7;font:700 11px/1.25 Arial,sans-serif;cursor:pointer;box-shadow:0 8px 22px rgba(0,0,0,.25)}.cw-map-node:hover,.cw-map-node:focus-visible{outline:2px solid #e8c66c;border-color:#e8c66c}.cw-map-caption{text-align:center;color:var(--muted,#a9bbcc);font-size:.84rem;margin:-8px 0 14px}@media(max-width:600px){.cw-map-node{min-width:90px;max-width:112px;font-size:9px;padding:7px}.cw-hub{width:82px;height:82px;font-size:9px}}</style></head><body>
+<header class="topbar"><div class="brand">⚓ The Admiralty · Reconciled Series</div><nav><a href="#top">Top</a></nav></header>
+<main id="top"><section class="cover"><h1>The Admiralty Decision Architecture</h1><div class="subtitle">EIGHT CONNECTED DECISION DOMAINS</div></section>
+<section class="notice"><div class="eyebrow">THE ADMIRALTY · READER’S EDITION</div><p>This architecture defines tournament decisions, not the clan constitution. The Admiralty is the event rule-maker and final tournament authority. Stewards administer published settings; impartial reviewers handle disputes. The document connects authority, event type, season structure, participants, scoring, advancement, optional formats, readiness and final results.</p></section>
+<section class="chapter source-copy" id="source"><p>There Is No Team, It Is a YOLO! — Admiralty Master Decision Architecture The Admiralty's consolidated decision architecture</p>
+<h2>THERE IS NO TEAM,</h2>
+<h2>IT IS A YOLO!</h2>
+<p>Master decision tree · Eight connected diagrams · Decision references A01–H10 This master architecture consolidates the Admiralty's tournament decisions into eight connected diagrams. Each decision has a stable reference so that a setting can be traced from event purpose through configuration, scoring, administration, readiness, and final publication. Choices that make other branches unnecessary are identified explicitly. FOUNDATION — must be established DEFAULT — normal arrangement OPTIONAL — opens a branch CONDITIONAL — depends on another choice OPEN — needs definition Contents</p>
+<h2>I. ADMIRALTY AUTHORITY AND EVENT TYPE</h2>
+<h2>II. THE ROAD TO THE GRAND YOLO: SEASON ARCHITECTURE</h2>
+<h2>III. PARTICIPANTS, DRAFTING, AND BATTLE CONFIGURATION</h2>
+<h2>IV. SCORING, FORMULAS, DOUBLOONS, AND PRIZES</h2>
+<h2>V. ADVANCEMENT, SEEDING, BRACKETS, AND GRAND YOLO</h2>
+<h2>VI. OPTIONAL EVENTS: RACE, ARMOR RESILIENCE, AND SPECIAL YOLOS</h2>
+<h2>VII. ADMINISTRATION, RECORDS, EVIDENCE, AND DISPUTES</h2>
+<h2>VIII. DECISION PRUNING, READINESS, AND FINAL AUTHORIZATION</h2>
+<h2>I. ADMIRALTY AUTHORITY AND EVENT TYPE</h2>
+<p>Diagram 1 establishes the controlling authority and the first branch: Pilot YOLO, the Road to the Grand YOLO, or a Special YOLO. It also defines how standing rules, season settings, event settings, round settings, and match settings relate to one another. Decision register Reference Decision Rule, dependency, or branch effect</p>
+<h2>A01</h2>
+<p>Admiralty authority The Admiralty is the ultimate tournament authority before, during, and after the event.</p>
+<h2>A02</h2>
+<p>Tournament type Choose Pilot YOLO (standalone beginner event), Road to the Grand YOLO (multi-event season), or Special YOLO.</p>
+<h2>A03</h2>
+<p>Season connection For a special event, decide whether it contributes to an active season. If not, there is no automatic season-standing or seeding effect.</p>
+<h2>A04</h2>
+<p>Authority scope Standing YOLO rules → season configuration → event configuration → round configuration → individual match settings.</p>
+<h2>A05</h2>
+<p>Rule or exception A standing rule remains until changed. A one-time exception applies only to its authorized occasion and creates no automatic precedent.</p>
+<h2>A06</h2>
+<p>Decision record Material decisions should identify issuer, date, reason, scope, effective date, and the provision replaced. A unique order number is not required.</p>
+<h2>A07</h2>
+<p>Finality No retroactive changes to completed matches or finalized results.</p>
+<h2>A08</h2>
+<p>Administrative authority — The Admiralty and its designated stewards carry out the published rules. Delegated assistants may organize and support the event but do not acquire independent rule-making authority.</p>
+<h2>A09</h2>
+<p>Hosting privileges — Any authorized Admiralty member may host an event within the scope of the responsibility assigned. The event remains governed by the Admiralty’s published rules.</p>
+<h2>A10</h2>
+<p>Conflict of interest An organizer cannot adjudicate their own match. Conflicted matters go to the Admiralty or an appropriate representative.</p>
+<h2>II. THE ROAD TO THE GRAND YOLO: SEASON ARCHITECTURE</h2>
+<p>Diagram 2 connects the season calendar to regular-season standings, optional special events, postseason qualification, and the Grand YOLO championship. A twelve-stage season is one possible model, not a mandatory calendar. Decision register Reference Decision Rule, dependency, or branch effect</p>
+<h2>B01</h2>
+<p>Season length Choose the number of stages/events. Twelve stages is an example configuration.</p>
+<h2>B02</h2>
+<p>Schedule Choose dates, frequency, and event calendar before the season begins.</p>
+<h2>B03</h2>
+<p>Tournament evenings Choose the number of evenings or sessions.</p>
+<h2>B04</h2>
+<p>Evening structure Defaults: three rounds, approximately seven games per player, and a ten-minute starting timer. All are adjustable with notice.</p>
+<h2>B05</h2>
+<p>Regular season Define which events contribute to regular-season standings.</p>
+<h2>B06</h2>
+<p>Special-event contribution For each Race or other special event, decide whether its results affect standings and seeding. If excluded, its results remain separate.</p>
+<h2>B07</h2>
+<p>Postseason decision Choose postseason or direct qualification to Grand YOLO.</p>
+<h2>B08</h2>
+<p>Qualification If postseason is selected, determine entrants, thresholds, and any participation requirement. Top eight and six of twelve events are examples only.</p>
+<h2>B09</h2>
+<p>Postseason structure Choose round robin, single elimination, double elimination, Swiss, ladder, King of the Hill, or another format. Determine series lengths.</p>
+<h2>B10</h2>
+<p>Grand YOLO Grand YOLO is the season-ending championship and the Super Bowl of YOLO.</p>
+<h2>B11</h2>
+<p>Championship format Round robin is the preferred default; best-of-three, best-of-five, and other formats remain available.</p>
+<h2>B12</h2>
+<p>Championship awards Select multiple individual award categories and define how season and event performance contributes.</p>
+<h2>III. PARTICIPANTS, DRAFTING, AND BATTLE CONFIGURATION</h2>
+<p>Diagram 3 shows how eligibility and registration lead to the confirmed roster, how battle teams are formed, and how the room is configured. The central distinction is that players form teams to play each battle, but the tournament is ordinarily calculated around individual performance. Decision register Reference Decision Rule, dependency, or branch effect</p>
+<h2>C01</h2>
+<p>Eligibility Choose clan members, invited guests, mercenaries/stand-ins, the wider PC community, or a combination.</p>
+<h2>C02</h2>
+<p>Registration Choose open registration, invitation-based entry, attendance-based entry, or another Admiralty-selected method.</p>
+<h2>C03</h2>
+<p>Final roster Confirm the participant roster generally about one hour before matches.</p>
+<h2>C04</h2>
+<p>Draft method Random drafting is the default. The Admiralty may announce another arrangement, including fixed teams, for a particular event.</p>
+<h2>C05</h2>
+<p>Draft frequency Choose drafting every game, every evening, or another interval.</p>
+<h2>C06</h2>
+<p>Team result influence Default: team wins/losses have little or no effect on individual advancement, seeding, or final standings. If included, define their exact influence.</p>
+<h2>C07</h2>
+<p>Battle size Choose humans and bots by event/round. Examples include 2v6, 3v9, 6v6, and 9v9; no size is universal.</p>
+<h2>C08</h2>
+<p>Vacant positions Bots fill empty positions by default unless the Admiralty decides otherwise.</p>
+<h2>C09</h2>
+<p>Bot behavior Choose intelligent moving bots, stationary bots, or another configuration. Decide whether stationary bots may fire.</p>
+<h2>C10</h2>
+<p>Ships and tiers All tiers are permitted by default; no permanent ship, consumable, module, equipment, or ordinary-play-style bans.</p>
+<h2>C11</h2>
+<p>Maps Small Tier II–IV maps are always approved. Other maps may be selected by the Admiralty.</p>
+<h2>C12</h2>
+<p>Map selection Fixed weekly rotation is the default. Random or surprise selection is allowed when announced before the event.</p>
+<h2>C13</h2>
+<p>Lineup visibility Visible lineups are the default; hidden lineups may be selected.</p>
+<h2>C14</h2>
+<p>Mode and timer Ten minutes is the starting timer. Five-minute Armor Resilience is an available special format.</p>
+<h2>C15</h2>
+<p>Room readiness/restarts Set readiness deadlines, host/room checks, restart grounds and allowances, and fault handling for the event. Beginner example: ten-minute no-ready period, two-minute restart-request cutoff, one ordinary restart per team; more complex series may differ.</p>
+<h2>IV. SCORING, FORMULAS, DOUBLOONS, AND PRIZES</h2>
+<p>Diagram 4 follows the scoring dependency chain from the question of what the event rewards through formula selection, required data, individual score calculation, prize-pool allocation, and final individual standings. Different rounds may use different formulas. Decision register Reference Decision Rule, dependency, or branch effect</p>
+<h2>D01</h2>
+<p>Primary metric Damage is the default identity. Alternatives include potential damage, kills, torpedo hits, XP, credits, survival, objectives, Race time, or combinations.</p>
+<h2>D02</h2>
+<p>Formula per round Decide whether one formula applies throughout the event or whether different rounds use different formulas.</p>
+<h2>D03</h2>
+<p>Formula source Choose the Excel workbook score calculator formula or another Admiralty-defined calculation.</p>
+<h2>D04</h2>
+<p>Metric weighting Define how multiple metrics are combined, normalized, weighted, rounded, and assigned precision.</p>
+<h2>D05</h2>
+<p>Class weighting Use only when selected. Ship class must be known. DD=4, CA=3, BB=2 are documented examples, not confirmed universal settings.</p>
+<h2>D06</h2>
+<p>Tier weighting Use only when selected. Define the tier value and exponent; its current intended role remains open.</p>
+<h2>D07</h2>
+<p>Required data Select fields needed by the chosen formula. Common fields: result, player, map, mode, battle start, credits, Free XP, damage, XP, kills.</p>
+<h2>D08</h2>
+<p>Individual score Calculate each participant's result from accepted values and the selected formula.</p>
+<h2>D09</h2>
+<p>Doubloon calculation Convert or allocate individual scores into Doubloons where applicable.</p>
+<h2>D10</h2>
+<p>Pool scope A pool may apply to the entire season, an event, a round, or an individual award.</p>
+<h2>D11</h2>
+<p>Prize commitment Confirm real prize amounts and distribute the entire designated pool. The 0.54 conversion may be shown as public explanatory information, not a guaranteed cash redemption value.</p>
+<h2>D12</h2>
+<p>Individual ranking Total Doubloons is the intended ranking basis where the Doubloon system is used.</p>
+<h2>D13</h2>
+<p>Tie-break The Admiralty determines ties.</p>
+<h2>V. ADVANCEMENT, SEEDING, BRACKETS, AND GRAND YOLO</h2>
+<p>Diagram 5 keeps individual scoring separate from the advancement decision while showing how standings become seeds, brackets, qualification, and championship results. Team victories and defeats have little or no effect by default. Decision register Reference Decision Rule, dependency, or branch effect</p>
+<h2>E01</h2>
+<p>Accepted results Use verified individual results as the input to advancement and standings.</p>
+<h2>E02</h2>
+<p>Advancement method Individual performance is the default basis.</p>
+<h2>E03</h2>
+<p>Team results Default: little or no influence. If included, specify the exact effect and any team aggregation method.</p>
+<h2>E04</h2>
+<p>Seeding Choose registration order, random selection, performance standings, or a combined method.</p>
+<h2>E05</h2>
+<p>Ties The Admiralty determines tie-breaks.</p>
+<h2>E06</h2>
+<p>Bracket format Choose round robin, single elimination, double elimination, Swiss, ladder, King of the Hill, or another structure.</p>
+<h2>E07</h2>
+<p>Bracket details Determine byes, matchups, series lengths, consolation path, and advancement requirements.</p>
+<h2>E08</h2>
+<p>Postseason If present, conduct the selected playoff. If absent, define direct Grand YOLO qualification.</p>
+<h2>E09</h2>
+<p>Grand YOLO format Round robin default; best-of-three, best-of-five, or another selected format.</p>
+<h2>E10</h2>
+<p>Championship awards Select multiple individual award categories.</p>
+<h2>E11</h2>
+<p>Bracket mathematics For single elimination: S=2^ceil(log2(N)); byes=S-N; matches=N-1; rounds=ceil(log2(N)). For 13 entrants: 16 slots, 3 byes, 12 matches, 4 rounds. A bye is not a match victory.</p>
+<h2>VI. OPTIONAL EVENTS: RACE, ARMOR RESILIENCE, AND SPECIAL YOLOS</h2>
+<p>Diagram 6 consolidates the optional event branches. If a special event is not selected, its dependent decisions are removed from that event's setup. Decision register Reference Decision Rule, dependency, or branch effect</p>
+<h2>F01</h2>
+<p>Special event inclusion Choose whether the event includes a Race, Armor Resilience, or another special YOLO. If none, remove all special-event settings.</p>
+<h2>F02</h2>
+<p>Race scope Choose standalone Race or Race connected to a season; define any standings contribution.</p>
+<h2>F03</h2>
+<p>Race schedule Every third week (weeks 3, 6, 9; week 12 optional) is an example, not a permanent schedule. Around one hour before matches and about thirty minutes are suggested defaults.</p>
+<h2>F04</h2>
+<p>Race eligibility Lower 50% is a suggestion; the Admiralty may include everyone or choose another group.</p>
+<h2>F05</h2>
+<p>Race map/route Ocean southwest-to-northeast is an example, not mandatory.</p>
+<h2>F06</h2>
+<p>Race bots Stationary bots are the general arrangement. Select their positions.</p>
+<h2>F07</h2>
+<p>Race bot weapons Decide whether stationary bots can fire.</p>
+<h2>F08</h2>
+<p>Race timing Use inverse time, 1/t, as the intended measure.</p>
+<h2>F09</h2>
+<p>Race modifiers First-finisher +10% and death -10% are optional, only when selected.</p>
+<h2>F10</h2>
+<p>Race contribution Race damage counts wherever the scoring configuration allows. Decide its effect on standings and playoff seeding.</p>
+<h2>F11</h2>
+<p>Armor Resilience Choose before ordinary matches or as a standalone evening; set the five-minute timer, map, metrics, participants, and prizes.</p>
+<h2>F12</h2>
+<p>Other special YOLO Potential damage, torpedo hits, objectives, or other Admiralty-selected metrics and formats.</p>
+<h2>VII. ADMINISTRATION, RECORDS, EVIDENCE, AND DISPUTES</h2>
+<p>Diagram 7 centralizes the shared operational workflow. It applies across event types so that evidence handling, communication, human verification, and final publication do not need to be reinvented for every optional branch. Decision register Reference Decision Rule, dependency, or branch effect</p>
+<h2>G01</h2>
+<p>Event steward — Name an accountable official to coordinate the event, carry out the Admiralty’s decisions, and maintain a clear record of material rulings.</p>
+<h2>G02</h2>
+<p>Role separation — Assign responsibilities to named officials and separate event duties from participant interests. No role grants authority beyond its published scope.</p>
+<h2>G03</h2>
+<p>Communications — Establish clear channels for official announcements, participant questions, submissions, support, and appeals before the event begins.</p>
+<h2>G04</h2>
+<p>Participant information — Provide competitors with the published settings, approved standings, authorized corrections, and a clear explanation of how questions are handled. Protect private evidence and personal details.</p>
+<h2>G05</h2>
+<p>Evidence sources — State which records or supporting material are required, optional, or unnecessary for the selected metrics. Collection should be relevant, proportionate, and explained before play.</p>
+<h2>G06</h2>
+<p>Required measures — Define every metric, its source, its calculation method, its precision, and its role in advancement or awards. Do not combine differently defined measures without a published formula.</p>
+<h2>G07</h2>
+<p>Participant submissions — Give competitors a clear way to submit information, review what they supplied, identify an apparent error, and provide context before certification.</p>
+<h2>G08</h2>
+<p>Human verification — An impartial reviewer checks eligibility, the announced rules, and relevant supporting material, then records the reason for accepting or rejecting a disputed item. Review does not itself calculate or publish the final score.</p>
+<h2>G09</h2>
+<p>Manual submissions — A participant-reported value is a claim, not an automatically accepted score. It is considered under the same announced evidence and review standards as every other submission.</p>
+<h2>G10</h2>
+<p>Retention — Preserve relevant material long enough to resolve questions, reviews, and appeals. Records connected with an unresolved matter remain available until the matter is concluded.</p>
+<h2>G11</h2>
+<p>Acceptance authority — The Admiralty or its designated official certifies the accepted result after the required review. A completed result is not altered informally.</p>
+<h2>G12</h2>
+<p>Appeals — Provide a defined route and reasonable deadline for challenging a result. A reviewer directly involved in the disputed match or initial ruling must step aside.</p>
+<h2>G13</h2>
+<p>Conflict of interest — An organizer does not adjudicate their own match or a matter in which personal involvement could reasonably call impartiality into question. Recusal is a safeguard, not a finding of misconduct.</p>
+<h2>G14</h2>
+<p>Cheating and misconduct — Receive reports privately, preserve relevant information, hear the affected participant, and apply only the sanctions authorized by the published rules and fair procedure.</p>
+<h2>G15</h2>
+<p>Official notice — Publish event settings and governing rules early enough for participants to understand them before play. Material changes identify who authorized them, what changed, and when they take effect.</p>
+<h2>G16</h2>
+<p>Streaming — Streaming is optional. When offered, the event publishes the access conditions and any delay needed to protect competitive integrity.</p>
+<h2>G17</h2>
+<p>Spectators — The Admiralty may allow or restrict spectators according to the event format, privacy needs, and competitive integrity. The decision is published before play.</p>
+<h2>G18</h2>
+<p>Team communications — Participants receive clear instructions for coordination and conduct. Any communication rules that affect the event are announced before play.</p>
+<h2>VIII. DECISION PRUNING, READINESS, AND FINAL AUTHORIZATION</h2>
+<p>Diagram 8 shows how inactive branches are removed and all remaining requirements converge at a final go/no-go gate. Once authorized, the event proceeds through collection, verification, publication, and archiving. Decision register Reference Decision Rule, dependency, or branch effect</p>
+<h2>H01</h2>
+<p>Selected configurations — Confirm each decision required by the chosen event type and its active branches. Do not require settings for activities that are not part of the event.</p>
+<h2>H02</h2>
+<p>Remove inactive branches — Without a season, remove season standings and postseason qualification; without a Race, remove Race settings; without bots, remove AI settings; without team scoring, remove team aggregation. Apply the same dependency rule to other optional formats.</p>
+<h2>H03</h2>
+<p>Publish — Release the event settings, governing rules, and effective date early enough for participants to understand them before matches begin.</p>
+<h2>H04</h2>
+<p>Confirm roster — Confirm the final participant roster at the time stated in the event instructions, before the first affected match.</p>
+<h2>H05</h2>
+<p>Readiness — Confirm the published rules, schedule, venue, officials, competitors, scoring method, communications, and safeguards before opening the event.</p>
+<h2>H06</h2>
+<p>Authorize — The Admiralty or its designated representative authorizes commencement. If a required condition is not met, correct it, obtain an authorized exception, or postpone.</p>
+<h2>H07</h2>
+<p>Run and verify — Conduct the event under the published settings. Review submissions, calculate standings from accepted inputs, and resolve challenges before certification.</p>
+<h2>H08</h2>
+<p>Publish results — Release certified standings through the channels designated by the Admiralty. Explain any permitted correction and identify when the result becomes final.</p>
+<h2>H09</h2>
+<p>Archive — Preserve the event settings, decisions, and outcomes. Keep relevant records while any dispute, review, or appeal remains open, and protect private participant information.</p>
+<h2>H10</h2>
+<p>Review the next event — Record lessons and prospective improvements for the next season or competition. A future change does not silently rewrite a completed event.</p>
+<h2>THE TEAMS FIGHT THE BATTLES.</h2>
+<h2>THE INDIVIDUALS COMPETE IN THE TOURNAMENT.</h2>
+<h2>THE ADMIRALTY DECIDES WHAT COUNTS.</h2>
+<h2>THERE IS NO TEAM, IT IS A YOLO!</h2>
+<p>The Admiralty’s published rules and event configuration govern each competition.</p></section></main><section id="continuity-lab" class="cw-shell" aria-labelledby="cw-title">
+ <div class="cw-kicker">THE HISTORICAL ATLAS · A READER'S COMPANION</div><h2 id="cw-title">The Decisions Behind the Tournament</h2><p class="cw-intro">A decision architecture is the memory of how choices connect—not a claim that every option was selected.</p>
+ <div class="cw-principle"><strong>How to read the record</strong><p><b>Established history</b> is drawn from the current source record. <b>Proposed interpretation</b> offers a plausible bridge where the record is incomplete; it is not canon. <b>Imagined scenes</b> are literary devices, not transcripts, quotations or newly discovered events.</p></div>
+ <div class="cw-tabs" role="tablist" aria-label="Historical atlas views"><button class="cw-tab active" data-view="timeline" role="tab" aria-selected="true">Timeline</button><button class="cw-tab" data-view="people" role="tab" aria-selected="false">People & roles</button><button class="cw-tab" data-view="connections" role="tab" aria-selected="false">Connections</button><button class="cw-tab" data-view="archive" role="tab" aria-selected="false">Archive</button></div>
+ <div class="cw-view active" data-panel="timeline"><div class="cw-filter" aria-label="Filter timeline"><button class="active" data-filter="all">All events</button><button data-filter="Authority">Authority</button><button data-filter="Scope">Scope</button><button data-filter="Configuration">Configuration</button><button data-filter="Scoring">Scoring</button><button data-filter="Advancement">Advancement</button><button data-filter="Integrity">Integrity</button><button data-filter="Readiness">Readiness</button></div><div class="cw-timeline"><article class="cw-event" data-era="Authority"><span class="cw-date">Authority</span><h4>Define authority</h4><p>Identify who establishes the event and who administers it. Authority must be clear before format choices are made.</p></article><article class="cw-event" data-era="Scope"><span class="cw-date">Scope</span><h4>Choose event scope</h4><p>Pilot, season-linked competition or special event determines which downstream questions matter.</p></article><article class="cw-event" data-era="Configuration"><span class="cw-date">Configuration</span><h4>Set participant and battle design</h4><p>Eligibility, drafting, roster, maps, ships, bots and timing are scoped to the selected event.</p></article><article class="cw-event" data-era="Scoring"><span class="cw-date">Scoring</span><h4>Choose measures and rewards</h4><p>Scoring metrics, formulas, prizes and tie-breaks must be intelligible before competition begins.</p></article><article class="cw-event" data-era="Advancement"><span class="cw-date">Advancement</span><h4>Define advancement</h4><p>Standings, seeding, brackets and championship qualification follow the selected format.</p></article><article class="cw-event" data-era="Integrity"><span class="cw-date">Integrity</span><h4>Set stewardship</h4><p>Evidence, privacy, impartial review, publication and finality protect the integrity of the result.</p></article><article class="cw-event" data-era="Readiness"><span class="cw-date">Readiness</span><h4>Prune inactive branches</h4><p>Unselected options are removed from the event’s required setup; a possibility is not a standing rule.</p></article></div></div>
+ <div class="cw-view" data-panel="people"><p class="cw-hint">Select a person or role to explore their place in this collection. The descriptions distinguish recorded responsibilities from interpretive connections.</p><div class="cw-people"><button class="cw-person" type="button" data-person="The Admiralty" data-detail="Ultimate event authority — Selects the binding configuration and communicates it to participants."><strong>The Admiralty</strong><span>Ultimate event authority</span></button><button class="cw-person" type="button" data-person="Event steward" data-detail="Operational administrator — Carries out the published design without silently changing its scope."><strong>Event steward</strong><span>Operational administrator</span></button><button class="cw-person" type="button" data-person="Participant" data-detail="Competitor and first reviewer — Checks their own submission and raises concerns through the announced process."><strong>Participant</strong><span>Competitor and first reviewer</span></button><button class="cw-person" type="button" data-person="Independent reviewer" data-detail="Impartial decision-maker — Reviews a dispute without a direct stake in the contested match."><strong>Independent reviewer</strong><span>Impartial decision-maker</span></button><button class="cw-person" type="button" data-person="Record keeper" data-detail="Continuity role — Preserves decisions, versions and the reason a choice was made."><strong>Record keeper</strong><span>Continuity role</span></button></div><div class="cw-detail" id="cw-person-detail" aria-live="polite">Choose a name to open its entry.</div></div>
+ <div class="cw-view" data-panel="connections"><p class="cw-hint">These are thematic and institutional connections, not claims that every imagined conversation or personal relationship occurred exactly as written.</p><div class="cw-network" role="img" aria-label="Thematic relationship map connecting this collection's key roles and ideas"><svg viewBox="0 0 800 420" aria-hidden="true"><line x1="400" y1="210" x2="400" y2="42" /><line x1="400" y1="210" x2="656" y2="143" /><line x1="400" y1="210" x2="544" y2="370" /><line x1="400" y1="210" x2="256" y2="370" /></svg><div class="cw-hub">THE<br>WATCH</div><button type="button" class="cw-map-node" style="--x:50%;--y:10%" data-map-target="0">Authority → scope</button><button type="button" class="cw-map-node" style="--x:82%;--y:34%" data-map-target="1">Configuration → scoring</button><button type="button" class="cw-map-node" style="--x:68%;--y:88%" data-map-target="2">Evidence → review</button><button type="button" class="cw-map-node" style="--x:32%;--y:88%" data-map-target="3">Rule ↔ exception</button></div><p class="cw-map-caption">Select a node to open its explanation. Lines represent thematic or institutional connections, not necessarily private personal relationships.</p><div class="cw-links"><button class="cw-link" type="button" data-detail="The event type determines which later questions need answers."><strong>Authority → scope</strong><span>Decision dependency</span></button><button class="cw-link" type="button" data-detail="Participants need to know how performance will be measured before they compete."><strong>Configuration → scoring</strong><span>Fair expectation</span></button><button class="cw-link" type="button" data-detail="A claim becomes reliable through a clear record and impartial scrutiny."><strong>Evidence → review</strong><span>Trust chain</span></button><button class="cw-link" type="button" data-detail="A one-time exception does not silently rewrite the permanent framework."><strong>Standing rule ↔ event exception</strong><span>Scope boundary</span></button></div><div class="cw-detail" id="cw-link-detail" aria-live="polite">Choose a connection to see why it matters.</div></div>
+ <div class="cw-view" data-panel="archive"><label class="cw-search-label" for="cw-search">Search this collection's historical archive</label><input id="cw-search" type="search" placeholder="Search events, roles, decisions, themes…"><div class="cw-archive" id="cw-archive"><article class="cw-record"><span>Authority and event type</span><h4>A-series</h4><p>Who decides and what kind of event is being designed.</p></article><article class="cw-record"><span>Season and battle configuration</span><h4>B/C-series</h4><p>Calendar, eligibility, drafting and battle arrangements.</p></article><article class="cw-record"><span>Scoring and advancement</span><h4>D/E-series</h4><p>Metrics, prizes, standings, seeding and brackets.</p></article><article class="cw-record"><span>Optional events</span><h4>F-series</h4><p>Special branches activated only when selected.</p></article><article class="cw-record"><span>Stewardship and readiness</span><h4>G/H-series</h4><p>Records, disputes, final authorization and review.</p></article></div></div>
+ <div class="cw-interlude"><div class="cw-kicker">A LITERARY INTERLUDE · NOT A HISTORICAL TRANSCRIPT</div><h3>The Table of Unchosen Options</h3><p>In an imagined planning-room scene, a new organizer spreads every possible format across the table. The senior steward removes half the cards—not because they are bad ideas, but because the selected event does not need them. A season without a Race should not carry Race setup. A one-night event should not inherit a postseason by accident. The quiet discipline of the architecture is knowing what not to activate. This is an explanatory scene, not a record of a meeting.</p><p class="cw-note">Interpretive scene. It may illuminate motives or tensions, but it does not establish a new event, quotation, relationship or canonical fact.</p></div>
+ <div class="cw-method"><h3>Continuity rule</h3><p>When an office changes hands, the history should show a handover, retirement, reassignment, interim appointment or arrival of a new officer where supported—or label the explanation as a proposal where it is not. Earlier officeholders remain part of the institution's memory. A gap is not permission to invent a fact.</p></div>
+ </section><script id="continuity-atlas-script">(()=>{'use strict';const root=document.getElementById('continuity-lab');if(!root||root.dataset.ready)return;root.dataset.ready='1';const $=(s,c=root)=>c.querySelector(s),$$=(s,c=root)=>[...c.querySelectorAll(s)];$$('.cw-tab').forEach(b=>b.addEventListener('click',()=>{$$('.cw-tab').forEach(x=>{x.classList.toggle('active',x===b);x.setAttribute('aria-selected',x===b?'true':'false')});$$('.cw-view').forEach(v=>v.classList.toggle('active',v.dataset.panel===b.dataset.view))}));$$('.cw-filter button').forEach(b=>b.addEventListener('click',()=>{$$('.cw-filter button').forEach(x=>x.classList.toggle('active',x===b));$$('.cw-event').forEach(e=>e.hidden=!(b.dataset.filter==='all'||e.dataset.era===b.dataset.filter))}));$$('.cw-person').forEach(b=>b.addEventListener('click',()=>{$('#cw-person-detail').textContent=b.dataset.detail}));$$('.cw-link').forEach(b=>b.addEventListener('click',()=>{$('#cw-link-detail').textContent=b.dataset.detail}));$$('.cw-map-node').forEach(b=>b.addEventListener('click',()=>{const target=$$('.cw-link')[Number(b.dataset.mapTarget)];if(target)target.click()}));const search=$('#cw-search');if(search)search.addEventListener('input',()=>{const q=search.value.trim().toLowerCase();$$('.cw-record').forEach(r=>r.hidden=!!q&&!r.textContent.toLowerCase().includes(q))});})();</script></body></html>
