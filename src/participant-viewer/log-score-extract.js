@@ -4,9 +4,9 @@ const MAX_LINE = 1024 * 1024;
 
 /** Scan a participant-selected local file, rejecting conflicting matches. */
 export async function extractScoreFromLog(file, metric, arenaId) {
-  if (typeof file?.name !== 'string' || file.name.toLowerCase() !== 'python.log' || !Number.isSafeInteger(file.size) ||
+  if (typeof file?.name !== 'string' || !/^python(?:_[0-9]+)?\.log$/i.test(file.name) || !Number.isSafeInteger(file.size) ||
       file.size < 1 || file.size > 16 * 1024 * 1024 || typeof file.stream !== 'function') {
-    throw new Error('Choose a nonempty python.log file no larger than 16 MiB.');
+    throw new Error('Choose a nonempty Python log (python.log or a rotated copy) no larger than 16 MiB.');
   }
   let result = null;
   const markerBytes = new TextEncoder().encode(RESULT_MARKER);
@@ -80,7 +80,7 @@ export function extractBattleScore(line, metric, arenaId) {
     if (stack.length === 1 || (dataDepth && stack.length === dataDepth)) {
       if (state === 'key' && /^['"][A-Za-z]+['"]$/.test(token)) key = token.slice(1, -1);
       else if (state === 'key') key = null;
-      if (state === 'value' && ((stack.length === 1 && key === 'type') ||
+      if (state === 'value' && ((stack.length === 1 && (key === 'type' || key === 'typeId')) ||
           (stack.length === dataDepth && (key === 'arenaUniqueID' || key === FIELDS[metric])))) {
         if (values.has(key)) return null;
         const next = tokens.lastIndex;
@@ -102,7 +102,11 @@ export function extractBattleScore(line, metric, arenaId) {
       if (!stack.length) break;
     }
   }
-  if (stack.length || !/^(['"])BattleResults\1$/.test(values.get('type') || '')) return null;
+  if (stack.length) return null;
+  const legacyResult = /^(['"])BattleResults\1$/.test(values.get('type') || '');
+  const currentResult = values.get('typeId') === '5' &&
+    /^, builder: (?:[\w]+\.)*BattleResultsMessageBuilder;/.test(line.slice(tokens.lastIndex));
+  if (!legacyResult && !currentResult) return null;
   const arena = /^(?:([0-9]{1,40})L?|['"]([0-9]{1,40})['"])$/.exec(values.get('arenaUniqueID') || '');
   const raw = /^([0-9]+)L?$/.exec(values.get(FIELDS[metric]) || '');
   const value = raw ? Number(raw[1]) : NaN;

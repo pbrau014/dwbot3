@@ -1,4 +1,5 @@
 import { statfsSync } from 'node:fs';
+import { FIXED_METRIC_TIEBREAKS, fixtureStandings } from '../domain/fixture-standings.js';
 import { archiveChampionship } from './championship-archive.js';
 import { tournamentDate } from '../context/tournament-clock.js';
 
@@ -419,6 +420,14 @@ export function createEventsRepository({ db, adminAudit, dataDir } = {}) {
       }
       let closedAt=before.closed_at||null, appealDeadlineAt=before.appeal_deadline_at||null, archivedAt=before.archived_at||null;
       if(nextStatus==='closed'){
+        const fixture = db.prepare('SELECT state_json FROM published_fixture_revisions WHERE event_id=? ORDER BY revision DESC LIMIT 1').get(id);
+        const fixtureState = fixture ? JSON.parse(fixture.state_json) : null;
+        if (fixtureState?.policy.tiebreaks[0] === FIXED_METRIC_TIEBREAKS[0]) {
+          const standings = fixtureStandings(fixtureState.stageSeeds, fixtureState.rounds, fixtureState.policy);
+          const pending = standings.find(row => row.pendingTiebreak);
+          if (pending) throw new Error('Complete the missing tiebreaker metric before closing the event: ' + pending.pendingTiebreak);
+          if (!fixtureState.finished) throw new Error('Finalize the published fixtures before closing the event.');
+        }
         const games=db.prepare('SELECT status,closed_at FROM event_games WHERE event_id=?').all(id);
         if(!games.length||games.some(game=>!['closed','void'].includes(game.status))||games.some(game=>game.status==='closed'&&!game.closed_at))throw new Error('All scheduled games must be closed or void with recorded actual end times before closing the event.');
         const latestGameEnd=games.filter(game=>game.status==='closed').map(game=>game.closed_at).sort().at(-1);

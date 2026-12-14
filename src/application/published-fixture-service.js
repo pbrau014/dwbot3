@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { advanceFixtureStage, initialSeeds, publishedFixturePolicy, recordFixtureOutcome } from '../domain/published-fixtures.js';
+import { advanceFixtureStage, initialSeeds, publishedFixturePolicy, recordFixtureOutcome, recordFixtureTiebreakMetrics } from '../domain/published-fixtures.js';
 import { fixtureStandings } from '../domain/fixture-standings.js';
 
 export function createPublishedFixtureService({db}) {
@@ -52,6 +52,7 @@ export function createPublishedFixtureService({db}) {
         const previousRoundCount = prior.completed.reduce((count, stage) => count + stage.rounds.length, 0);
         if(input.action==='advance')state=advanceFixtureStage(prior);
         else if(input.action==='result')state=recordFixtureOutcome(prior,input);
+        else if(input.action==='tiebreak_metrics')state=recordFixtureTiebreakMetrics(prior,input);
         else if(input.action==='seed' && !prior.rounds.length && prior.stageIndex===0 && Array.isArray(input.seeds) &&
           input.seeds.length===prior.stageSeeds.length && new Set(input.seeds).size===input.seeds.length &&
           input.seeds.every(id=>prior.stageSeeds.includes(id)))state={...prior,stageSeeds:input.seeds};

@@ -38,6 +38,12 @@ function tieValues(group, rule, records, policy) {
   const members = new Set(group.map(row => row.id));
   let encountersPerPair;
   return group.map(row => {
+    if (FIXED_METRIC_TIEBREAKS.includes(rule)) {
+      const counted = row.components.filter(game => game.counted && game.result !== 'bye');
+      const values = counted.map(game => game.metrics?.[rule]);
+      return values.length && values.every(value => Number.isSafeInteger(value) && value >= 0)
+        ? sum(values) : null;
+    }
     const games = row.components.filter(game => game.opponent !== null);
     if (rule === 'buchholz') return sum(games.map(game => records.get(game.opponent).points));
     if (rule === 'omw') return opponentWinFraction(games, records);
@@ -67,16 +73,17 @@ export function fixtureStandings(entrantIds, rounds, policy) {
       if (!match.outcome && !match.bye) continue;
       const left = records.get(match.a), right = records.get(match.b);
       if (!left || (match.b !== null && (!right || left === right))) throw new Error('Unknown or repeated fixture entrant.');
-      function add(row, opponent, result, points, pointsFor, pointsAgainst) {
+      function add(row, opponent, result, points, pointsFor, pointsAgainst, metrics = null) {
         row.components.push({round:index + 1, opponent, result, points:checkedPoints(points),
-          pointsFor:pointsFor ?? null, pointsAgainst:pointsAgainst ?? null, forfeit:match.forfeit === true, counted:false});
+          pointsFor:pointsFor ?? null, pointsAgainst:pointsAgainst ?? null, forfeit:match.forfeit === true, counted:false,
+          ...(metrics ? { metrics } : {})});
       }
       if (match.bye) {
         if (match.b !== null) throw new Error('A bye cannot have an opponent.');
         left.byes++;
         add(left, null, 'bye', policy.byePoints, null, null);
       } else if (match.b === null) {
-        add(left, null, 'individual', match.pointsA, match.pointsA, null);
+        add(left, null, 'individual', match.pointsA, match.pointsA, null, match.metricsA);
       } else {
         if (!['a','b','draw'].includes(match.outcome)) throw new Error('Unknown fixture outcome.');
         for (const [side, row, opponent, scored, conceded] of [
@@ -85,7 +92,8 @@ export function fixtureStandings(entrantIds, rounds, policy) {
           const result = match.outcome === 'draw' ? 'draw' : match.outcome === side ? 'win' : 'loss';
           row[{win:'wins', draw:'draws', loss:'losses'}[result]]++;
           add(row, opponent.id, result, policy.scoring === 'points' ? scored : policy[result],
-            scored == null ? null : checkedPoints(scored), conceded == null ? null : checkedPoints(conceded));
+            scored == null ? null : checkedPoints(scored), conceded == null ? null : checkedPoints(conceded),
+            side === 'a' ? match.metricsA : match.metricsB);
         }
       }
     }
@@ -111,11 +119,15 @@ export function fixtureStandings(entrantIds, rounds, policy) {
   for (const rule of policy.tiebreaks) {
     groups = groups.flatMap(group => {
       if (group.length < 2) return [group];
+      if (group.some(row => row.pendingTiebreak)) return [group];
       const values = tieValues(group,rule,records,policy);
       const applicable = values.every(value => value !== null);
+      const separated = applicable && values.some(value => compareValue(value, values[0]) !== 0);
       for (const [i,row] of group.entries()) {
         const value = values[i];
-        row.tiebreaks.push({rule, applicable, value:Array.isArray(value) ? Number(value[0]) / Number(value[1]) : value});
+        row.tiebreaks.push({rule, applicable, value:Array.isArray(value) ? Number(value[0]) / Number(value[1]) : value,
+          ...(separated && FIXED_METRIC_TIEBREAKS.includes(rule) ? { separated: true } : {})});
+        if (!applicable && FIXED_METRIC_TIEBREAKS.includes(rule)) row.pendingTiebreak = rule;
       }
       return applicable ? groupsByValue(group,values) : [group];
     });
@@ -127,3 +139,6 @@ export function fixtureStandings(entrantIds, rounds, policy) {
   }
   return groups.flat();
 }
+export const FIXED_METRIC_TIEBREAKS = Object.freeze([
+  'damage', 'kills', 'potential_damage', 'spotting_damage', 'citadel_hits', 'torpedo_hits', 'fires',
+]);

@@ -595,8 +595,8 @@ let firstScoreBusy = false;
 function localScoreFileError(error, { manualEntry = false } = {}) {
   const advice = manualEntry ? ' Enter the value from the game result screen instead.' : ' Check the file and battle ID, then try again.';
   switch (error?.message) {
-    case 'Choose a nonempty python.log file no larger than 16 MiB.':
-      return 'Choose a nonempty file named python.log that is 16 MiB or smaller.';
+    case 'Choose a nonempty Python log (python.log or a rotated copy) no larger than 16 MiB.':
+      return 'Choose python.log or a rotated log such as python_1.log, up to 16 MiB.';
     case 'The selected python.log is not valid UTF-8. Choose the original file.':
       return 'This python.log has invalid text encoding. Choose the original game log.' + advice;
     case 'The battle log contains an oversized record.':

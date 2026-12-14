@@ -3125,7 +3125,16 @@ async function loadFixtures({afterSave=false}={}){
     byId('fixture-config').hidden=Boolean(data.state);
     byId('fixture-configure').disabled=!data.tournamentPolicy;
     if(!data.tournamentPolicy) byId('fixture-status').textContent='The approved event settings do not contain a complete structured tournament policy.';
-    for(const row of data.standings){const li=document.createElement('li');li.textContent=row.rank+'. '+row.id+' · '+row.points+' points · '+row.wins+' wins, '+row.losses+' losses, '+row.draws+' draws';list.append(li);}
+    const metricLabels = { damage: 'Damage', kills: 'Kills', potential_damage: 'Potential damage',
+      spotting_damage: 'Spotting damage', citadel_hits: 'Citadel hits', torpedo_hits: 'Torpedo hits', fires: 'Fires' };
+    for (const row of data.standings) {
+      const li = document.createElement('li');
+      li.textContent = row.rank+'. '+row.id+' · '+row.points+' points · '+row.wins+' wins, '+row.losses+' losses, '+row.draws+' draws';
+      const usedMetrics = row.tiebreaks.filter(item => item.separated && Object.hasOwn(metricLabels, item.rule));
+      if (usedMetrics.length) li.textContent += ' · ' + usedMetrics.map(item => metricLabels[item.rule] + ': ' + item.value).join(', ');
+      if (row.pendingTiebreak) li.textContent += ' · Waiting for ' + metricLabels[row.pendingTiebreak];
+      list.append(li);
+    }
     if(data.state && !data.state.rounds.length && data.state.stageIndex===0){
       const seedList=document.createElement('ol');seedList.setAttribute('aria-label','Initial seed order');seedList.setAttribute('aria-live','polite');
       const savedSeeds=JSON.stringify(data.state.stageSeeds);
@@ -3152,6 +3161,48 @@ async function loadFixtures({afterSave=false}={}){
     if(data.state)for(const [roundIndex,round] of data.state.rounds.entries())for(const [index,match] of round.entries()){
       const li=document.createElement('li');li.textContent='Round '+(roundIndex+1)+': '+match.a+(match.b?' vs '+match.b:' · bye')+(match.outcome?' · '+match.outcome:' · pending');
       if(match.b&&!match.outcome){const result=document.createElement('select');result.dataset.fixtureDraft='true';result.required=true;result.setAttribute('aria-label','Verified outcome for '+match.a+' versus '+match.b);result.add(new Option('Choose verified outcome',''));result.add(new Option(match.a+' wins','a'));result.add(new Option(match.b+' wins','b'));result.add(new Option('Draw','draw'));const scoreA=document.createElement('input');scoreA.type='number';scoreA.min='0';scoreA.step='1';scoreA.required=true;scoreA.dataset.fixtureDraft='true';scoreA.placeholder=match.a+' points';scoreA.setAttribute('aria-label',match.a+' score');const scoreB=document.createElement('input');scoreB.type='number';scoreB.min='0';scoreB.step='1';scoreB.required=true;scoreB.dataset.fixtureDraft='true';scoreB.placeholder=match.b+' points';scoreB.setAttribute('aria-label',match.b+' score');const save=document.createElement('button');save.type='button';save.textContent='Record result';save.addEventListener('click',async()=>{if(version!==fixtureLoadVersion||!result.reportValidity()||!scoreA.reportValidity()||!scoreB.reportValidity())return;await saveFixture({action:'result',index,outcome:result.value,pointsA:scoreA.valueAsNumber,pointsB:scoreB.valueAsNumber,forfeit:false});});li.append(result,scoreA,scoreB,save);}
+      const order = data.state.policy.tiebreaks;
+      if (match.outcome && !match.bye && !data.state.finished && order.length && order.every(metric => Object.hasOwn(metricLabels, metric))) {
+        const controls = document.createElement('details');
+        const title = document.createElement('summary');
+        title.textContent = 'Tiebreaker values';
+        controls.append(title);
+        const sides = match.b ? [['metricsA', match.a], ['metricsB', match.b]] : [['metricsA', match.a]];
+        const fields = sides.map(([key, entrant]) => {
+          const group = document.createElement('fieldset');
+          const legend = document.createElement('legend');
+          legend.textContent = entrant;
+          group.append(legend);
+          const inputs = order.map(metric => {
+            const label = document.createElement('label');
+            label.textContent = metricLabels[metric];
+            const input = document.createElement('input');
+            input.type = 'number';
+            input.min = '0';
+            input.step = '1';
+            input.max = String(Number.MAX_SAFE_INTEGER);
+            input.value = match[key]?.[metric] ?? '';
+            input.dataset.fixtureDraft = 'true';
+            label.append(input);
+            group.append(label);
+            return [metric, input];
+          });
+          controls.append(group);
+          return [key, inputs];
+        });
+        const save = document.createElement('button');
+        save.type = 'button';
+        save.textContent = 'Save tiebreaker values';
+        save.addEventListener('click', () => {
+          if (version !== fixtureLoadVersion || fields.some(([, inputs]) => inputs.some(([, input]) => !input.reportValidity()))) return;
+          const values = Object.fromEntries(fields.map(([key, inputs]) => [key, Object.fromEntries(
+            inputs.filter(([, input]) => input.value !== '').map(([metric, input]) => [metric, input.valueAsNumber]),
+          )]));
+          void saveFixture({ action: 'tiebreak_metrics', roundIndex, index, ...values });
+        });
+        controls.append(save);
+        li.append(controls);
+      }
       list.append(li);
     }
     byId('fixture-advance').hidden=!data.state;

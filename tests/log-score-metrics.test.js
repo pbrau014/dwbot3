@@ -20,6 +20,16 @@ test('local log extraction returns only the requested field for the matching bat
   ], 'python.log'), 'damage', '42'), /conflicting scores/);
 });
 
+test('local score extraction accepts current result records in rotated logs', async () => {
+  const record = "[SysMessagesFactory] Got message: {'typeId': 5, 'data': {'arenaUniqueID': 42, 'damage': 61718, 'shipsKilled': 1}}, builder: game.SysMessagesSettings.BattleResultsMessageBuilder.BattleResultsMessageBuilder;";
+  const file = new File([record], 'python_1.log');
+  assert.deepEqual(await extractScoreFromLog(file, 'damage', '42'), { damage: 61718 });
+  assert.deepEqual(await extractScoreFromLog(file, 'kills', '42'), { kills: 1 });
+  assert.equal(await extractScoreFromLog(file, 'damage', '43'), null);
+  const other = new File([record.replace(/BattleResultsMessageBuilder/g, 'OtherBuilder')], 'python_1.log');
+  assert.equal(await extractScoreFromLog(other, 'damage', '42'), null);
+});
+
 test('score extraction never decodes unrelated log content', async () => {
   const scoreLine = "[SysMessagesFactory] Got message: {'type': 'BattleResults', 'data': {'arenaUniqueID': 42L, 'damage': 123}}";
   const unrelated = Uint8Array.from([0xff, 0xfe, 0x00, 0xc0, 0x0a]);

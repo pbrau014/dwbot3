@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { fixtureStandings } from './fixture-standings.js';
+import { FIXED_METRIC_TIEBREAKS, fixtureStandings } from './fixture-standings.js';
 
 const formats = new Set(['single_elimination', 'double_elimination', 'swiss', 'round_robin', 'cumulative']);
 function reject(message) { throw Object.assign(new Error(message), { status: 409 }); }
@@ -18,7 +18,9 @@ export function publishedFixturePolicy(input) {
       !['points','record'].includes(p.scoring) ||
       !['win','draw','loss','byePoints'].every(k => integer(p[k], -1000000, 1000000)) ||
       !(p.bestN === null || integer(p.bestN,1,100)) || !Array.isArray(p.tiebreaks) ||
-      new Set(p.tiebreaks).size !== p.tiebreaks.length || !p.tiebreaks.every(t => ['head_to_head','tied_record','differential','buchholz','omw'].includes(t)) ||
+      new Set(p.tiebreaks).size !== p.tiebreaks.length ||
+      !(p.tiebreaks.every(t => ['head_to_head','tied_record','differential','buchholz','omw'].includes(t)) ||
+        JSON.stringify(p.tiebreaks) === JSON.stringify(FIXED_METRIC_TIEBREAKS)) ||
       typeof p.drawSeed !== 'string' || !p.drawSeed.trim() || p.drawSeed.length > 100) reject('Review the published seeding, scoring and tie-break settings.');
   return { stages:p.stages.map(({format,rounds,advance})=>({format,rounds,advance})), seeding:p.seeding, placement:p.placement,
     reseed:p.reseed, separate:p.separate, resetFinal:p.resetFinal, lateEntry:p.lateEntry===true, scoring:p.scoring, win:p.win, draw:p.draw, loss:p.loss,
@@ -148,12 +150,33 @@ export function recordFixtureOutcome(state, input) {
       outcome:input.outcome,forfeit:input.forfeit}))};
 }
 
+export function recordFixtureTiebreakMetrics(state, input) {
+  const match = state.rounds[input.roundIndex]?.[input.index];
+  if (!match?.outcome || match.bye || !FIXED_METRIC_TIEBREAKS.includes(state.policy.tiebreaks[0])) {
+    reject('Choose a completed fixture that uses the fixed tiebreaker order.');
+  }
+  const sides = match.b === null ? ['metricsA'] : ['metricsA', 'metricsB'];
+  if (match.b === null && input.metricsB !== undefined) reject('An individual fixture has only one entrant.');
+  for (const side of sides) {
+    const values = input[side];
+    if (!values || typeof values !== 'object' || Array.isArray(values) ||
+        Object.entries(values).some(([metric, value]) => !FIXED_METRIC_TIEBREAKS.includes(metric) ||
+          !Number.isSafeInteger(value) || value < 0)) reject('Enter valid whole-number tiebreaker values.');
+  }
+  return { ...state, rounds: state.rounds.map((round, roundIndex) => roundIndex !== input.roundIndex ? round :
+    round.map((item, index) => index !== input.index ? item : {
+      ...item, ...Object.fromEntries(sides.map(side => [side, input[side]])),
+    })) };
+}
+
 export function advanceFixtureStage(state) {
   if (state.finished) reject('The tournament fixtures are already final.');
   const next=nextFixtureRound(state);
   if(next.length)return {...state,rounds:[...state.rounds,next]};
   const stage=state.policy.stages[state.stageIndex];
   const standings=fixtureStandings(state.stageSeeds,state.rounds,state.policy).filter(row=>!state.withdrawn.includes(row.id));
+  const pendingTiebreak = standings.find(row => row.pendingTiebreak)?.pendingTiebreak;
+  if (pendingTiebreak) reject('Complete the missing tiebreaker metric before finalizing this stage: ' + pendingTiebreak);
   const final=state.rounds.at(-1)?.find(match=>['upper','final','reset'].includes(match.lane)&&!match.bye);
   const elimination=stage.format.endsWith('_elimination');
   const champion=elimination&&final?(final.outcome==='a'?final.a:final.b):null;

@@ -1,4 +1,5 @@
 import { publishedFixturePolicy } from './published-fixtures.js';
+import { FIXED_METRIC_TIEBREAKS } from './fixture-standings.js';
 
 export function parsePublishedTournamentPolicy(value) {
   if (typeof value !== 'string' || !value.trim()) return null;
@@ -17,5 +18,5 @@ export function compileTournamentPolicy(answers) {
   const raw = advancementText || seedingText;
   const policy = parsePublishedTournamentPolicy(raw);
   if (!policy) return Object.freeze({ status: 'needs_structured_published_policy', policy: null });
-  return Object.freeze({ status: 'host_review_required', policy });
+  return Object.freeze({ status: 'host_review_required', policy: { ...policy, tiebreaks: FIXED_METRIC_TIEBREAKS } });
 }
