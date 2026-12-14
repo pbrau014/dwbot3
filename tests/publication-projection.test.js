@@ -480,3 +480,28 @@ test('participant projection separates aggregate round score details from per-ba
   assert.deepEqual(snapshot.standings[0].battleScores, []);
   assert.deepEqual(snapshot.standings[0].roundScores, [{ roundNumber: 1, scoreMicrounits: 2000000, calculatedAt: '2026-11-08T12:00:00.000Z' }]);
 });
+
+for (const scenario of [
+  {name:'newer scored record',status:'complete',at:'2026-11-08T12:01:00.000Z',score:true,total:4000000,count:1},
+  {name:'newer unscored record',status:'complete',at:'2026-11-08T12:01:00.000Z',score:false,total:0,count:0},
+  {name:'newer unresolved record',status:'review_required',at:'2026-11-08T12:01:00.000Z',score:false,total:0,count:0},
+  {name:'ambiguous equal-time record',status:'complete',at:'2026-11-08T12:00:00.000Z',score:false,total:0,count:0},
+  {name:'ambiguous equal-time scored record',status:'complete',at:'2026-11-08T12:00:00.000Z',score:true,total:0,count:0},
+]) test('current projection and judge targets exclude superseded scores: '+scenario.name,async()=>{
+  await withDatabase(async opened=>{
+    const ruleSet=seedEvent(opened),db=opened.db;
+    db.prepare("INSERT INTO reconciled_records(record_id,submission_id,record_schema_version,status,selected_at,reconciliation_method,reconciliation_version) VALUES('r2','s1','1',?,?,'synthetic','1')").run(scenario.status,scenario.at);
+    if(scenario.score)db.prepare("INSERT INTO score_results(score_result_id,event_id,submission_id,record_id,rule_set_id,calculation_version,inputs_sha256,structured_result_json,score_total_microunits,calculated_at) VALUES('sr2','e1','s1','r2',?,'v1',?,'{}',4000000,'2026-11-08T12:02:00.000Z')").run(ruleSet,'d'.repeat(64));
+    const repository=opened.repositories.publicTournamentProjection;
+    const rows=repository.getPublicProjectionRows({eventId:'e1'});
+    const standing=rows.standings.find(row=>row.participantKey==='p1');
+    assert.equal(standing.scoreTotalMicrounits,scenario.total);
+    assert.equal(standing.battleCount,scenario.count);
+    assert.equal(rows.battleScores.length,scenario.count);
+    assert.deepEqual(repository.getJudgeScoreTargets('e1').map(x=>x.id),scenario.count?['sr2']:[]);
+    const preview=createPublicTournamentProjectionService({repository}).buildPreview({eventId:'e1'});
+    assert.equal(preview.standings.find(row=>row.displayName==='Pilot One').scoreTotalMicrounits,scenario.total);
+    assert.equal(db.prepare("SELECT count(*) AS n FROM score_results WHERE score_result_id='sr1'").get().n,1);
+    assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(),[]);
+  });
+});

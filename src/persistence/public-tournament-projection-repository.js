@@ -29,6 +29,7 @@ export function createPublicTournamentProjectionRepository({ db } = {}) {
        JOIN events score_event ON score_event.event_id=sr.event_id AND score_event.scoring_rule_set_id=sr.rule_set_id
        JOIN scoring_rule_sets score_authority ON score_authority.rule_set_id=sr.rule_set_id AND score_authority.status='active'
        WHERE sr.event_id=? AND s.status='completed' AND rr.status IN ('complete','corrected') AND sr.calculated_at>=rr.selected_at
+       AND NOT EXISTS (SELECT 1 FROM reconciled_records newer WHERE newer.submission_id=rr.submission_id AND newer.record_id<>rr.record_id AND newer.selected_at>=rr.selected_at)
        AND NOT EXISTS (
          SELECT 1 FROM score_results round_result JOIN events current_event ON current_event.event_id=round_result.event_id AND current_event.scoring_rule_set_id=round_result.rule_set_id
          JOIN scoring_rule_sets active_rule ON active_rule.rule_set_id=round_result.rule_set_id AND active_rule.status='active'
@@ -57,6 +58,7 @@ export function createPublicTournamentProjectionRepository({ db } = {}) {
        JOIN events score_event ON score_event.event_id=sr.event_id AND score_event.scoring_rule_set_id=sr.rule_set_id
        JOIN scoring_rule_sets score_authority ON score_authority.rule_set_id=sr.rule_set_id AND score_authority.status='active'
        WHERE sr.event_id=? AND s.status='completed' AND rr.status IN ('complete','corrected') AND sr.calculated_at>=rr.selected_at
+       AND NOT EXISTS (SELECT 1 FROM reconciled_records newer WHERE newer.submission_id=rr.submission_id AND newer.record_id<>rr.record_id AND newer.selected_at>=rr.selected_at)
        AND NOT EXISTS (
          SELECT 1 FROM score_results round_result JOIN events current_event ON current_event.event_id=round_result.event_id AND current_event.scoring_rule_set_id=round_result.rule_set_id
          JOIN scoring_rule_sets active_rule ON active_rule.rule_set_id=round_result.rule_set_id AND active_rule.status='active'
