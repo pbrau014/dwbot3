@@ -408,3 +408,30 @@ test('relay retains and returns only the bounded participant status projection f
   }), /invalid_participant_operation_result/i);
   clock += 121000;
 });
+
+for (const status of ['complete','review_required']) test('participant status withholds all selected fields and score for ambiguous latest '+status, async()=>{
+  await withFixture(async ({opened,service})=>{
+    const db=opened.db;
+    db.prepare("INSERT INTO reconciled_records(record_id,submission_id,record_schema_version,status,selected_at,reconciliation_method,reconciliation_version) VALUES('record_2','submission_1','ten-field-v1',?,?,'synthetic-reviewed','v1')").run(status,now);
+    db.prepare("INSERT INTO reconciled_fields(record_id,field_name,selected_value_json,review_state) VALUES('record_2','damage','99999','populated')").run();
+    const result=await service.dispatch(request());
+    assert.equal(result.status,'completed');
+    assert.equal(result.result.resultStatus,'conflicted');
+    assert.deepEqual(result.result.fields,fields.map(([fieldName])=>({fieldName,reviewState:'absent',value:null})));
+    assert.deepEqual(result.result.score,{status:'not_calculated',totalMicrounits:null,calculatedAt:null});
+    assert.equal(db.prepare("SELECT count(*) AS n FROM score_results WHERE score_result_id='score_1'").get().n,1);
+    assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(),[]);
+    assert.equal(db.isTransaction,false);
+  });
+});
+
+for(const status of ['draft','retired'])test('participant status withholds score under '+status+' scoring authority',async()=>{
+  await withFixture(async ({opened,service})=>{
+    opened.db.prepare("UPDATE scoring_rule_sets SET status=? WHERE rule_set_id='rules'").run(status);
+    const result=await service.dispatch(request());
+    assert.equal(result.status,'completed');
+    assert.equal(result.result.resultStatus,'complete');
+    assert.deepEqual(result.result.score,{status:'needs_review',totalMicrounits:null,calculatedAt:'2026-11-09T16:31:00.000Z'});
+    assert.equal(opened.db.prepare("SELECT count(*) AS n FROM score_results WHERE score_result_id='score_1'").get().n,1);
+  });
+});

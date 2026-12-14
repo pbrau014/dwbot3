@@ -90,8 +90,8 @@ export function createSubmissionsRepository(opened) {
     'UPDATE submissions SET status = ? WHERE submission_id = ? AND status = ?',
   );
   const participantStatusSubmission = db.prepare(
-    'SELECT s.submission_id, s.status, s.received_at, e.scoring_rule_set_id FROM submissions s ' +
-    'JOIN events e ON e.event_id = s.event_id WHERE s.submission_id = ? AND s.event_id = ? AND s.participant_id = ? AND e.event_code = ?',
+    'SELECT s.submission_id, s.status, s.received_at, e.scoring_rule_set_id, rules.status AS scoring_rule_status FROM submissions s ' +
+    'JOIN events e ON e.event_id = s.event_id LEFT JOIN scoring_rule_sets rules ON rules.rule_set_id = e.scoring_rule_set_id WHERE s.submission_id = ? AND s.event_id = ? AND s.participant_id = ? AND e.event_code = ?',
   );
   const participantSubmissionList = db.prepare(
     'SELECT s.submission_id FROM submissions s JOIN events e ON e.event_id = s.event_id ' +
@@ -112,7 +112,7 @@ export function createSubmissionsRepository(opened) {
     'SELECT rr.record_id, rr.status, rr.selected_at FROM reconciled_records rr ' +
     'JOIN submissions s ON s.submission_id = rr.submission_id JOIN events e ON e.event_id = s.event_id ' +
     'WHERE s.submission_id = ? AND s.event_id = ? AND s.participant_id = ? AND e.event_code = ? ' +
-    'ORDER BY rr.selected_at DESC, rr.record_id DESC LIMIT 1',
+    'ORDER BY rr.selected_at DESC, rr.record_id DESC LIMIT 2',
   );
   const participantStatusFields = db.prepare(
     'SELECT field_name, selected_value_json, review_state FROM reconciled_fields WHERE record_id = ? ORDER BY field_name',
@@ -234,7 +234,7 @@ export function createSubmissionsRepository(opened) {
         return null;
       }
       if (!SUBMISSION_STATUS.has(submission.status)) throw new Error('Stored participant submission status is invalid.');
-      const record = participantStatusRecord.get(validSubmissionId, validEventId, validParticipantId, eventCode);
+      const [record, competing] = participantStatusRecord.all(validSubmissionId, validEventId, validParticipantId, eventCode);
       if (!record) {
         db.exec('COMMIT');
         return Object.freeze({
@@ -242,6 +242,18 @@ export function createSubmissionsRepository(opened) {
           receivedAt: submission.received_at,
           resultStatus: 'not_ready',
           fields: Object.freeze([]),
+          score: Object.freeze({ status: 'not_calculated', totalMicrounits: null, calculatedAt: null }),
+        });
+      }
+      // No participant-visible field or current score may be selected by an
+      // arbitrary record ID when two latest revisions share the same time.
+      if (competing && competing.selected_at === record.selected_at) {
+        db.exec('COMMIT');
+        return Object.freeze({
+          submissionStatus: submission.status,
+          receivedAt: submission.received_at,
+          resultStatus: 'conflicted',
+          fields: Object.freeze(FIELD_NAMES.map(fieldName => Object.freeze({ fieldName, reviewState: 'absent', value: null }))),
           score: Object.freeze({ status: 'not_calculated', totalMicrounits: null, calculatedAt: null }),
         });
       }
@@ -269,7 +281,7 @@ export function createSubmissionsRepository(opened) {
       let score = { status: 'not_calculated', totalMicrounits: null, calculatedAt: null };
       if (storedScore) {
         const current = submission.status === 'completed' && ['complete', 'corrected'].includes(record.status) &&
-          storedScore.rule_set_id === submission.scoring_rule_set_id && storedScore.calculated_at >= record.selected_at;
+          submission.scoring_rule_status === 'active' && storedScore.rule_set_id === submission.scoring_rule_set_id && storedScore.calculated_at >= record.selected_at;
         const storedTotal = Number(storedScore.score_total_microunits);
         if (current && !Number.isSafeInteger(storedTotal)) throw new Error('Stored participant score total is invalid.');
         score = {
