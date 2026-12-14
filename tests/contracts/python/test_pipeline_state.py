@@ -25,10 +25,26 @@ def test_canonical_workspace_remote_and_approval_lock() -> None:
     assert "GATE_3_IMPLEMENTATION_AUTHORIZED" in {approval["gate"] for approval in state["human_approvals"]}
 
 
-def test_current_stage_is_user_executed_with_gates_four_and_five_passed() -> None:
+def test_current_stage_has_matching_permission_and_recorded_implementation_approval() -> None:
     state = json.loads(STATE_PATH.read_text(encoding="utf-8"))
-    assert state["current_state"] == "STATE_5"
-    assert state["permission_mode"] == "USER_EXECUTED"
+    # The owner explicitly returned this project from STATE_5 to STATE_3.
+    # Historical gate receipts are not fresh acceptance of a later build.
+    permissions = {
+        "STATE_3": "AUTHORIZED_BRANCH_WRITE",
+        "STATE_4": "TEST_AND_SCRIPT_GEN",
+        "STATE_5": "USER_EXECUTED",
+    }
+    assert state["current_state"] in permissions
+    assert state["permission_mode"] == permissions[state["current_state"]]
+    assert any(
+        approval["gate"] == "GATE_3_IMPLEMENTATION_AUTHORIZED"
+        and approval["approved_by"] == "user"
+        for approval in state["human_approvals"]
+    )
+
+
+def test_historical_verification_and_host_approval_are_preserved() -> None:
+    state = json.loads(STATE_PATH.read_text(encoding="utf-8"))
     assert state["gates"]["GATE_3_IMPLEMENTATION_AUTHORIZED"] == "APPROVED"
     assert state["gates"]["GATE_4_OFFLINE_VERIFICATION_PASSED"] == "PASSED"
     assert state["gates"]["GATE_5_MANUAL_HOST_OPS_APPROVED"] == "PASSED"
