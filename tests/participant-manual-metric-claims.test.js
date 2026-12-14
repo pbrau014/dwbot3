@@ -12,13 +12,8 @@ import { startParticipantReadOnlyGatewayServer } from '../src/runtime/participan
 
 test('first log score is stored as one review claim, and retries reuse its receipt', async () => {
   await withDatabase(async (opened) => {
-    const intake = createParticipantLogScoreIntake({
-      ...opened,
-      repositories: {
-        ...opened.repositories,
-        eventGames: { getOccurrenceEvidencePolicy: () => ({ eventId: 'event', gameStatus: 'open', logScoreMetric: 'kills' }) },
-      },
-    }, () => new Date(now));
+    seedScoreGame(opened);
+    const intake = createParticipantLogScoreIntake(opened, () => new Date(now));
     const request = { eventId: 'event', participantId: 'pilot', submissionId: 'synthetic-first-score', gameId: 'game', scoreMetrics: { kills: 0 } };
     const receipt = await intake.forwardScore(request);
     assert.deepEqual(await intake.reconcileScore(request), receipt);
@@ -32,12 +27,8 @@ test('first log score is stored as one review claim, and retries reuse its recei
 test('normal startup accepts and persists a first score-only Reader submission without a replay receipt', async () => {
   await withDatabase(async (opened) => {
     let gatewayServer;
-    const eventGames = Object.freeze({
-      ...opened.repositories.eventGames,
-      getOccurrenceEvidencePolicy: ({ gameId }) => gameId === 'game'
-        ? { eventId: 'event', gameId, gameStatus: 'open', logScoreMetric: 'kills' } : null,
-    });
-    const runtimeOpened = { ...opened, repositories: { ...opened.repositories, eventGames } };
+    seedScoreGame(opened);
+    const runtimeOpened = opened;
     const evidenceItems = [
       'personal_score', 'team_score', 'detailed_report', 'credits_xp', 'replay', 'python_log',
     ].map((id) => ({ id, status: id === 'python_log' ? 'required' : 'not_collected' }));
@@ -120,6 +111,48 @@ test('normal startup accepts and persists a first score-only Reader submission w
     }
   });
 });
+
+
+test('score-only intake rejects out-of-round roster members without persisting a claim', async () => {
+  await withDatabase(async (opened) => {
+    seedScoreGame(opened);
+    const intake = createParticipantLogScoreIntake(opened, () => new Date(now));
+    const request = { eventId: 'event', participantId: 'pilot', submissionId: 'synthetic-eligibility-01', gameId: 'game', scoreMetrics: { kills: 0 } };
+    const count = () => opened.db.prepare("SELECT COUNT(*) AS n FROM submissions WHERE idempotency_key LIKE 'participant-log-score:%'").get().n;
+    opened.db.prepare("UPDATE event_participants SET first_eligible_round=2 WHERE event_id='event' AND participant_id='pilot'").run();
+    await assert.rejects(intake.forwardScore(request), { code: 'not_authorized' });
+    assert.equal(count(), 0);
+    assert.equal(opened.repositories.participantManualMetricClaims.listReviewQueue({ eventId: 'event' }).length, 0);
+
+    opened.db.prepare("UPDATE event_participants SET first_eligible_round=1,withdrawn_from_round=1 WHERE event_id='event' AND participant_id='pilot'").run();
+    await assert.rejects(intake.forwardScore(request), { code: 'not_authorized' });
+    assert.equal(count(), 0);
+
+    opened.db.prepare("UPDATE event_participants SET withdrawn_from_round=NULL WHERE event_id='event' AND participant_id='pilot'").run();
+    const receipt = await intake.forwardScore(request);
+    assert.equal(receipt.status, 'score_received');
+    assert.equal(count(), 1);
+
+    opened.db.prepare("UPDATE event_participants SET withdrawn_from_round=1 WHERE event_id='event' AND participant_id='pilot'").run();
+    assert.deepEqual(await intake.reconcileScore(request), receipt);
+    await assert.rejects(intake.forwardScore({ ...request, submissionId: 'synthetic-eligibility-02' }), { code: 'not_authorized' });
+    await assert.rejects(intake.forwardScore({ ...request, gameId: 'missing-game' }), /cannot submit a score/);
+    assert.equal(count(), 1);
+    assert.equal(opened.repositories.participantManualMetricClaims.listReviewQueue({ eventId: 'event' }).length, 1);
+  });
+});
+
+function seedScoreGame(opened) {
+  // Test the real occurrence repository and foreign-key scoped schedule,
+  // rather than replacing the occurrence policy with a permissive stub.
+  const db = opened.db;
+  const hash = 'a'.repeat(64);
+  db.prepare("INSERT INTO organizer_setup_drafts(setup_draft_id,registry_version,answers_json,status,created_by,updated_by,created_at,updated_at,completed_for_review_at) VALUES('score-draft','v1','{}','complete_for_host_review','synthetic-admin','synthetic-admin',?,?,?)").run(now, now, now);
+  db.prepare("INSERT INTO organizer_setup_reviews(review_id,setup_draft_id,draft_revision,registry_version,source_rule_catalog_version,artifact_sha256,decision,reviewer_identity,reviewed_at) VALUES('score-review','score-draft',1,'v1','v1',?,'approved_for_prerequisites','synthetic-admin',?)").run(hash, now);
+  db.prepare("INSERT INTO organizer_setup_readiness_confirmations(confirmation_id,setup_draft_id,draft_revision,registry_version,source_rule_catalog_version,artifact_sha256,review_id,readiness_fingerprint,confirmed_by,confirmed_at) VALUES('score-confirmation','score-draft',1,'v1','v1',?,'score-review',?,'synthetic-admin',?)").run(hash, hash, now);
+  db.prepare("INSERT INTO event_configuration_versions(event_configuration_id,event_id,configuration_version,setup_confirmation_id,configuration_json,configuration_sha256,activated_by,activated_at,amendment_reason) VALUES('score-config','event',1,'score-confirmation','{}',?,'synthetic-admin',?,'Test configuration')").run(hash, now);
+  db.prepare("INSERT INTO event_games(game_id,event_id,event_configuration_id,round_number,game_number,score_kind,starts_at,ends_at,map_name,battle_mode,status,created_at,primary_metric) VALUES('game','event','score-config',1,1,'kills',?,?,'Synthetic map','training','open',?,'kills')").run(now, '2026-11-12T16:00:00.000Z', now);
+}
 
 const now = '2026-11-12T15:00:00.000Z';
 

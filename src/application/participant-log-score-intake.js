@@ -1,10 +1,23 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { validateLogScoreMetrics } from '../scoring/metric-catalog.js';
+import { fourNightScoringRosterPredicate } from '../persistence/scoring-roster.js';
 
 /** Persist only the submitted metric, pending the existing administrator review. */
 export function createParticipantLogScoreIntake(opened, now = () => new Date()) {
   const { submissions, eventGames, participantManualMetricClaims } = opened.repositories;
   const participantIdentity = opened.db.prepare("SELECT discord_user_id FROM participants WHERE participant_id=? AND deletion_state='active'");
+  // Resolve eligibility from the persisted event/game and the same roster rules
+  // used by scoring. Do not trust a caller-supplied round or team identity.
+  const eligibleOccurrence = opened.db.prepare(`SELECT 1 FROM event_games g
+    JOIN event_configuration_versions c ON c.event_configuration_id=g.event_configuration_id AND c.event_id=g.event_id
+    JOIN event_participants ep ON ep.event_id=g.event_id
+    JOIN participants p ON p.participant_id=ep.participant_id
+    WHERE g.event_id=? AND g.game_id=? AND ep.participant_id=?
+      AND g.status IN ('open','closed') AND p.deletion_state='active'
+      AND ep.event_role IN ('participant','captain')
+      AND ep.first_eligible_round<=g.round_number
+      AND (ep.withdrawn_from_round IS NULL OR ep.withdrawn_from_round>g.round_number)
+      AND ${fourNightScoringRosterPredicate('ep','p')}`);
   function forwardScore({ eventId, participantId, submissionId, gameId, scoreMetrics, replay }) {
     if (replay) throw new Error('Submit replay evidence separately.');
     return opened.writeQueue.run(() => {
@@ -27,6 +40,12 @@ export function createParticipantLogScoreIntake(opened, now = () => new Date()) 
           throw new Error('This submission reference was already used for different score data.');
         }
         if (!previous) {
+          // Revalidate inside the write transaction before creating a claim.
+          // An identical already-received request remains a receipt retry,
+          // not a new result after a subsequent roster change.
+          if (!eligibleOccurrence.get(eventId, gameId, participantId)) {
+            throw Object.assign(new Error('This participant is not eligible for the selected scheduled game.'), { code: 'not_authorized' });
+          }
           submissions.createReceived({ submissionId: id, eventId, participantId, idempotencyKey: key, receivedAt, eventMetadata: metadata, insideTransaction: true });
           submissions.updateStatus({ submissionId: id, expectedStatus: 'received', nextStatus: 'processing' });
           participantManualMetricClaims.recordClaims({
