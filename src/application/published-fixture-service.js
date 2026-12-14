@@ -3,6 +3,7 @@ import { advanceFixtureStage, initialSeeds, publishedFixturePolicy, recordFixtur
 import { fixtureStandings } from '../domain/fixture-standings.js';
 import { createFixtureBindingRepository } from '../persistence/fixture-binding-repository.js';
 import { createAcceptedFixtureResultReader } from '../persistence/accepted-fixture-result-reader.js';
+import { createAcceptedPythonLogProvenanceReader } from '../persistence/accepted-python-log-provenance.js';
 import { fourNightScoringRosterPredicate } from '../persistence/scoring-roster.js';
 
 export function createPublishedFixtureService({db}) {
@@ -41,6 +42,15 @@ export function createPublishedFixtureService({db}) {
   function verifyAcceptedGameResult(input) { return acceptedResults().verify(input); }
   function inspectOpeningBoundResult(input) { return acceptedResults().inspectOpeningBound(input); }
   function verifyOpeningBoundResult(input) { return acceptedResults().verifyOpeningBound(input); }
+  let logProvenanceReader;
+  function logProvenance() {
+    logProvenanceReader ??= createAcceptedPythonLogProvenanceReader({db,inspectOpeningBound:inspectOpeningBoundResult});
+    return logProvenanceReader;
+  }
+  function inspectOpeningBoundLogMetric(input) { return logProvenance().inspect(input); }
+  function verifyOpeningBoundLogMetric(input) { return logProvenance().verify(input); }
+  function inspectArenaBoundLogMetric(input) { return logProvenance().inspectArenaBound(input); }
+  function verifyArenaBoundLogMetric(input) { return logProvenance().verifyArenaBound(input); }
   function read(eventId) {
     const row=latest.get(eventId);
     const tournamentPolicy=approvedPolicy(eventId);
@@ -125,5 +135,5 @@ export function createPublishedFixtureService({db}) {
       return gameBinding?{...result,gameBinding,reused:false}:result;
     } catch(error) {db.exec('ROLLBACK');throw error;}
   }
-  return {read,change,resolveGameBinding,inspectAcceptedGameResult,verifyAcceptedGameResult,inspectOpeningBoundResult,verifyOpeningBoundResult};
+  return {read,change,resolveGameBinding,inspectAcceptedGameResult,verifyAcceptedGameResult,inspectOpeningBoundResult,verifyOpeningBoundResult,inspectOpeningBoundLogMetric,verifyOpeningBoundLogMetric,inspectArenaBoundLogMetric,verifyArenaBoundLogMetric};
 }
