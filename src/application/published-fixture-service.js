@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { advanceFixtureStage, initialSeeds, publishedFixturePolicy, recordFixtureOutcome, recordFixtureTiebreakMetrics } from '../domain/published-fixtures.js';
 import { fixtureStandings } from '../domain/fixture-standings.js';
 import { createFixtureBindingRepository } from '../persistence/fixture-binding-repository.js';
+import { createAcceptedFixtureResultReader } from '../persistence/accepted-fixture-result-reader.js';
 import { fourNightScoringRosterPredicate } from '../persistence/scoring-roster.js';
 
 export function createPublishedFixtureService({db}) {
@@ -31,6 +32,13 @@ export function createPublishedFixtureService({db}) {
   // Internal resolver: caller must hold the shared write transaction, and must
   // separately verify the accepted submission and its policy revision.
   function resolveGameBinding(input) { return bindings().resolve(input); }
+  let acceptedResultReader;
+  function acceptedResults() {
+    acceptedResultReader ??= createAcceptedFixtureResultReader({db,resolveBinding:resolveGameBinding});
+    return acceptedResultReader;
+  }
+  function inspectAcceptedGameResult(input) { return acceptedResults().inspect(input); }
+  function verifyAcceptedGameResult(input) { return acceptedResults().verify(input); }
   function read(eventId) {
     const row=latest.get(eventId);
     const tournamentPolicy=approvedPolicy(eventId);
@@ -115,5 +123,5 @@ export function createPublishedFixtureService({db}) {
       return gameBinding?{...result,gameBinding,reused:false}:result;
     } catch(error) {db.exec('ROLLBACK');throw error;}
   }
-  return {read,change,resolveGameBinding};
+  return {read,change,resolveGameBinding,inspectAcceptedGameResult,verifyAcceptedGameResult};
 }

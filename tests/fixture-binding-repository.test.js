@@ -165,3 +165,91 @@ test('individual cumulative fixtures retain one distinct participant binding for
  db.exec("INSERT INTO current_tournament_decisions VALUES('E','disqualify','P')");
  assert.throws(()=>tx(()=>store.resolve(r)),{code:'not_eligible'});
 });
+
+// Accepted result scope and revision are read from the database, not the Reader.
+function acceptedSetup(t) {
+ const ctx=setup(t), {db,service}=ctx;
+ const binding=service.change('E',{action:'bind_game',revision:2,gameId:'G',roundIndex:0,index:0,reason:'Fixture assignment'},{role:'administrator',identity:'synthetic-admin'}).gameBinding;
+ db.exec(`UPDATE event_games SET status='open' WHERE game_id='G';
+ CREATE TABLE submissions(submission_id TEXT PRIMARY KEY,event_id TEXT,participant_id TEXT,status TEXT,event_metadata_json TEXT);
+ CREATE TABLE submission_game_assignments(submission_id TEXT PRIMARY KEY,game_id TEXT,assignment_method TEXT,assigned_by TEXT,assigned_at TEXT,evidence_reference TEXT);
+ CREATE TABLE reconciled_records(record_id TEXT PRIMARY KEY,submission_id TEXT,record_schema_version TEXT,status TEXT,selected_at TEXT,reconciliation_method TEXT,reconciliation_version TEXT,required_fields_json TEXT);
+ CREATE TABLE reconciled_fields(record_id TEXT,field_name TEXT,selected_value_json TEXT,review_state TEXT,selected_candidate_id TEXT,selected_replay_candidate_id TEXT,selected_python_log_candidate_id TEXT,selected_correction_id TEXT,PRIMARY KEY(record_id,field_name));
+ CREATE TABLE event_game_evidence_policies(game_id TEXT PRIMARY KEY,policy_version INTEGER,statuses_json TEXT);
+ INSERT INTO submissions VALUES('S','E','P','completed','{"occurrence_game_id":"G"}');
+ INSERT INTO submission_game_assignments VALUES('S','G','verified_schedule_match','operator','2026-12-14T19:00:00.000Z','run-1');
+ INSERT INTO reconciled_records VALUES('R1','S','v1','complete','2026-12-14T19:01:00.000Z','review','v1','["damage"]');
+ INSERT INTO reconciled_fields VALUES('R1','damage','0','populated',NULL,'candidate-1',NULL,NULL);
+ INSERT INTO event_game_evidence_policies VALUES('G',1,'[]');`);
+ return {...ctx,input:{eventId:'E',gameId:'G',fixtureKey:binding.fixtureKey,expectedRevision:3,submissionId:'S',recordId:'R1'}};
+}
+
+test('accepted result inspection requires persisted completed assigned submission and authoritative participant side',t=>{
+ const {db,service,tx,input}=acceptedSetup(t);
+ assert.throws(()=>service.inspectAcceptedGameResult(input),{code:'transaction_required'});
+ const result=tx(()=>service.inspectAcceptedGameResult({...input,participantId:'Q',side:'b'}));
+ assert.equal(result.participantId,'P'); assert.equal(result.side,'a'); assert.equal(result.measurementScope,'participant');
+ assert.equal(result.recordId,'R1'); assert.match(result.resultRevision,/^[a-f0-9]{64}$/);
+ assert.equal(result.observedEvidencePolicyVersion,1);
+ assert.equal(Object.hasOwn(result,'fields'),false); // no raw values exposed by identity gate
+ assert.deepEqual(tx(()=>service.verifyAcceptedGameResult({...input,expectedResultRevision:result.resultRevision})),result);
+ assert.throws(()=>tx(()=>service.verifyAcceptedGameResult(input)),{code:'result_revision_required'});
+ assert.throws(()=>tx(()=>service.inspectAcceptedGameResult({...input,gameId:'G2'})),{code:'accepted_submission_scope_mismatch'});
+ db.exec("UPDATE submissions SET status='review_required' WHERE submission_id='S'");
+ assert.throws(()=>tx(()=>service.inspectAcceptedGameResult(input)),{code:'accepted_submission_scope_mismatch'});
+});
+
+test('newer or ambiguous records cannot reuse a stale acceptance identity',t=>{
+ const {db,service,tx,input}=acceptedSetup(t);
+ const prior=tx(()=>service.inspectAcceptedGameResult(input));
+ db.exec("INSERT INTO reconciled_records SELECT 'R2',submission_id,record_schema_version,'incomplete','2026-12-14T19:02:00.000Z',reconciliation_method,reconciliation_version,required_fields_json FROM reconciled_records WHERE record_id='R1'");
+ assert.throws(()=>tx(()=>service.verifyAcceptedGameResult({...input,expectedResultRevision:prior.resultRevision})),{code:'stale_result_record'});
+ db.exec("UPDATE reconciled_records SET selected_at='2026-12-14T19:01:00.000Z' WHERE record_id='R2'");
+ assert.throws(()=>tx(()=>service.inspectAcceptedGameResult(input)),{code:'ambiguous_result_revision'});
+});
+
+test('correction provenance and current evidence policy changes invalidate the review token',t=>{
+ const {db,service,tx,input}=acceptedSetup(t);
+ const before=tx(()=>service.inspectAcceptedGameResult(input));
+ db.exec("UPDATE reconciled_fields SET selected_value_json='5',selected_replay_candidate_id=NULL,selected_correction_id='correction-1',review_state='human_reviewed' WHERE record_id='R1'; UPDATE reconciled_records SET status='corrected',selected_at='2026-12-14T19:02:00.000Z' WHERE record_id='R1'");
+ assert.throws(()=>tx(()=>service.verifyAcceptedGameResult({...input,expectedResultRevision:before.resultRevision})),{code:'stale_result_revision'});
+ const corrected=tx(()=>service.inspectAcceptedGameResult(input));
+ assert.notEqual(corrected.resultRevision,before.resultRevision);
+ db.exec("UPDATE event_game_evidence_policies SET policy_version=2 WHERE game_id='G'");
+ assert.throws(()=>tx(()=>service.verifyAcceptedGameResult({...input,expectedResultRevision:corrected.resultRevision})),{code:'stale_result_revision'});
+});
+
+test('accepted record must have known reviewed required fields, and metadata must agree with game',t=>{
+ const {db,service,tx,input}=acceptedSetup(t);
+ db.exec("UPDATE reconciled_fields SET selected_value_json=NULL,review_state='absent' WHERE record_id='R1'");
+ assert.throws(()=>tx(()=>service.inspectAcceptedGameResult(input)),{code:'required_result_field_unavailable'});
+ db.exec("UPDATE reconciled_fields SET selected_value_json='0',review_state='populated' WHERE record_id='R1'; UPDATE submissions SET event_metadata_json='{"+ '"occurrence_game_id":"G2"'+"}' WHERE submission_id='S'");
+ assert.throws(()=>tx(()=>service.inspectAcceptedGameResult(input)),{code:'accepted_submission_scope_mismatch'});
+});
+
+test('legacy null occurrence uses the persisted assignment rather than assuming a game',t=>{
+ const {db,service,tx,input}=acceptedSetup(t);
+ db.prepare('UPDATE submissions SET event_metadata_json=? WHERE submission_id=?').run('{"occurrence_game_id":null}','S');
+ assert.equal(tx(()=>service.inspectAcceptedGameResult(input)).gameId,'G');
+ db.exec("DELETE FROM submission_game_assignments WHERE submission_id='S'");
+ assert.throws(()=>tx(()=>service.inspectAcceptedGameResult(input)),{code:'accepted_submission_scope_mismatch'});
+});
+
+test('field lineage is covered by result revision even when the value and timestamp do not change',t=>{
+ const {db,service,tx,input}=acceptedSetup(t);
+ const first=tx(()=>service.inspectAcceptedGameResult(input));
+ db.exec("UPDATE reconciled_fields SET selected_replay_candidate_id='candidate-2' WHERE record_id='R1'");
+ assert.throws(()=>tx(()=>service.verifyAcceptedGameResult({...input,expectedResultRevision:first.resultRevision})),{code:'stale_result_revision'});
+ const second=tx(()=>service.inspectAcceptedGameResult(input));
+ assert.notEqual(second.resultRevision,first.resultRevision);
+ assert.equal(service.read('E').revision,3);
+ assert.equal(db.prepare('SELECT COUNT(*) AS n FROM admin_audit_events').get().n,1);
+});
+
+test('stale fixture revision cannot be bypassed by a valid accepted result',t=>{
+ const {service,tx,input,add,match}=acceptedSetup(t);
+ const result=tx(()=>service.inspectAcceptedGameResult(input));
+ add(4,[[match]]);
+ assert.throws(()=>tx(()=>service.verifyAcceptedGameResult({...input,expectedResultRevision:result.resultRevision})),{code:'stale_fixture_revision'});
+ assert.throws(()=>tx(()=>service.verifyAcceptedGameResult({...input,expectedRevision:4,expectedResultRevision:result.resultRevision})),{code:'stale_result_revision'});
+});
