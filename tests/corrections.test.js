@@ -227,3 +227,54 @@ test('correction service rejects missing authority, fields, reasons, and non-JSO
     assert.equal(opened.db.prepare('SELECT COUNT(*) AS count FROM human_corrections').get().count, 0);
   });
 });
+
+for (const [name, newerAt, newerStatus] of [
+  ['superseded by a newer completed result', '2026-11-08T12:05:00.000Z', 'complete'],
+  ['superseded by a newer unresolved result', '2026-11-08T12:05:00.000Z', 'review_required'],
+  ['ambiguous equal-time result revision', '2026-11-08T12:00:00.000Z', 'complete'],
+]) {
+  test('correction refuses a record ' + name + ' without changing history or publication', async () => {
+    await withFixture(async ({ opened }) => {
+      const db = opened.db;
+      db.exec("UPDATE reconciled_records SET status='complete' WHERE record_id='record'");
+      db.prepare("INSERT INTO reconciled_records (record_id,submission_id,record_schema_version,status,selected_at,reconciliation_method,reconciliation_version) VALUES ('record-new','submission','ten-field-v1',?,?,'synthetic-selected-manual-review','v1')").run(newerStatus,newerAt);
+      db.prepare("INSERT INTO reconciled_fields(record_id,field_name,selected_value_json,review_state) VALUES('record-new','player',?,'populated')").run(JSON.stringify('New Pilot'));
+      opened.repositories.publicationOutbox.configureFeedTarget({eventId:'event',endpoint:'https://feed.example',now:'2026-11-08T12:30:00.000Z'});
+      opened.repositories.publicationOutbox.configureDiscordPublication({publicationId:'stale-correction-pub',eventId:'event',channelId:'333333333333333333',now:'2026-11-08T12:30:00.000Z'});
+      const snapshot = () => ({
+        records: db.prepare("SELECT * FROM reconciled_records WHERE submission_id='submission' ORDER BY record_id").all(),
+        fields: db.prepare("SELECT * FROM reconciled_fields ORDER BY record_id,field_name").all(),
+        corrections: db.prepare('SELECT * FROM human_corrections ORDER BY correction_id').all(),
+        audit: db.prepare("SELECT * FROM admin_audit_events WHERE action='correction.applied'").all(),
+        feed: db.prepare("SELECT source_version FROM participant_feed_targets WHERE event_id='event'").get(),
+        discord: db.prepare("SELECT source_version FROM discord_publications WHERE publication_id='stale-correction-pub'").get(),
+        feedJobs: db.prepare("SELECT * FROM participant_feed_outbox WHERE event_id='event' ORDER BY feed_job_id").all(),
+        discordJobs: db.prepare("SELECT * FROM discord_publication_outbox WHERE publication_id='stale-correction-pub' ORDER BY outbox_id").all(),
+      });
+      const before = snapshot();
+      const corrections = createCorrectionService({opened,reconciliationMethod:'synthetic-selected-manual-review',now:()=> '2026-11-08T13:00:00.000Z'});
+      await assert.rejects(corrections.applyCorrection({recordId:'record',fieldName:'player',correctedValue:'Wrong historical revision',reason:'Synthetic stale target',actor:{identity:'discord-admin',role:'administrator',participantId:'admin'}}),/stale|ambiguous|latest|current/i);
+      assert.deepEqual(snapshot(),before);
+      assert.equal(db.isTransaction,false);
+    });
+  });
+}
+
+test('repository exact correction receipt survives supersession without rewriting history', async () => {
+  await withFixture(async ({opened}) => {
+    const db=opened.db, repository=opened.repositories.corrections;
+    db.exec("UPDATE reconciled_records SET status='complete' WHERE record_id='record'");
+    const request={correctionId:'synthetic-receipt',recordId:'record',fieldName:'player',priorValueJson:JSON.stringify('Original Pilot'),correctedValueJson:JSON.stringify('Corrected Pilot'),actorIdentity:'discord-p1',actorRole:'participant',reason:'Synthetic receipt proof',correctedAt:'2026-11-08T13:00:00.000Z',participantIdempotencyKey:'synthetic-correction-receipt-1',participantRequestHash:'a'.repeat(64)};
+    const first=repository.applyCorrection(request);
+    db.exec("INSERT INTO reconciled_records(record_id,submission_id,record_schema_version,status,selected_at,reconciliation_method,reconciliation_version) VALUES('record-new','submission','ten-field-v1','complete','2026-11-08T14:00:00.000Z','synthetic-selected-manual-review','v1')");
+    const history=()=>db.prepare('SELECT * FROM reconciled_records ORDER BY record_id').all();
+    const before=history();
+    const retry=repository.applyCorrection({...request,correctionId:'synthetic-retry',priorValueJson:request.correctedValueJson});
+    assert.equal(retry.reused,true);
+    assert.equal(retry.correctionId,first.correctionId);
+    assert.throws(()=>repository.applyCorrection({...request,correctionId:'synthetic-conflict',correctedValueJson:JSON.stringify('Conflicting Pilot')}),/idempotency conflict/i);
+    assert.deepEqual(history(),before);
+    assert.equal(db.prepare('SELECT COUNT(*) AS n FROM human_corrections').get().n,1);
+    assert.equal(db.isTransaction,false);
+  });
+});

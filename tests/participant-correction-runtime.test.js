@@ -97,3 +97,23 @@ test('another participant cannot correct this participant’s submission', async
     assert.equal(opened.db.prepare("SELECT selected_value_json FROM reconciled_fields WHERE record_id = 'record' AND field_name = 'damage'").get().selected_value_json, '12000');
   });
 });
+
+test('interrupted correction receipt survives a newer result without reapplying to either record', async () => {
+  await withFixture(async ({opened,service,discordCalls}) => {
+    await assert.rejects(service.dispatch(request()), /synthetic receipt interruption/);
+    const db=opened.db;
+    db.prepare("INSERT INTO reconciled_records(record_id,submission_id,record_schema_version,status,selected_at,reconciliation_method,reconciliation_version) VALUES('record-new','submission_1','ten-field-v1','complete','2026-11-09T13:00:00.000Z','synthetic-selected-manual-review','v1')").run();
+    db.prepare("INSERT INTO reconciled_fields(record_id,field_name,selected_value_json,review_state) VALUES('record-new','damage','20000','populated')").run();
+    const snapshot=()=>({
+      records:db.prepare('SELECT * FROM reconciled_records ORDER BY record_id').all(),
+      fields:db.prepare('SELECT * FROM reconciled_fields ORDER BY record_id,field_name').all(),
+      corrections:db.prepare('SELECT * FROM human_corrections ORDER BY correction_id').all(),
+    });
+    const before=snapshot();
+    const retry=request({requestId:'act_fedcba9876543210fedcba9876543210'});
+    assert.deepEqual(await service.dispatch(retry),{status:'completed',result:{correctionRecorded:true}});
+    assert.deepEqual(snapshot(),before);
+    assert.equal(opened.repositories.participantActionReceipts.findByActionId({actionId:retry.requestId}).outcomeCode,'corrected');
+    assert.deepEqual(discordCalls,[]);
+  },{failFirstReceipt:true});
+});

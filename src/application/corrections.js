@@ -132,7 +132,7 @@ export function createCorrectionService({
     if (actor.role !== 'participant' || actor.participantId !== participantId) {
       throw Object.assign(new Error('Participant correction is not authorized.'), { code: 'not_authorized' });
     }
-    const target = repository.findParticipantRecordForSubmission({ eventId, participantId, submissionId });
+    const target = repository.findParticipantRecordForSubmission({ eventId, participantId, submissionId, participantIdempotencyKey: idempotencyKey });
     if (!target) throw Object.assign(new Error('A completed result for this participant submission is not available.'), { code: 'not_authorized' });
     return applyCorrection({
       recordId: target.recordId, fieldName, correctedValue, reason, actor,

@@ -44,6 +44,12 @@ export function createCorrectionsRepository(opened) {
     "WHERE s.submission_id = ? AND s.event_id = ? AND s.participant_id = ? AND rr.status IN ('complete', 'corrected') " +
     'ORDER BY rr.selected_at DESC, rr.record_id LIMIT 2',
   );
+  const participantReceiptTarget = db.prepare(
+    "SELECT h.record_id FROM human_corrections h JOIN reconciled_records rr ON rr.record_id = h.record_id " +
+    "JOIN submissions s ON s.submission_id = rr.submission_id " +
+    "WHERE h.participant_idempotency_key = ? AND h.actor_role = 'participant' " +
+    'AND s.submission_id = ? AND s.event_id = ? AND s.participant_id = ?',
+  );
   const participantCorrectionByIdempotency = db.prepare(
     'SELECT correction_id, record_id, field_name, prior_value_json, corrected_value_json, actor_identity, actor_role, reason, corrected_at, participant_request_hash ' +
     'FROM human_corrections WHERE participant_idempotency_key = ?',
@@ -55,6 +61,11 @@ export function createCorrectionsRepository(opened) {
   const updateField = db.prepare(
     "UPDATE reconciled_fields SET selected_value_json = ?, selected_candidate_id = NULL, selected_replay_candidate_id = NULL, selected_python_log_candidate_id = NULL, selected_correction_id = ?, review_state = 'human_reviewed' " +
     'WHERE record_id = ? AND field_name = ? AND selected_value_json IS ?',
+  );
+  const currentRecordRevisions = db.prepare(
+    'SELECT record_id, selected_at FROM reconciled_records WHERE submission_id = ' +
+    '(SELECT submission_id FROM reconciled_records WHERE record_id = ?) ' +
+    'ORDER BY selected_at DESC, record_id DESC LIMIT 2',
   );
   const recordFreshness = db.prepare(
     'SELECT rr.selected_at, MAX(sr.calculated_at) AS latest_score_at FROM reconciled_records rr ' +
@@ -75,10 +86,19 @@ export function createCorrectionsRepository(opened) {
     }) : null;
   }
 
-  function findParticipantRecordForSubmission({ eventId, participantId, submissionId } = {}) {
+  function findParticipantRecordForSubmission({ eventId, participantId, submissionId, participantIdempotencyKey = null } = {}) {
     const eventKey = validId(eventId, 'event ID');
     const participantKey = validId(participantId, 'participant ID');
     const submissionKey = validId(submissionId, 'submission ID');
+    // Recover the original scoped target before resolving a new write. The
+    // applyCorrection receipt check still verifies the exact request and actor.
+    if (participantIdempotencyKey !== null) {
+      if (typeof participantIdempotencyKey !== 'string' || !/^[A-Za-z0-9_-]{16,100}$/.test(participantIdempotencyKey)) {
+        throw new Error('Participant correction idempotency key is invalid.');
+      }
+      const receipt = participantReceiptTarget.get(participantIdempotencyKey, submissionKey, eventKey, participantKey);
+      if (receipt) return Object.freeze({ recordId: receipt.record_id });
+    }
     const rows = participantSubmissionRecords.all(submissionKey, eventKey, participantKey);
     return rows.length === 1 ? Object.freeze({ recordId: rows[0].record_id }) : null;
   }
@@ -128,6 +148,15 @@ export function createCorrectionsRepository(opened) {
           return Object.freeze({ correctionId: existing.correction_id, priorValueJson: existing.prior_value_json,
             correctedValueJson: existing.corrected_value_json, correctedAt: existing.corrected_at, reused: true });
         }
+      }
+      // Check the latest revision across all record statuses inside the write
+      // transaction. An exact durable receipt above is a read, not a new correction.
+      const [current, competing] = currentRecordRevisions.all(recordKey);
+      if (!current || current.record_id !== recordKey) throw new Error('Correction target is not the current reconciled record.');
+      validUtc(current.selected_at);
+      if (competing) {
+        validUtc(competing.selected_at);
+        if (competing.selected_at === current.selected_at) throw new Error('Correction target has an ambiguous current record revision.');
       }
       db.prepare('INSERT INTO human_corrections (correction_id, record_id, field_name, prior_value_json, corrected_value_json, actor_identity, actor_role, reason, corrected_at, participant_idempotency_key, participant_request_hash, participant_reward_claim_id, source_python_log_candidate_id, event_configuration_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
         .run(correctionKey, recordKey, fieldName, priorJson, nextJson, actorIdentity.trim(), actorRole, reason.trim(), timestamp,
