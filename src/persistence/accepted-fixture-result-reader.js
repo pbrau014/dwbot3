@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { readGameOpeningSnapshot } from './game-opening-snapshot.js';
 
 const fail = code => { throw Object.assign(new Error(code), { code, status: 409 }); };
 const ID = /^[A-Za-z0-9_-]{1,80}$/;
@@ -78,5 +79,51 @@ export function createAcceptedFixtureResultReader({ db, resolveBinding }) {
     if (result.resultRevision!==input.expectedResultRevision) fail('stale_result_revision');
     return result;
   }
-  return Object.freeze({inspect,verify});
+  // This stricter gate is for future automated result promotion. Preserve
+  // the legacy identity reader for manual review, but never infer old openings.
+  function inspectOpeningBound(input = {}) {
+    const result=inspect(input);
+    const {eventId,gameId,fixtureKey,participantId}=result;
+    const opening=readGameOpeningSnapshot({db,eventId,gameId});
+    if (!opening) fail('opening_snapshot_missing');
+    const {snapshot,snapshotSha256}=opening;
+    const scope=db.prepare(`SELECT b.configuration_id,b.selection_revision,b.identity_json,
+      c.configuration_sha256,p.policy_version,p.statuses_json
+      FROM fixture_game_bindings b JOIN event_configuration_versions c
+      ON c.event_configuration_id=b.configuration_id AND c.event_id=b.event_id
+      LEFT JOIN event_game_evidence_policies p ON p.game_id=b.game_id
+      WHERE b.event_id=? AND b.game_id=? AND b.fixture_key=?`).get(eventId,gameId,fixtureKey);
+    if (!scope || snapshot.configurationId!==result.configurationId ||
+        scope.configuration_id!==result.configurationId ||
+        snapshot.configurationSha256!==scope.configuration_sha256 ||
+        !Number.isSafeInteger(snapshot.fixtureRevision) || snapshot.fixtureRevision<scope.selection_revision ||
+        snapshot.fixtureRevision>result.currentRevision || !Array.isArray(snapshot.fixtureKeys) ||
+        snapshot.fixtureKeys.filter(key=>key===fixtureKey).length!==1) fail('opening_fixture_conflict');
+    if (!Array.isArray(snapshot.roster)) fail('opening_roster_conflict');
+    const members=snapshot.roster.filter(member=>member?.participantId===participantId);
+    if (members.length!==1 || !['participant','captain'].includes(members[0].eventRole)) fail('opening_roster_conflict');
+    const [mode,a,b]=JSON.parse(scope.identity_json);
+    const entrant=mode==='team'?members[0].teamId:members[0].participantId;
+    if (entrant==null || (entrant!==a && entrant!==b) || (entrant===a?'a':'b')!==result.side) fail('opening_roster_conflict');
+    // A changed override is not silently applied to an earlier game. A later
+    // audited policy/correction workflow must reconcile such conflicts.
+    let currentPolicy=null;
+    if (scope.policy_version!==null) {
+      try { currentPolicy={version:scope.policy_version,items:JSON.parse(scope.statuses_json)}; }
+      catch { fail('opening_policy_conflict'); }
+    }
+    if (JSON.stringify(snapshot.occurrencePolicy)!==JSON.stringify(currentPolicy)) fail('opening_policy_conflict');
+    const openingBoundRevision=createHash('sha256').update(JSON.stringify([
+      'dwbot3-opening-bound-result-v1',result.resultRevision,snapshotSha256,
+    ])).digest('hex');
+    return Object.freeze({...result,openingFixtureRevision:snapshot.fixtureRevision,
+      openingSnapshotSha256:snapshotSha256,openingBoundRevision});
+  }
+  function verifyOpeningBound(input = {}) {
+    if (typeof input.expectedOpeningBoundRevision!=='string'||!HASH.test(input.expectedOpeningBoundRevision)) fail('opening_bound_revision_required');
+    const result=inspectOpeningBound(input);
+    if (result.openingBoundRevision!==input.expectedOpeningBoundRevision) fail('stale_opening_bound_revision');
+    return result;
+  }
+  return Object.freeze({inspect,verify,inspectOpeningBound,verifyOpeningBound});
 }

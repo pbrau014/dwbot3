@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
 import { readFileSync } from 'node:fs';
+import { captureGameOpeningSnapshot } from '../src/persistence/game-opening-snapshot.js';
 import { createFixtureBindingRepository } from '../src/persistence/fixture-binding-repository.js';
 import { createPublishedFixtureService } from '../src/application/published-fixture-service.js';
 import { publishedFixturePolicy } from '../src/domain/published-fixtures.js';
@@ -167,11 +168,10 @@ test('individual cumulative fixtures retain one distinct participant binding for
 });
 
 // Accepted result scope and revision are read from the database, not the Reader.
-function acceptedSetup(t) {
+function acceptedSetup(t, opening = false) {
  const ctx=setup(t), {db,service}=ctx;
  const binding=service.change('E',{action:'bind_game',revision:2,gameId:'G',roundIndex:0,index:0,reason:'Fixture assignment'},{role:'administrator',identity:'synthetic-admin'}).gameBinding;
- db.exec(`UPDATE event_games SET status='open' WHERE game_id='G';
- CREATE TABLE submissions(submission_id TEXT PRIMARY KEY,event_id TEXT,participant_id TEXT,status TEXT,event_metadata_json TEXT);
+ db.exec(`CREATE TABLE submissions(submission_id TEXT PRIMARY KEY,event_id TEXT,participant_id TEXT,status TEXT,event_metadata_json TEXT);
  CREATE TABLE submission_game_assignments(submission_id TEXT PRIMARY KEY,game_id TEXT,assignment_method TEXT,assigned_by TEXT,assigned_at TEXT,evidence_reference TEXT);
  CREATE TABLE reconciled_records(record_id TEXT PRIMARY KEY,submission_id TEXT,record_schema_version TEXT,status TEXT,selected_at TEXT,reconciliation_method TEXT,reconciliation_version TEXT,required_fields_json TEXT);
  CREATE TABLE reconciled_fields(record_id TEXT,field_name TEXT,selected_value_json TEXT,review_state TEXT,selected_candidate_id TEXT,selected_replay_candidate_id TEXT,selected_python_log_candidate_id TEXT,selected_correction_id TEXT,PRIMARY KEY(record_id,field_name));
@@ -181,6 +181,24 @@ function acceptedSetup(t) {
  INSERT INTO reconciled_records VALUES('R1','S','v1','complete','2026-12-14T19:01:00.000Z','review','v1','["damage"]');
  INSERT INTO reconciled_fields VALUES('R1','damage','0','populated',NULL,'candidate-1',NULL,NULL);
  INSERT INTO event_game_evidence_policies VALUES('G',1,'[]');`);
+ // Extend the isolated parent schema to exercise the actual 0099 migration.
+ db.exec(`ALTER TABLE event_configuration_versions ADD COLUMN configuration_sha256 TEXT NOT NULL DEFAULT '${'b'.repeat(64)}';
+ ALTER TABLE event_games ADD COLUMN game_number INTEGER NOT NULL DEFAULT 1;
+ ALTER TABLE event_games ADD COLUMN score_kind TEXT NOT NULL DEFAULT 'damage';
+ ALTER TABLE event_games ADD COLUMN primary_metric TEXT DEFAULT 'damage';
+ ALTER TABLE event_games ADD COLUMN scoring_night_key TEXT DEFAULT '2026-12-14';
+ ALTER TABLE event_games ADD COLUMN tournament_phase TEXT DEFAULT 'regular_season';
+ ALTER TABLE event_games ADD COLUMN starts_at TEXT DEFAULT '2026-12-14T19:00:00.000Z';
+ ALTER TABLE event_games ADD COLUMN ends_at TEXT DEFAULT '2026-12-14T20:00:00.000Z';
+ ALTER TABLE event_games ADD COLUMN map_name TEXT DEFAULT 'Map';
+ ALTER TABLE event_games ADD COLUMN battle_mode TEXT DEFAULT 'training';`);
+ if (opening) {
+   db.exec(readFileSync(new URL('../src/persistence/migrations/0099_game_opening_snapshots.sql',import.meta.url),'utf8'));
+   ctx.tx(()=>{captureGameOpeningSnapshot({db,eventId:'E',gameId:'G',openedAt:'2026-12-14T19:00:00.000Z'});db.exec("UPDATE event_games SET status='open' WHERE game_id='G'");});
+ } else {
+   db.exec("UPDATE event_games SET status='open' WHERE game_id='G'");
+   db.exec(readFileSync(new URL('../src/persistence/migrations/0099_game_opening_snapshots.sql',import.meta.url),'utf8'));
+ }
  return {...ctx,input:{eventId:'E',gameId:'G',fixtureKey:binding.fixtureKey,expectedRevision:3,submissionId:'S',recordId:'R1'}};
 }
 
@@ -252,4 +270,65 @@ test('stale fixture revision cannot be bypassed by a valid accepted result',t=>{
  add(4,[[match]]);
  assert.throws(()=>tx(()=>service.verifyAcceptedGameResult({...input,expectedResultRevision:result.resultRevision})),{code:'stale_fixture_revision'});
  assert.throws(()=>tx(()=>service.verifyAcceptedGameResult({...input,expectedRevision:4,expectedResultRevision:result.resultRevision})),{code:'stale_result_revision'});
+});
+
+// Opening-bound inspection is stricter than the legacy identity reader. It
+// cannot grant automation eligibility based on today's reconstructed roster.
+test('opening-bound result identity includes immutable opening digest and verifies exact retry',t=>{
+ const {service,tx,input}=acceptedSetup(t,true);
+ const result=tx(()=>service.inspectOpeningBoundResult(input));
+ assert.equal(result.participantId,'P'); assert.equal(result.side,'a');
+ assert.equal(result.openingFixtureRevision,3); assert.match(result.openingSnapshotSha256,/^[a-f0-9]{64}$/);
+ assert.match(result.openingBoundRevision,/^[a-f0-9]{64}$/);
+ assert.deepEqual(tx(()=>service.verifyOpeningBoundResult({...input,expectedOpeningBoundRevision:result.openingBoundRevision})),result);
+ assert.throws(()=>tx(()=>service.verifyOpeningBoundResult(input)),{code:'opening_bound_revision_required'});
+ assert.equal(Object.hasOwn(result,'roster'),false);
+});
+test('legacy result identity remains available but cannot pass opening-bound inspection',t=>{
+ const {service,tx,input}=acceptedSetup(t);
+ assert.equal(tx(()=>service.inspectAcceptedGameResult(input)).side,'a');
+ assert.throws(()=>tx(()=>service.inspectOpeningBoundResult(input)),{code:'opening_snapshot_missing'});
+});
+test('a current team change cannot reinterpret the historical participant side',t=>{
+ const {db,service,tx,input}=acceptedSetup(t,true);
+ assert.equal(tx(()=>service.inspectOpeningBoundResult(input)).side,'a');
+ db.exec("UPDATE event_participants SET team_assignment='Red' WHERE event_id='E' AND participant_id='P'");
+ assert.equal(tx(()=>service.inspectAcceptedGameResult(input)).side,'b');
+ assert.throws(()=>tx(()=>service.inspectOpeningBoundResult(input)),{code:'opening_roster_conflict'});
+});
+test('late additions to the current roster are not inferred to have played at opening',t=>{
+ const {db,service,tx,input}=acceptedSetup(t,true);
+ db.exec("INSERT INTO participants VALUES('N','active','4'); INSERT INTO event_participants VALUES('E','N','participant','Blue',1,NULL,NULL); UPDATE submissions SET participant_id='N' WHERE submission_id='S'");
+ assert.equal(tx(()=>service.inspectAcceptedGameResult(input)).participantId,'N');
+ assert.throws(()=>tx(()=>service.inspectOpeningBoundResult(input)),{code:'opening_roster_conflict'});
+});
+test('policy amendments after opening require explicit reconciliation rather than replacing history',t=>{
+ const {db,service,tx,input}=acceptedSetup(t,true);
+ const result=tx(()=>service.inspectOpeningBoundResult(input));
+ db.exec("UPDATE event_game_evidence_policies SET policy_version=2 WHERE game_id='G'");
+ assert.throws(()=>tx(()=>service.verifyOpeningBoundResult({...input,expectedOpeningBoundRevision:result.openingBoundRevision})),{code:'opening_policy_conflict'});
+});
+test('current authorization and correction freshness still apply to opening-bound results',t=>{
+ const {db,service,tx,input}=acceptedSetup(t,true);
+ const result=tx(()=>service.inspectOpeningBoundResult(input));
+ db.exec("UPDATE reconciled_fields SET selected_value_json='1',selected_correction_id='correction' WHERE record_id='R1'");
+ assert.throws(()=>tx(()=>service.verifyOpeningBoundResult({...input,expectedOpeningBoundRevision:result.openingBoundRevision})),{code:'stale_opening_bound_revision'});
+ db.exec("UPDATE event_participants SET withdrawn_from_round=1 WHERE event_id='E' AND participant_id='P'");
+ assert.throws(()=>tx(()=>service.inspectOpeningBoundResult(input)),{code:'not_eligible'});
+});
+
+test('opening-bound result cannot use a different configuration fingerprint',t=>{
+ const {db,service,tx,input}=acceptedSetup(t,true);
+ db.prepare('UPDATE event_configuration_versions SET configuration_sha256=? WHERE event_configuration_id=?').run('c'.repeat(64),'C');
+ assert.throws(()=>tx(()=>service.inspectOpeningBoundResult(input)),{code:'opening_fixture_conflict'});
+});
+test('opening-bound reader requires the same transaction and rejects stale fixture changes without writing scores',t=>{
+ const {db,service,tx,input,add,match}=acceptedSetup(t,true);
+ assert.throws(()=>service.inspectOpeningBoundResult(input),{code:'transaction_required'});
+ const before=tx(()=>service.inspectOpeningBoundResult(input));
+ add(4,[[match]]);
+ assert.throws(()=>tx(()=>service.verifyOpeningBoundResult({...input,expectedOpeningBoundRevision:before.openingBoundRevision})),{code:'stale_fixture_revision'});
+ assert.throws(()=>tx(()=>service.verifyOpeningBoundResult({...input,expectedRevision:4,expectedOpeningBoundRevision:before.openingBoundRevision})),{code:'stale_opening_bound_revision'});
+ assert.equal(service.read('E').revision,4);
+ assert.equal(db.prepare('SELECT COUNT(*) AS n FROM admin_audit_events').get().n,1);
 });

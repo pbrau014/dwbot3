@@ -39,6 +39,8 @@ export function createPublishedFixtureService({db}) {
   }
   function inspectAcceptedGameResult(input) { return acceptedResults().inspect(input); }
   function verifyAcceptedGameResult(input) { return acceptedResults().verify(input); }
+  function inspectOpeningBoundResult(input) { return acceptedResults().inspectOpeningBound(input); }
+  function verifyOpeningBoundResult(input) { return acceptedResults().verifyOpeningBound(input); }
   function read(eventId) {
     const row=latest.get(eventId);
     const tournamentPolicy=approvedPolicy(eventId);
@@ -123,5 +125,5 @@ export function createPublishedFixtureService({db}) {
       return gameBinding?{...result,gameBinding,reused:false}:result;
     } catch(error) {db.exec('ROLLBACK');throw error;}
   }
-  return {read,change,resolveGameBinding,inspectAcceptedGameResult,verifyAcceptedGameResult};
+  return {read,change,resolveGameBinding,inspectAcceptedGameResult,verifyAcceptedGameResult,inspectOpeningBoundResult,verifyOpeningBoundResult};
 }
