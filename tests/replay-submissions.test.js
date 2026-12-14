@@ -1,3 +1,7 @@
+import { createPublishedFixtureService } from '../src/application/published-fixture-service.js';
+import { captureGameOpeningSnapshot } from '../src/persistence/game-opening-snapshot.js';
+import { publishedFixturePolicy } from '../src/domain/published-fixtures.js';
+import { FIXED_METRIC_TIEBREAKS } from '../src/domain/fixture-standings.js';
 import { createRoundCalculationService } from '../src/application/round-calculation.js';
 import { loadBundledShipCatalogs } from '../src/replay/bundled-ship-catalogs.js';
 import { createHash } from 'node:crypto';
@@ -916,3 +920,89 @@ for (const scenario of [
     });
   });
 }
+
+test('migrated database: historical arena-bound log lineage survives account replacement and rejects a corrected field', async () => {
+  await withSetup(async ({ opened }) => {
+    // Synthetic legacy retained evidence only; this does not enable raw-log
+    // intake or the held replay parser in production.
+    const db=opened.db;
+    const opening='2026-11-08T11:00:00.000Z', accepted='2026-11-08T12:30:00.000Z';
+    const selected='2026-11-08T12:40:00.000Z', revoked='2026-11-08T13:00:00.000Z';
+    const actor={role:'administrator',identity:'synthetic-admin'};
+    const policy=publishedFixturePolicy({stages:[{format:'swiss',rounds:2}],seeding:'registration',placement:'adjacent',reseed:false,separate:false,resetFinal:false,scoring:'points',win:3,draw:1,loss:0,byePoints:0,bestN:null,tiebreaks:FIXED_METRIC_TIEBREAKS,drawSeed:'synthetic'});
+    const items=['personal_score','team_score','detailed_report','credits_xp','replay','python_log'].map(id=>({id,status:['replay','python_log'].includes(id)?'optional':'not_collected'}));
+    const config=JSON.stringify({rulePackage:{tournamentPolicy:{status:'host_review_required',policy},scoreFieldPolicy:{schemaVersion:2,requiredCoreFields:['damage']},evidenceCollectionPolicy:{scope:'per_occurrence_override',items}}});
+    const hash=createHash('sha256').update(config).digest('hex');
+    db.prepare("INSERT INTO organizer_setup_drafts(setup_draft_id,registry_version,answers_json,status,created_by,updated_by,created_at,updated_at,completed_for_review_at) VALUES('arena-draft','v1','{}','complete_for_host_review','synthetic-admin','synthetic-admin',?,?,?)").run(opening,opening,opening);
+    db.prepare("INSERT INTO organizer_setup_reviews(review_id,setup_draft_id,draft_revision,registry_version,source_rule_catalog_version,artifact_sha256,decision,reviewer_identity,reviewed_at) VALUES('arena-review','arena-draft',1,'v1','v1',?,'approved_for_prerequisites','synthetic-admin',?)").run(hash,opening);
+    db.prepare("INSERT INTO organizer_setup_readiness_confirmations(confirmation_id,setup_draft_id,draft_revision,registry_version,source_rule_catalog_version,artifact_sha256,review_id,readiness_fingerprint,confirmed_by,confirmed_at) VALUES('arena-confirmation','arena-draft',1,'v1','v1',?,'arena-review',?,'synthetic-admin',?)").run(hash,hash,opening);
+    db.prepare("INSERT INTO event_configuration_versions(event_configuration_id,event_id,configuration_version,setup_confirmation_id,configuration_json,configuration_sha256,activated_by,activated_at,amendment_reason) VALUES('arena-config','e1',1,'arena-confirmation',?,?,'synthetic-admin',?,'Synthetic historical evidence')").run(config,hash,opening);
+    db.exec("UPDATE events SET format='recurring',starts_at='2026-11-08T11:00:00.000Z',ends_at='2026-11-08T13:00:00.000Z' WHERE event_id='e1'; UPDATE event_participants SET team_assignment='Blue' WHERE event_id='e1' AND participant_id='p1'");
+    db.prepare("INSERT INTO participants(participant_id,discord_user_id,display_name,created_at,updated_at) VALUES('p2','synthetic-opponent','Synthetic Opponent',?,?)").run(opening,opening);
+    db.prepare("INSERT INTO event_participants(event_id,participant_id,event_role,team_assignment,joined_at) VALUES('e1','p2','participant','Red',?)").run(opening);
+    db.prepare("INSERT INTO event_games(game_id,event_id,event_configuration_id,round_number,game_number,score_kind,starts_at,ends_at,map_name,battle_mode,status,created_at,primary_metric) VALUES('arena-game','e1','arena-config',1,1,'damage',?,'2026-11-08T13:00:00.000Z','spaces/test','RandomBattle','planned',?,'damage')").run(opening,opening);
+    db.prepare("INSERT INTO event_game_evidence_policies(game_id,statuses_json,policy_version,updated_by,updated_at,reason) VALUES('arena-game',?,1,'synthetic-admin',?,'Synthetic evidence policy')").run(JSON.stringify(items),opening);
+    const state={stageIndex:0,rosterMode:'team',policy,entrants:[{id:'Blue'},{id:'Red'}],stageSeeds:['Blue','Red'],withdrawn:[],rounds:[],completed:[],finished:false};
+    db.prepare('INSERT INTO published_fixture_revisions VALUES(?,?,?)').run('e1',1,JSON.stringify(state));
+    db.prepare('INSERT INTO published_fixture_revisions VALUES(?,?,?)').run('e1',2,JSON.stringify({...state,rounds:[[{a:'Blue',b:'Red',lane:'swiss',bye:false,outcome:null}]]}));
+    const service=createPublishedFixtureService({db});
+    const binding=service.change('e1',{action:'bind_game',revision:2,gameId:'arena-game',roundIndex:0,index:0,reason:'Synthetic fixture binding'},actor).gameBinding;
+    const tx=fn=>{db.exec('BEGIN IMMEDIATE');try{const value=fn();db.exec('COMMIT');return value;}catch(error){db.exec('ROLLBACK');throw error;}};
+    tx(()=>{captureGameOpeningSnapshot({db,eventId:'e1',gameId:'arena-game',openedAt:opening});db.exec("UPDATE event_games SET status='open' WHERE game_id='arena-game'");});
+
+    const accounts=opened.repositories.participantGameAccounts;
+    const account=accounts.recordVerified({participantId:'p1',realm:'NA',accountDbId:'123456',verifiedBy:actor.identity,evidenceReference:'synthetic original account',verifiedAt:opening});
+    const submissionId='arena-submission',runId='arena-run',artifactId='arena-artifact',recordId='arena-record';
+    const replay=replayBytes('synthetic historical arena');
+    const replayHash=createHash('sha256').update(replay).digest('hex');
+    const logBytes=Buffer.from('synthetic historical battle log');
+    const logHash=createHash('sha256').update(logBytes).digest('hex');
+    const replayKey='replays/synthetic-arena.wowsreplay',logKey='participant-logs/synthetic-arena.log';
+    await fs.mkdir(path.join(opened.artifactsPath,'replays'),{recursive:true});
+    await fs.mkdir(path.join(opened.artifactsPath,'participant-logs'),{recursive:true});
+    await fs.writeFile(path.join(opened.artifactsPath,...replayKey.split('/')),replay);
+    await fs.writeFile(path.join(opened.artifactsPath,...logKey.split('/')),logBytes);
+    db.prepare("INSERT INTO submissions(submission_id,event_id,participant_id,idempotency_key,status,received_at,event_metadata_json) VALUES(?,'e1','p1','synthetic-arena','review_required',?,?)").run(submissionId,accepted,JSON.stringify({occurrence_game_id:'arena-game',replay_sha256:replayHash,battle_log_sha256:logHash}));
+    db.prepare("INSERT INTO replay_artifacts(replay_artifact_id,submission_id,storage_key,sha256,media_type,byte_length,original_filename,created_at) VALUES(?,?,?,?,'application/x-world-of-warships-replay',?,'synthetic.wowsreplay',?)").run(artifactId,submissionId,replayKey,replayHash,replay.length,accepted);
+    db.prepare("INSERT INTO evidence_records(evidence_id,submission_id,evidence_type,storage_key,content_sha256,source_revision,created_at,byte_length,retention_class,source_metadata_json) VALUES('arena-log',?,'participant_python_log',?,?,'python-log-v1',?,?,'participant_battle_log','{}')").run(submissionId,logKey,logHash,accepted,logBytes.length);
+    opened.repositories.eventGames.associateEvidenceSubmission({submissionId,gameId:'arena-game',evidenceKind:'replay_python_log',evidenceCategory:'replay_python_log',actorIdentity:'synthetic',associatedAt:accepted});
+    const output=await storeReplayResultOutput({opened,rawResultBytes:Buffer.from('{"synthetic":true,"damage":1}')});
+    const arena='123456789';
+    const metadata={eligibilityAssessment:{eligible:true},eventConfigurationId:'arena-config',eventConfigurationVersion:1,eventConfigurationSha256:hash,requiredFields:['damage'],
+      battleStartUtc:'2026-11-08T12:00:00.000Z',mapName:'spaces/test',gameType:'RandomBattle',scheduledGameAssessment:{matches:true,matchingGameCount:1,matchedGameId:'arena-game'},
+      replayIdentity:{realm:'NA',accountDbId:'123456'},arenaUniqueId:arena,
+      participantPythonLogCorrelation:{status:'matched',matchCount:1,expectedArenaUniqueId:arena,mappingVersion:'python-log-crosswalk-2026-11-12.v1',parser:{name:'dwbot-python-log-structural',version:'1'},source:{sha256:logHash},candidatePaths:['data.shipsKilled'],replayMetadataAnchor:{method:'arena-id-only',parser:{name:'wows-replay-parser',version:'0.1.4'}}}};
+    db.prepare("INSERT INTO replay_parse_runs(replay_run_id,replay_artifact_id,parser_name,parser_version,status,started_at,finished_at,output_storage_key,output_sha256,output_byte_length,metadata_json) VALUES(?,?,'synthetic','1','review_required',?,?,?,?,?,?)").run(runId,artifactId,accepted,accepted,output.storageKey,output.sha256,output.byteLength,JSON.stringify(metadata));
+    db.prepare("INSERT INTO replay_identity_reviews(identity_review_id,replay_run_id,participant_id,replay_account_db_id,verification_status,verification_method,created_at) VALUES('arena-identity',?,'p1','123456','pending','pending_local_review',?)").run(runId,accepted);
+    const insertField=db.prepare("INSERT INTO replay_field_candidates(replay_candidate_id,replay_run_id,field_name,raw_value_json,normalized_value_json,source_path,candidate_status,review_state,created_at) VALUES(?,?,?,?,?,?,?,'review_required',?)");
+    for(const field of ['result','player','map','mode','battleStart','credits','freeXp','damage','xp','kills']){
+      const known=field==='damage';
+      insertField.run('arena-'+field,runId,field,known?'1':null,known?'1':null,'synthetic.'+field,known?'candidate':'missing',accepted);
+    }
+    const logRepo=opened.repositories.pythonLogCandidates;
+    assert.equal(logRepo.recordMatchedCandidates({evidenceId:'arena-log',submissionId,evidenceSha256:logHash,arenaUniqueId:arena,parserVersion:'1',mappingVersion:'python-log-crosswalk-2026-11-12.v1',eventConfigurationId:'arena-config',eventConfigurationVersion:1,eventConfigurationSha256:hash,clientBuild:null,clientBuildStatus:'unavailable',matchedAt:accepted,allowedFieldCodes:['kills'],candidates:[{fieldCode:'kills',rawValue:0,normalizedValue:0,unit:'ships',sourcePath:'data.shipsKilled',lineNumber:1,status:'mapped'}]}).recorded,true);
+    assert.equal(opened.repositories.replayArtifacts.acceptEligibleRun({replayRunId:runId,recordId,acceptedAt:accepted}).status,'completed');
+    assert.equal(db.prepare('SELECT game_account_link_id FROM replay_identity_reviews WHERE replay_run_id=?').get(runId).game_account_link_id,account.game_account_link_id);
+    const candidateId=logRepo.listForSubmission({submissionId}).find(x=>x.fieldCode==='kills').candidateId;
+    const reconciled=opened.repositories.reconciliations.selectPythonLogCandidate({recordId,fieldName:'kills',candidateId,eventConfigurationId:'arena-config',actor,localOwnerAuthorized:true,reason:'Synthetic selected historical log',selectedAt:selected});
+    assert.equal(reconciled.selectedValue,0);
+    assert.equal(reconciled.selectedAt,selected);
+    const input={eventId:'e1',gameId:'arena-game',fixtureKey:binding.fixtureKey,expectedRevision:3,submissionId,recordId,metric:'kills'};
+    const before=service.read('e1');
+    const result=tx(()=>service.inspectArenaBoundLogMetric(input));
+    assert.equal(result.value,0);assert.equal(result.participantId,'p1');assert.equal(result.side,'a');assert.equal(result.measurementScope,'participant');
+    assert.equal(result.replayRunId,runId);
+    accounts.revoke({participantId:'p1',realm:'NA',reason:'Synthetic later account change',revokedAt:revoked});
+    assert.equal(accounts.getActive({participantId:'p1',realm:'NA'}),null);
+    accounts.recordVerified({participantId:'p1',realm:'NA',accountDbId:'654321',verifiedBy:actor.identity,evidenceReference:'synthetic replacement',verifiedAt:revoked});
+    assert.deepEqual(tx(()=>service.verifyArenaBoundLogMetric({...input,expectedArenaBoundRevision:result.arenaBoundRevision})),result);
+    // A correction is a separate audited decision, not a retroactive account
+    // revocation side effect. The old raw-source token must stop being usable.
+    opened.repositories.corrections.applyCorrection({correctionId:'arena-correction',recordId,fieldName:'kills',priorValueJson:'0',correctedValueJson:'2',actorIdentity:actor.identity,actorRole:actor.role,reason:'Synthetic retrospective evidence correction',correctedAt:'2026-11-08T13:10:00.000Z'});
+    assert.throws(()=>tx(()=>service.verifyArenaBoundLogMetric({...input,expectedArenaBoundRevision:result.arenaBoundRevision})),{code:'selected_log_provenance_unavailable'});
+    assert.equal(db.prepare("SELECT selected_correction_id FROM reconciled_fields WHERE record_id=? AND field_name='kills'").get(recordId).selected_correction_id,'arena-correction');
+    assert.deepEqual(service.read('e1'),before);
+    assert.equal(db.prepare('SELECT COUNT(*) AS n FROM score_results').get().n,0);
+    assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(),[]);
+  });
+});
