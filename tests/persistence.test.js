@@ -22,6 +22,7 @@ async function latestMigrationId() {
 
 function makeDirectCommunicationMigrationPending(database) {
   database.db.exec(`
+    DROP TABLE fixture_game_bindings;
     DROP TABLE post_match_report_publications;
     DROP TABLE post_match_command_receipts;
     DROP TABLE post_match_decisions;
@@ -37,7 +38,8 @@ function makeDirectCommunicationMigrationPending(database) {
     DROP TABLE direct_comms_inbox;
     DROP TABLE direct_comms_outbox;
   `);
-  database.db.prepare("DELETE FROM schema_migrations WHERE migration_id IN ('0093', '0094', '0095', '0096', '0097')").run();
+  database.db.prepare("DELETE FROM schema_migrations WHERE migration_id >= '0093'").run();
+  assert.equal(database.db.prepare('SELECT MAX(migration_id) AS version FROM schema_migrations').get().version, '0092');
 }
 
 test('forced process exit rolls back pending SQLite writes and retains committed writes', { timeout: 20000 }, async () => {
@@ -149,8 +151,12 @@ test('creates and verifies a database safety copy before applying pending migrat
         assert.equal(snapshot.prepare('PRAGMA integrity_check').get().integrity_check, 'ok');
         assert.equal(snapshot.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='direct_comms_outbox'").get(), undefined);
         assert.equal(snapshot.prepare('SELECT 1 FROM schema_migrations WHERE migration_id = ?').get(migrationId), undefined);
+        assert.equal(snapshot.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='fixture_game_bindings'").get(), undefined);
+        assert.equal(snapshot.prepare('SELECT MAX(migration_id) AS version FROM schema_migrations').get().version, '0092');
       } finally { snapshot.close(); }
       assert.ok(migrated.db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='direct_comms_outbox'").get());
+      assert.ok(migrated.db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='fixture_game_bindings'").get());
+      assert.deepEqual(migrated.db.prepare('PRAGMA foreign_key_check').all(), []);
     } finally { migrated.close(); }
   });
 });
