@@ -103,5 +103,20 @@ test('round score persistence retains selected field source lineage in structure
   assert.equal(saved.results.length,1);
   const persisted=JSON.parse(opened.db.prepare('SELECT structured_result_json FROM score_results WHERE score_result_id=?').get(saved.results[0].scoreResultId).structured_result_json);
   assert.equal(persisted.inputEvidence.players[0].games[0].scoreFieldEvidence.damage.sourceId,candidateId);
+  const retry={eventId:'e1',roundNumber:1,configurationId:configuration.event_configuration_id,ruleSetId:activeRuleSetId,
+   calculation:{...calculation,inputsHash:'e'.repeat(64)},inputEvidence,calculatedAt:'2026-11-08T12:02:00.000Z',actor:{identity:'owner',role:'administrator'},insideTransaction:true};
+  const db=opened.db, repository=opened.repositories.scoreResults;
+  const snapshot=()=>({scores:db.prepare('SELECT * FROM score_results ORDER BY score_result_id').all(),audit:db.prepare('SELECT COUNT(*) n FROM admin_audit_events').get().n});
+  const before=snapshot();
+  assert.throws(()=>repository.saveRoundCalculation(retry),/active transaction/);
+  db.exec('BEGIN IMMEDIATE');
+  try {
+   assert.equal(repository.saveRoundCalculation(retry).results.length,1);
+   assert.equal(db.isTransaction,true);
+   assert.equal(snapshot().scores.length,before.scores.length+1);
+  }finally {if(db.isTransaction)db.exec('ROLLBACK');}
+  assert.deepEqual(snapshot(),before);
+  assert.equal(db.isTransaction,false);
+
  });
 });

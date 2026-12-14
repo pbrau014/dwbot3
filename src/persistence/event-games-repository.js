@@ -240,9 +240,10 @@ export function createEventGamesRepository({db,adminAudit}) {
    commit();return Object.freeze({status:'assigned',gameId,reused:false});
   }catch(error){if(!insideTransaction) db.exec('ROLLBACK');throw error;}
  }
- function getRoundEvidence({eventId,roundNumber}) {
+ function getRoundEvidence({eventId,roundNumber,insideTransaction=false}) {
   if(!ID.test(eventId||'') || !Number.isSafeInteger(roundNumber) || roundNumber<1) throw new Error('Invalid scoring round identity.');
-  db.exec('BEGIN');
+  if(insideTransaction && !db.isTransaction) throw new Error('Caller-owned round evidence requires an active transaction.');
+  if(!insideTransaction) db.exec('BEGIN');
   try {
    const games=db.prepare('SELECT * FROM event_games WHERE event_id=? AND round_number=? ORDER BY game_number').all(eventId,roundNumber);
    const event=db.prepare('SELECT timezone FROM events WHERE event_id=?').get(eventId);
@@ -300,8 +301,8 @@ export function createEventGamesRepository({db,adminAudit}) {
     const rows=db.prepare('SELECT input_id AS inputId,metric_code AS metricCode,value,unit,source_kind AS sourceKind,source_reference AS sourceReference,actor_identity AS actorIdentity,recorded_at AS recordedAt,reason,supersedes_input_id AS supersedesInputId,is_current AS isCurrent FROM scoring_auxiliary_inputs WHERE submission_id=? AND game_id=? AND participant_id=? ORDER BY metric_code,recorded_at,input_id').all(row.submission_id,row.game_id,row.participant_id);
     return {...row,replayMetadata:run?JSON.parse(run.metadata_json):null,fields:db.prepare('SELECT field_name,selected_value_json,selected_replay_candidate_id,selected_candidate_id,selected_python_log_candidate_id,selected_correction_id,review_state FROM reconciled_fields WHERE record_id=? ORDER BY field_name').all(row.record_id),scoreMetricClaims:db.prepare("SELECT c.claim_id AS claimId,c.metric_code AS metricCode,c.value_json,c.unit,COALESCE(r.review_state,'pending_review') AS reviewState FROM participant_manual_metric_claims c LEFT JOIN participant_manual_metric_claim_reviews r ON r.claim_id=c.claim_id WHERE c.submission_id=? AND c.event_id=? AND c.participant_id=? AND (r.review_state IS NULL OR r.review_state IN ('accepted_for_score','pending_review')) ORDER BY c.metric_code,c.entered_at,c.claim_id").all(row.submission_id,eventId,row.participant_id).map(claim=>({...claim,value:JSON.parse(claim.value_json)})),scoreInputs:rows.filter(input=>input.isCurrent===1).map(input=>({...input,history:rows.filter(previous=>previous.metricCode===input.metricCode).map(({isCurrent,...entry})=>entry)})),evidenceBlockers:blockers,evidenceStatuses:Object.fromEntries(statuses)};
    });
-   db.exec('COMMIT');return Object.freeze({eventId,roundNumber,games,participants,assignments,fourNightFinal:scheduledNight?.scoreKind==='grand' && roundNumber===4,priorPilotNightsScored:scheduledNight?priorNightsScored(eventId,roundNumber):false,gamesPerPlayer:scheduledNight?.gamesPerPlayer,singleGamePilot:roundNumber===1 && Boolean(acceptedRow || legacySingleGame) && !scheduledNight,scoringNightKey,scoringNightKeysInRound:Object.freeze(currentGameNights),nightScoreKinds:Object.freeze(nightScoreKinds),nightPhases:Object.freeze(nightPhases),postseasonCompleted,eventShape:config.participantViewManifest?.eventShape||null,phaseProfile:config.participantViewManifest?.phaseProfile||null});
-  }catch(error){db.exec('ROLLBACK');throw error;}
+   if(!insideTransaction) db.exec('COMMIT');return Object.freeze({eventId,roundNumber,games,participants,assignments,fourNightFinal:scheduledNight?.scoreKind==='grand' && roundNumber===4,priorPilotNightsScored:scheduledNight?priorNightsScored(eventId,roundNumber):false,gamesPerPlayer:scheduledNight?.gamesPerPlayer,singleGamePilot:roundNumber===1 && Boolean(acceptedRow || legacySingleGame) && !scheduledNight,scoringNightKey,scoringNightKeysInRound:Object.freeze(currentGameNights),nightScoreKinds:Object.freeze(nightScoreKinds),nightPhases:Object.freeze(nightPhases),postseasonCompleted,eventShape:config.participantViewManifest?.eventShape||null,phaseProfile:config.participantViewManifest?.phaseProfile||null});
+  }catch(error){if(!insideTransaction) db.exec('ROLLBACK');throw error;}
  }
  function getTimingInputAssignments({gameId}) {
   if(!ID.test(gameId||'')) throw new Error('Invalid game identity.');

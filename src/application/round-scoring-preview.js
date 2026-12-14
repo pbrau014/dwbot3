@@ -13,11 +13,11 @@ export function createRoundScoringPreviewService({eventGamesRepository,eventConf
   const calculation=scoreDWBOTEvent({kind:mapped.scoreKind,metricCode:mapped.metricCode,players:mapped.players,settings,singleGamePilot:evidence.singleGamePilot,gamesPerPlayer:evidence.gamesPerPlayer});
   return Object.freeze({preview:true,authoritative:false,ready:true,eventId,roundNumber,configurationId:mapped.configurationId,calculation});
  }
- function previewConfirmed({eventId,roundNumber,actor,allowPoolConfigurationPreview=false}) {
+ function previewConfirmed({eventId,roundNumber,actor,allowPoolConfigurationPreview=false,insideTransaction=false}) {
   if(actor?.role!=='administrator') throw new Error('Round scoring preview requires an administrator.');
   const configuration=eventConfigurationsRepository?.getLatest({eventId});
   const compiled=configuration?.configuration?.rulePackage?.compiledScoringProfile;
-  const evidence=eventGamesRepository.getRoundEvidence({eventId,roundNumber});
+  const evidence=eventGamesRepository.getRoundEvidence({eventId,roundNumber,...(insideTransaction?{insideTransaction:true}:{})});
   if((!compiled?.coefficientsReady&&!compiled?.ready) || !compiled.profile || compiled.profile?.formulaProfile!==SCORING_VERSION || compiled.profile.gamesPerPlayer!==7 && evidence.gamesPerPlayer!==1) return Object.freeze({preview:true,authoritative:false,ready:false,blockers:[{code:'confirmed_scoring_profile_unavailable'}]});
   const initialScoreKind=evidence.games?.find(game=>game.status!=='void')?.score_kind;
   const initialTierPower=compiled.profile?.[initialScoreKind]?.tierPower;

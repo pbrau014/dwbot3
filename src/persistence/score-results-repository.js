@@ -94,7 +94,7 @@ export function createScoreResultsRepository(opened) {
     }
   }
 
-  function saveRoundCalculation({eventId,roundNumber,configurationId,ruleSetId,calculation,inputEvidence,calculatedAt,actor}) {
+  function saveRoundCalculation({eventId,roundNumber,configurationId,ruleSetId,calculation,inputEvidence,calculatedAt,actor,insideTransaction=false}) {
     validId(eventId,'Event ID');validId(configurationId,'Configuration ID');validId(ruleSetId,'Rule set ID');validTimestamp(calculatedAt);
     if(actor?.role!=='administrator' || !Number.isSafeInteger(roundNumber) || roundNumber<1 || !calculation || !SHA256.test(calculation.inputsHash||'') || !SHA256.test(calculation.sourceSha256||'') || !Array.isArray(calculation.results) || !calculation.results.length || !inputEvidence) throw new Error('Invalid authoritative round calculation.');
     if(typeof opened.adminAudit?.insertInTransaction!=='function') throw new Error('Round score audit persistence is required.');
@@ -105,7 +105,8 @@ export function createScoreResultsRepository(opened) {
       return {participantId:result.participantId,microunits:Math.round(result.score*1000000),json:encodeResult({roundNumber,configurationId,participantId:result.participantId,calculation,inputEvidence,storageConversion:'nearest_microunit_half_up_nonnegative'})};
     });
     if(new Set(rows.map(row=>row.participantId)).size!==rows.length) throw new Error('Duplicate round score participant.');
-    db.exec('BEGIN IMMEDIATE');
+    if(insideTransaction && !db.isTransaction) throw new Error('Caller-owned round score persistence requires an active transaction.');
+    if(!insideTransaction) db.exec('BEGIN IMMEDIATE');
     try {
       const event=eventRuleSet.get(eventId);
       const rules=db.prepare('SELECT status,source_sha256 FROM scoring_rule_sets WHERE rule_set_id=?').get(ruleSetId);
@@ -122,8 +123,8 @@ export function createScoreResultsRepository(opened) {
         results.push({scoreResultId,reused:false});
       }
       if(results.some(result=>!result.reused)) opened.adminAudit.insertInTransaction({actor,action:'round.score.calculate',targetType:'event',targetId:eventId,occurredAt:calculatedAt,after:{roundNumber,configurationId,inputsHash:calculation.inputsHash,participantCount:rows.length}});
-      db.exec('COMMIT');return Object.freeze({eventId,roundNumber,results});
-    }catch(error){db.exec('ROLLBACK');throw error;}
+      if(!insideTransaction) db.exec('COMMIT');return Object.freeze({eventId,roundNumber,results});
+    }catch(error){if(!insideTransaction) db.exec('ROLLBACK');throw error;}
   }
 
   function getRoundCalculationStatus({eventId,roundNumber,configurationId,ruleSetId,calculationVersion,inputsSha256,sourceSha256,participantIds,selectionMarkers}={}) {

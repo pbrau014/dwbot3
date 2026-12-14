@@ -1,11 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { DatabaseSync } from 'node:sqlite';
 import { createRoundCalculationService } from '../src/application/round-calculation.js';
 function fixture(){
  const games=Array.from({length:7},(_,i)=>({game_id:'g'+i,game_number:i+1,status:'closed',score_kind:'damage',event_configuration_id:'c1'}));
  const evidence={games,participants:[{participant_id:'p1'}],assignments:games.map(game=>({game_id:game.game_id,participant_id:'p1',submission_id:'s'+game.game_id,record_id:'r'+game.game_id,replayMetadata:{ship:{status:'mapped',tier:5,shipClass:'Cruiser',provenance:{manifestSha256:'synthetic'}}},fields:[{field_name:'damage',selected_value_json:'100',review_state:'populated'}]}))};
  const calls=[];let queued=0;
- const opened={writeQueue:{run(fn){queued++;return Promise.resolve().then(fn);}},repositories:{eventGames:{getRoundEvidence(){return evidence;}},eventConfigurations:{getLatest(){return {event_configuration_id:'c1',configuration_sha256:'a'.repeat(64),configuration:{rulePackage:{compiledScoringProfile:{ready:true,profile:{formulaProfile:'dwbot-three-family-neutral-coefficients-2026-11-12.v2',gamesPerPlayer:7,classWeights:{Cruiser:3},damage:{pool:100,multiplier:1,tierPower:1}}}}}};}},events:{getEventDetails(){return {event:{scoringRuleSetId:'rules1'}};}},scoreResults:{saveRoundCalculation(value){calls.push(value);return {results:[{scoreResultId:'synthetic-result',reused:false}]};}}}};
+ const db=new DatabaseSync(':memory:');
+ const opened={db,writeQueue:{run(fn){queued++;return Promise.resolve().then(fn);}},repositories:{eventGames:{getRoundEvidence(input){assert.equal(db.isTransaction,true);assert.equal(input.insideTransaction,true);return evidence;}},eventConfigurations:{getLatest(){return {event_configuration_id:'c1',configuration_sha256:'a'.repeat(64),configuration:{rulePackage:{compiledScoringProfile:{ready:true,profile:{formulaProfile:'dwbot-three-family-neutral-coefficients-2026-11-12.v2',gamesPerPlayer:7,classWeights:{Cruiser:3},damage:{pool:100,multiplier:1,tierPower:1}}}}}};}},events:{getEventDetails(){return {event:{scoringRuleSetId:'rules1'}};}},scoreResults:{saveRoundCalculation(value){assert.equal(db.isTransaction,true);assert.equal(value.insideTransaction,true);calls.push(value);return {results:[{scoreResultId:'synthetic-result',reused:false}]};}}}};
  return {opened,evidence,calls,queued:()=>queued};
 }
 test('round calculation orchestrates current confirmed scoring through shared queue and preserves full cohort evidence',async()=>{
@@ -51,4 +53,20 @@ for(const heldSource of ['selected_candidate_id','selected_replay_candidate_id']
  assert.equal(result.stored,false);
  assert.ok(result.blockers.some(item=>item.code==='held_automatic_score_source'));
  assert.equal(data.calls.length,0);
+});
+
+test('round calculation rolls back score and audit writes on storage failure',async t=>{
+ const data=fixture(),db=data.opened.db;
+ t.after(()=>db.close());
+ db.exec('CREATE TABLE synthetic_score(value INTEGER); CREATE TABLE synthetic_audit(value TEXT)');
+ data.opened.repositories.scoreResults.saveRoundCalculation=()=>{
+  assert.equal(db.isTransaction,true);
+  db.exec("INSERT INTO synthetic_score VALUES(42); INSERT INTO synthetic_audit VALUES('round')");
+  throw Error('synthetic storage failure');
+ };
+ const service=createRoundCalculationService({opened:data.opened,now:()=>new Date('2026-11-09T12:00:00.000Z')});
+ await assert.rejects(service.calculate({eventId:'e1',roundNumber:1,actor:{identity:'admin',role:'administrator'}}),/synthetic storage failure/);
+ assert.equal(db.prepare('SELECT COUNT(*) n FROM synthetic_score').get().n,0);
+ assert.equal(db.prepare('SELECT COUNT(*) n FROM synthetic_audit').get().n,0);
+ assert.equal(db.isTransaction,false);
 });

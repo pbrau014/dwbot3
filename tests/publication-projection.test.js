@@ -574,3 +574,19 @@ for(const scenario of ['correction','ambiguous','unresolved','partial_revision',
   assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(),[]);
  });
 });
+
+test('caller-owned round evidence reads preserve transaction ownership',async()=>{
+ await withDatabase(async opened=>{
+  seedEvent(opened);
+  const db=opened.db, repository=opened.repositories.eventGames;
+  const input={eventId:'e1',roundNumber:1};
+  const expected=repository.getRoundEvidence(input);
+  assert.throws(()=>repository.getRoundEvidence({...input,insideTransaction:true}),/active transaction/);
+  db.exec('BEGIN IMMEDIATE');
+  try {
+   assert.deepEqual(repository.getRoundEvidence({...input,insideTransaction:true}),expected);
+   assert.equal(db.isTransaction,true);
+  }finally {if(db.isTransaction)db.exec('ROLLBACK');}
+  assert.equal(db.isTransaction,false);
+ });
+});
