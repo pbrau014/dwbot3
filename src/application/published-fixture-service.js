@@ -1,19 +1,36 @@
 import { randomUUID } from 'node:crypto';
 import { advanceFixtureStage, initialSeeds, publishedFixturePolicy, recordFixtureOutcome, recordFixtureTiebreakMetrics } from '../domain/published-fixtures.js';
 import { fixtureStandings } from '../domain/fixture-standings.js';
+import { createFixtureBindingRepository } from '../persistence/fixture-binding-repository.js';
+import { fourNightScoringRosterPredicate } from '../persistence/scoring-roster.js';
 
 export function createPublishedFixtureService({db}) {
   const latest=db.prepare('SELECT revision,state_json FROM published_fixture_revisions WHERE event_id=? ORDER BY revision DESC LIMIT 1');
   const published=db.prepare(`SELECT configuration_json FROM event_configuration_versions
     WHERE event_id=? ORDER BY configuration_version DESC,event_configuration_id DESC LIMIT 1`);
-  function approvedPolicy(eventId) {
+  function policyFromConfiguration(document) {
     try {
-      const document=JSON.parse(published.get(eventId)?.configuration_json||'{}');
       const compiled=document.rulePackage?.tournamentPolicy;
       if(compiled?.status!=='host_review_required' || !compiled.policy) return null;
       return publishedFixturePolicy(compiled.policy);
     } catch { return null; }
   }
+  function approvedPolicy(eventId) {
+    try { return policyFromConfiguration(JSON.parse(published.get(eventId)?.configuration_json||'{}')); }
+    catch { return null; }
+  }
+  let bindingRepository;
+  function bindings() {
+    bindingRepository ??= createFixtureBindingRepository({db,rosterPredicate:fourNightScoringRosterPredicate,
+      validatePolicy:(configuration,policy)=>{
+        const approved=policyFromConfiguration(configuration);
+        return approved!==null && JSON.stringify(approved)===JSON.stringify(policy);
+      }});
+    return bindingRepository;
+  }
+  // Internal resolver: caller must hold the shared write transaction, and must
+  // separately verify the accepted submission and its policy revision.
+  function resolveGameBinding(input) { return bindings().resolve(input); }
   function read(eventId) {
     const row=latest.get(eventId);
     const tournamentPolicy=approvedPolicy(eventId);
@@ -29,7 +46,7 @@ export function createPublishedFixtureService({db}) {
       if(!event || ['closed','archived'].includes(event.status))reject('Choose an open tournament.');
       const {revision,state:prior}=read(eventId);
       if(input?.revision!==revision)reject('Reload these fixtures before making another change.');
-      let state;
+      let state, gameBinding;
       if(input.action==='configure'){
         if(prior || event.format==='pilot' || !['draft','scheduled'].includes(event.status) ||
           typeof input.rulesReference!=='string' || !input.rulesReference.trim() || input.rulesReference.length>400 ||
@@ -53,6 +70,15 @@ export function createPublishedFixtureService({db}) {
         if(input.action==='advance')state=advanceFixtureStage(prior);
         else if(input.action==='result')state=recordFixtureOutcome(prior,input);
         else if(input.action==='tiebreak_metrics')state=recordFixtureTiebreakMetrics(prior,input);
+        else if(input.action==='bind_game') {
+          if(actor?.role!=='administrator' || typeof input.gameId!=='string' || !/^[A-Za-z0-9_-]{1,80}$/.test(input.gameId) ||
+             typeof input.reason!=='string' || !input.reason.trim() || input.reason.length>500)reject('Select a planned game and enter the reason for its fixture association.');
+          const selection=bindings().bind({eventId,gameId:input.gameId,expectedRevision:revision,
+            stageIndex:prior.stageIndex,roundIndex:input.roundIndex,fixtureIndex:input.index});
+          gameBinding=selection.binding;
+          if(selection.reused) { const result=read(eventId); db.exec('COMMIT'); return {...result,gameBinding,reused:true}; }
+          state=prior;
+        }
         else if(input.action==='seed' && !prior.rounds.length && prior.stageIndex===0 && Array.isArray(input.seeds) &&
           input.seeds.length===prior.stageSeeds.length && new Set(input.seeds).size===input.seeds.length &&
           input.seeds.every(id=>prior.stageSeeds.includes(id)))state={...prior,stageSeeds:input.seeds};
@@ -83,11 +109,11 @@ export function createPublishedFixtureService({db}) {
       if(typeof input.reason!=='string'||!input.reason.trim()||input.reason.length>500)reject('Enter the reason for this change.');
       db.prepare('INSERT INTO published_fixture_revisions VALUES(?,?,?)').run(eventId,revision+1,JSON.stringify(state));
       db.prepare(`INSERT INTO admin_audit_events(audit_event_id,actor_identity,actor_role,action,target_type,target_id,occurred_at,redacted_after_json)
-        VALUES(?,?,?,?,'event',?,?,?)`).run(randomUUID(),actor.identity,actor.role,'fixtures.'+input.action,eventId,new Date().toISOString(),JSON.stringify({revision:revision+1,reason:input.reason.trim()}));
+        VALUES(?,?,?,?,'event',?,?,?)`).run(randomUUID(),actor.identity,actor.role,'fixtures.'+input.action,eventId,new Date().toISOString(),JSON.stringify({revision:revision+1,reason:input.reason.trim(),...(gameBinding?{gameBinding}:{})}));
       const result=read(eventId);
       db.exec('COMMIT');
-      return result;
+      return gameBinding?{...result,gameBinding,reused:false}:result;
     } catch(error) {db.exec('ROLLBACK');throw error;}
   }
-  return {read,change};
+  return {read,change,resolveGameBinding};
 }
