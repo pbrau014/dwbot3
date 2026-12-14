@@ -68,7 +68,7 @@ export function createPublicTournamentProjectionRepository({ db } = {}) {
           OR round_result.round_number=(SELECT g.round_number FROM submission_game_assignments a JOIN event_games g ON g.game_id=a.game_id WHERE a.submission_id=s.submission_id))
        )
      ) SELECT score_result_id,submission_id,round_number,participant_id,score_total_microunits,calculated_at FROM ranked_scores WHERE score_rank=1 ORDER BY participant_id,calculated_at,submission_id`);
-  const roundScores = db.prepare(`WITH scoped AS (
+  const roundScoreGroups = `WITH scoped AS (
     SELECT sr.*
     FROM score_results sr JOIN events e ON e.event_id=sr.event_id AND e.scoring_rule_set_id=sr.rule_set_id
     JOIN scoring_rule_sets rules ON rules.rule_set_id=sr.rule_set_id AND rules.status='active'
@@ -103,10 +103,18 @@ export function createPublicTournamentProjectionRepository({ db } = {}) {
       SELECT c.* FROM complete_groups c
       WHERE 1=(SELECT COUNT(*) FROM complete_groups competing WHERE competing.event_id=c.event_id
         AND competing.round_number=c.round_number AND competing.calculated_at>=c.calculated_at)
-    ) SELECT e.score_result_id,e.participant_id,e.round_number,e.score_total_microunits,e.calculated_at,e.event_configuration_id
+    )`;
+  const roundScores = db.prepare(`${roundScoreGroups} SELECT e.score_result_id,e.participant_id,e.round_number,e.score_total_microunits,e.calculated_at,e.event_configuration_id
       FROM eligible e JOIN selected_groups g ON g.event_id=e.event_id AND g.round_number=e.round_number
         AND g.calculation_version=e.calculation_version AND g.inputs_sha256=e.inputs_sha256 AND g.calculated_at=e.calculated_at
       ORDER BY e.participant_id,e.round_number`);
+  const pendingRoundRevisions = db.prepare(`${roundScoreGroups}
+    SELECT DISTINCT sr.round_number FROM scoped sr
+    WHERE NOT EXISTS (SELECT 1 FROM selected_groups g WHERE g.event_id=sr.event_id AND g.round_number=sr.round_number)
+      AND NOT EXISTS (SELECT 1 FROM current_tournament_decisions d WHERE d.event_id=sr.event_id AND d.kind='drop_round' AND d.subject=CAST(sr.round_number AS TEXT))
+      AND (NOT EXISTS (SELECT 1 FROM event_games g WHERE g.event_id=sr.event_id AND g.round_number=sr.round_number)
+        OR EXISTS (SELECT 1 FROM event_games g WHERE g.event_id=sr.event_id AND g.round_number=sr.round_number AND g.status!='void'))
+    ORDER BY sr.round_number`);
   const schedule = db.prepare("SELECT title,description,starts_at,ends_at,event_timezone,status FROM event_schedule_items WHERE event_id=? AND visibility='public' ORDER BY starts_at,display_order,schedule_item_id LIMIT 100");
   // Approved game planning is the schedule when no separately curated schedule
   // exists. An explicit private schedule must never trigger a public fallback.
@@ -150,6 +158,18 @@ export function createPublicTournamentProjectionRepository({ db } = {}) {
      )`);
 
   return Object.freeze({
+    withReadSnapshot(read) {
+      if (typeof read !== 'function') throw new Error('A synchronous publication read is required.');
+      const run=()=>{
+        const value=read();
+        if(value && typeof value.then==='function') throw new Error('A synchronous publication read is required.');
+        return value;
+      };
+      if(db.isTransaction) return run();
+      db.exec('BEGIN');
+      try { const value=run(); db.exec('COMMIT'); return value; }
+      catch(error) { if(db.isTransaction) db.exec('ROLLBACK'); throw error; }
+    },
     getEventByCode({ eventCode } = {}) { return eventByCode.get(validEventCode(eventCode)) || null; },
     getEventById({ eventId } = {}) { return eventById.get(validEventId(eventId)) || null; },
     getFeedTarget({ eventId } = {}) { return feedTarget.get(validEventId(eventId)) || null; },
@@ -213,6 +233,7 @@ export function createPublicTournamentProjectionRepository({ db } = {}) {
       const championship = frozen && JSON.parse(frozen.results_json);
       const identities = championship && db.prepare('SELECT display_name FROM participants WHERE participant_id=?');
       return Object.freeze({
+        pendingRoundRevisions: Object.freeze(pendingRoundRevisions.all(id).map(row=>row.round_number)),
         dataAsOf: freshness.data_as_of || null,
         fourNight,
         participantViewManifest: configuration.participantViewManifest || null,

@@ -540,6 +540,22 @@ for(const scenario of ['correction','ambiguous','unresolved','partial_revision',
   save.run('round2','p2',configurationId,ruleSet,'c'.repeat(64),6000000,'2026-11-08T12:01:00.000Z');
   const repository=opened.repositories.publicTournamentProjection;
   const totals=()=>repository.getPublicProjectionRows({eventId:'e1'}).roundScores.map(x=>[x.participantKey,x.scoreMicrounits]);
+  let worker, delivered=[], acknowledged;
+  const projection=createPublicTournamentProjectionService({repository});
+  if(scenario==='correction'){
+   const now=()=>new Date(Date.now()+60000);
+   const outbox=opened.repositories.publicationOutbox;
+   outbox.configureFeedTarget({eventId:'e1',endpoint:'https://feed.example',now:now().toISOString()});
+   outbox.configureDiscordPublication({publicationId:'pub-coherent',eventId:'e1',channelId:'333333333333333333',now:now().toISOString()});
+   worker=createTournamentPublicationWorker({opened,projectionService:projection,clock:now,
+    feedClient:{async publishSnapshot({snapshot}){delivered.push({kind:'feed',snapshot});}},
+    discordClient:{async publishMessage({content}){delivered.push({kind:'discord',content});return {messageId:'444444444444444444'};}}});
+   await worker.publishOneFeed();await worker.publishOneDiscord();
+   assert.equal(delivered.length,2);
+   assert.equal(delivered[0].snapshot.standings.reduce((n,row)=>n+row.scoreTotalMicrounits,0),10000000);
+   acknowledged=()=>({feed:db.prepare("SELECT published_version FROM participant_feed_targets WHERE event_id='e1'").get().published_version,
+    discord:db.prepare("SELECT published_version FROM discord_publications WHERE publication_id='pub-coherent'").get().published_version});
+  }
   assert.deepEqual(totals(),[['p1',4000000],['p2',6000000]]);
   if(scenario==='partial_revision'){
    save.run('round3','p1',configurationId,ruleSet,'d'.repeat(64),5000000,'2026-11-08T12:03:00.000Z');
@@ -562,14 +578,28 @@ for(const scenario of ['correction','ambiguous','unresolved','partial_revision',
   else db.prepare("INSERT INTO reconciled_records (record_id,submission_id,record_schema_version,status,selected_at,reconciliation_method,reconciliation_version) VALUES ('r3','s1','1',?,?,'synthetic','1')").run(scenario==='ambiguous'?'complete':'review_required',scenario==='ambiguous'?'2026-11-08T12:00:00.000Z':'2026-11-08T12:00:30.000Z');
   assert.deepEqual(totals(),[]);
   assert.deepEqual(repository.getJudgeScoreTargets('e1'),[]);
+  assert.deepEqual(repository.getPublicProjectionRows({eventId:'e1'}).pendingRoundRevisions,[1]);
   const preview=createPublicTournamentProjectionService({repository}).buildPreview({eventId:'e1'});
   assert.ok(preview.standings.every(row=>row.scoreTotalMicrounits===0));
   assert.equal(db.prepare("SELECT count(*) AS n FROM score_results WHERE round_number=1").get().n,2);
   if(scenario==='correction'){
+   const before=acknowledged();
+   const currentVersion=db.prepare("SELECT source_version FROM participant_feed_targets WHERE event_id='e1'").get().source_version;
+   assert.throws(()=>projection.buildSnapshot({eventCode:'PILOT_1',sourceVersion:currentVersion}),error=>error.code==='publication_revision_pending');
+   assert.equal(db.isTransaction,false);
+   await worker.publishOneFeed();await worker.publishOneDiscord();
+   assert.equal(delivered.length,2,'do not replace the last delivered coherent results');
+   assert.deepEqual(acknowledged(),before);
    save.run('round3','p1',configurationId,ruleSet,'d'.repeat(64),5000000,'2026-11-08T12:03:00.000Z');
    assert.deepEqual(totals(),[], 'partial replacement must not expose a mixed or incomplete cohort');
    save.run('round4','p2',configurationId,ruleSet,'d'.repeat(64),5000000,'2026-11-08T12:03:00.000Z');
    assert.deepEqual(totals(),[['p1',5000000],['p2',5000000]]);
+   assert.deepEqual(repository.getPublicProjectionRows({eventId:'e1'}).pendingRoundRevisions,[]);
+   // The new complete score cohort queues the replacement in the existing outbox.
+   await worker.publishOneFeed();await worker.publishOneDiscord();
+   assert.equal(delivered.length,4);
+   assert.equal(delivered[2].snapshot.standings.reduce((n,row)=>n+row.scoreTotalMicrounits,0),10000000);
+   assert.ok(acknowledged().feed>before.feed&&acknowledged().discord>before.discord);
   }
   assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(),[]);
  });
@@ -617,5 +647,22 @@ for(const outcome of ['sent','retry','failed'])test('late publication '+outcome+
   assert.equal(db.prepare('SELECT state FROM discord_publication_outbox WHERE outbox_id=?').get(firstDiscord.outboxId).state,outcome);
   assert.equal(db.isTransaction,false);
   assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(),[]);
+ });
+});
+
+test('projection read snapshot releases its owned transaction and preserves caller ownership',async()=>{
+ await withDatabase(async opened=>{
+  seedEvent(opened);
+  const repository=opened.repositories.publicTournamentProjection,db=opened.db;
+  const service=createPublicTournamentProjectionService({repository});
+  assert.equal(repository.withReadSnapshot(()=>db.isTransaction),true);
+  assert.equal(db.isTransaction,false);
+  assert.throws(()=>repository.withReadSnapshot(()=>{throw Error('synthetic read failure');}),/synthetic read failure/);
+  assert.equal(db.isTransaction,false);
+  db.exec('BEGIN IMMEDIATE');
+  try {
+   assert.equal(service.buildPreview({eventId:'e1'}).event.eventCode,'PILOT_1');
+   assert.equal(db.isTransaction,true);
+  }finally{if(db.isTransaction)db.exec('ROLLBACK');}
  });
 });
