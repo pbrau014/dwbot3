@@ -74,7 +74,7 @@ export function createPublicationOutboxRepository({ db } = {}) {
   }
   function enqueueFeedInTransaction({ eventId: event, sourceVersion, now }) {
     db.prepare("UPDATE participant_feed_outbox SET state='superseded', completed_at=? WHERE event_id=? AND state IN ('queued','retry')").run(now, event);
-    db.prepare("UPDATE participant_feed_outbox SET state='queued',attempt_count=0,next_attempt_at=?,created_at=?,completed_at=NULL,redacted_error_code=NULL,projection_sha256=NULL WHERE event_id=? AND source_version=?")
+    db.prepare("UPDATE participant_feed_outbox SET state='queued',attempt_count=0,next_attempt_at=?,created_at=?,completed_at=NULL,redacted_error_code=NULL,projection_sha256=NULL WHERE event_id=? AND source_version=? AND state<>'processing'")
       .run(now, now, event, sourceVersion);
     db.prepare(`INSERT OR IGNORE INTO participant_feed_outbox (feed_job_id,event_id,source_version,idempotency_key,state,attempt_count,next_attempt_at,created_at)
       VALUES (?,?,?,?, 'queued',0,?,?)`).run('feed_' + cryptoId(), event, sourceVersion, event + ':' + sourceVersion, now, now);
@@ -95,6 +95,7 @@ export function createPublicationOutboxRepository({ db } = {}) {
         (SELECT trace_id FROM publication_traces WHERE destination='feed' AND job_id=o.feed_job_id) AS trace_id
         FROM participant_feed_outbox o JOIN participant_feed_targets t ON t.event_id=o.event_id
         WHERE o.state IN ('queued','retry') AND o.next_attempt_at<=? AND t.enabled=1
+          AND NOT EXISTS (SELECT 1 FROM participant_feed_outbox active WHERE active.event_id=o.event_id AND active.state='processing')
         ORDER BY o.next_attempt_at,o.created_at,o.feed_job_id LIMIT 1`).get(at);
       if (!row) { db.exec('COMMIT'); return null; }
       db.prepare("UPDATE participant_feed_outbox SET state='processing',attempt_count=attempt_count+1 WHERE feed_job_id=? AND state IN ('queued','retry')").run(row.feed_job_id);
@@ -210,7 +211,7 @@ export function createPublicationOutboxRepository({ db } = {}) {
 
   function enqueueDiscordInTransaction({ publicationId, eventId: event, sourceVersion, now }) {
     db.prepare("UPDATE discord_publication_outbox SET state='superseded',completed_at=? WHERE publication_id=? AND state IN ('queued','retry')").run(now, publicationId);
-    db.prepare("UPDATE discord_publication_outbox SET state='queued',attempt_count=0,next_attempt_at=?,created_at=?,completed_at=NULL,redacted_error_code=NULL,projection_sha256=NULL WHERE publication_id=? AND source_version=?")
+    db.prepare("UPDATE discord_publication_outbox SET state='queued',attempt_count=0,next_attempt_at=?,created_at=?,completed_at=NULL,redacted_error_code=NULL,projection_sha256=NULL WHERE publication_id=? AND source_version=? AND state<>'processing'")
       .run(now,now,publicationId,sourceVersion);
     db.prepare(`INSERT OR IGNORE INTO discord_publication_outbox (outbox_id,publication_id,event_id,source_version,idempotency_key,state,attempt_count,next_attempt_at,created_at)
       VALUES (?,?,?,?,?,'queued',0,?,?)`).run('discord_' + cryptoId(),publicationId,event,sourceVersion,publicationId+':'+sourceVersion,now,now);
@@ -233,6 +234,7 @@ export function createPublicationOutboxRepository({ db } = {}) {
         (SELECT trace_id FROM publication_traces WHERE destination='discord' AND job_id=o.outbox_id) AS trace_id,
         p.channel_id,p.message_id,p.purpose,p.visibility FROM discord_publication_outbox o
         JOIN discord_publications p ON p.publication_id=o.publication_id WHERE o.state IN ('queued','retry') AND o.next_attempt_at<=? AND p.enabled=1
+          AND NOT EXISTS (SELECT 1 FROM discord_publication_outbox active WHERE active.publication_id=o.publication_id AND active.state='processing')
         ORDER BY o.next_attempt_at,o.created_at,o.outbox_id LIMIT 1`).get(at);
       if (!row) { db.exec('COMMIT'); return null; }
       db.prepare("UPDATE discord_publication_outbox SET state='processing',attempt_count=attempt_count+1 WHERE outbox_id=? AND state IN ('queued','retry')").run(row.outbox_id);

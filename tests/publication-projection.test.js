@@ -631,7 +631,12 @@ for(const outcome of ['sent','retry','failed'])test('late publication '+outcome+
   const firstFeed=repo.claimNextFeedJob({now:later}),firstDiscord=repo.claimNextDiscordPublication({now:later});
   assert.ok(firstFeed&&firstDiscord);
   db.prepare("UPDATE reconciled_records SET status='corrected',selected_at='2026-11-08T12:06:00.000Z' WHERE record_id='r1'").run();
-  const newFeed=repo.claimNextFeedJob({now:later}),newDiscord=repo.claimNextDiscordPublication({now:later});
+  // Simulate a legacy overlap explicitly; current claims must not create it.
+  // Keep exercising late completion of both historical and newer processing rows.
+  const newFeed=db.prepare("SELECT feed_job_id AS jobId,source_version AS sourceVersion FROM participant_feed_outbox WHERE event_id='e1' AND state='queued'").get();
+  const newDiscord=db.prepare("SELECT outbox_id AS outboxId,source_version AS sourceVersion FROM discord_publication_outbox WHERE publication_id='pub-late' AND state='queued'").get();
+  db.prepare("UPDATE participant_feed_outbox SET state='processing',attempt_count=attempt_count+1 WHERE feed_job_id=?").run(newFeed.jobId);
+  db.prepare("UPDATE discord_publication_outbox SET state='processing',attempt_count=attempt_count+1 WHERE outbox_id=?").run(newDiscord.outboxId);
   assert.ok(newFeed.sourceVersion>firstFeed.sourceVersion&&newDiscord.sourceVersion>firstDiscord.sourceVersion);
   repo.finishFeedJob({jobId:newFeed.jobId,status:'sent',sha256:'b'.repeat(64),now:later});
   repo.finishDiscordPublication({outboxId:newDiscord.outboxId,status:'sent',sha256:'b'.repeat(64),messageId:'222222222222222222',now:later});
@@ -664,5 +669,71 @@ test('projection read snapshot releases its owned transaction and preserves call
    assert.equal(service.buildPreview({eventId:'e1'}).event.eventCode,'PILOT_1');
    assert.equal(db.isTransaction,true);
   }finally{if(db.isTransaction)db.exec('ROLLBACK');}
+ });
+});
+
+test('publication claims serialize each destination and repeated enqueue preserves active claims',async()=>{
+ await withDatabase(async opened=>{
+  seedEvent(opened);
+  const db=opened.db,repo=opened.repositories.publicationOutbox;
+  const at=new Date(Date.now()+60000).toISOString();
+  const feedConfig={eventId:'e1',endpoint:'https://feed.example',now:at};
+  const discordConfig={publicationId:'pub-serialized',eventId:'e1',channelId:'333333333333333333',now:at};
+  repo.configureFeedTarget(feedConfig);
+  repo.configureDiscordPublication(discordConfig);
+  const oldFeed=repo.claimNextFeedJob({now:at}),oldDiscord=repo.claimNextDiscordPublication({now:at});
+  assert.ok(oldFeed&&oldDiscord);
+  repo.enqueueFeed({eventId:'e1',now:at});
+  repo.configureDiscordPublication(discordConfig);
+  assert.deepEqual({...db.prepare('SELECT state,attempt_count FROM participant_feed_outbox WHERE feed_job_id=?').get(oldFeed.jobId)},{state:'processing',attempt_count:1});
+  assert.deepEqual({...db.prepare('SELECT state,attempt_count FROM discord_publication_outbox WHERE outbox_id=?').get(oldDiscord.outboxId)},{state:'processing',attempt_count:1});
+  db.prepare("UPDATE reconciled_records SET status='corrected',selected_at='2026-11-08T12:06:00.000Z' WHERE record_id='r1'").run();
+  assert.equal(repo.claimNextFeedJob({now:at}),null);
+  assert.equal(repo.claimNextDiscordPublication({now:at}),null);
+  repo.configureDiscordPublication({publicationId:'pub-independent',eventId:'e1',channelId:'555555555555555555',now:at});
+  const independent=repo.claimNextDiscordPublication({now:at});
+  assert.equal(independent?.publicationId,'pub-independent');
+  repo.finishDiscordPublication({outboxId:independent.outboxId,status:'sent',messageId:'666666666666666666',sha256:'c'.repeat(64),now:at});
+  repo.finishFeedJob({jobId:oldFeed.jobId,status:'sent',sha256:'a'.repeat(64),now:at});
+  repo.finishDiscordPublication({outboxId:oldDiscord.outboxId,status:'sent',messageId:'444444444444444444',sha256:'a'.repeat(64),now:at});
+  const newFeed=repo.claimNextFeedJob({now:at}),newDiscord=repo.claimNextDiscordPublication({now:at});
+  assert.ok(newFeed.sourceVersion>oldFeed.sourceVersion);
+  assert.ok(newDiscord.sourceVersion>oldDiscord.sourceVersion);
+  assert.equal(newDiscord.messageId,'444444444444444444');
+  assert.equal(db.isTransaction,false);
+  assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(),[]);
+ });
+});
+
+test('overlapping publication workers cannot deliver a newer Discord revision before the older request completes',async()=>{
+ await withDatabase(async opened=>{
+  seedEvent(opened);
+  const db=opened.db,repo=opened.repositories.publicationOutbox;
+  const clock=()=>new Date(Date.now()+60000);
+  repo.configureDiscordPublication({publicationId:'pub-worker-order',eventId:'e1',channelId:'333333333333333333',now:clock().toISOString()});
+  let signalStarted,releaseOld;
+  const started=new Promise(resolve=>{signalStarted=resolve;});
+  const hold=new Promise(resolve=>{releaseOld=resolve;});
+  const deliveries=[];
+  let calls=0;
+  const client={async publishMessage(request){
+   if(++calls===1){signalStarted();await hold;}
+   deliveries.push(request);
+   return {messageId:'444444444444444444'};
+  }};
+  const input={opened,projectionService:createPublicTournamentProjectionService({repository:opened.repositories.publicTournamentProjection}),clock,discordClient:client};
+  const firstWorker=createTournamentPublicationWorker(input),secondWorker=createTournamentPublicationWorker(input);
+  const first=firstWorker.publishOneDiscord();
+  try {
+   await Promise.race([started,first.then(()=>{throw new Error('First publication ended without entering transport.');})]);
+   db.prepare("UPDATE reconciled_records SET status='corrected',selected_at='2026-11-08T12:06:00.000Z' WHERE record_id='r1'").run();
+   assert.equal(await secondWorker.publishOneDiscord(),false);
+   assert.equal(deliveries.length,0);
+  }finally{releaseOld();await first;}
+  assert.equal(await secondWorker.publishOneDiscord(),true);
+  assert.equal(deliveries.length,2);
+  assert.equal(deliveries[0].messageId,null);
+  assert.equal(deliveries[1].messageId,'444444444444444444');
+  assert.notEqual(deliveries[0].idempotencyKey,deliveries[1].idempotencyKey);
  });
 });
