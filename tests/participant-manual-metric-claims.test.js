@@ -4,6 +4,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { openDatabase } from '../src/persistence/database.js';
+import { readGameOpeningSnapshot } from '../src/persistence/game-opening-snapshot.js';
 import { createParticipantLogScoreIntake } from '../src/application/participant-log-score-intake.js';
 import { createParticipantReadOnlyGateway } from '../src/application/participant-read-only-gateway.js';
 import { encodeReplaySubmissionPackage } from '../src/domain/replay-submission-package.js';
@@ -142,7 +143,33 @@ test('score-only intake rejects out-of-round roster members without persisting a
   });
 });
 
-function seedScoreGame(opened) {
+test('first opening captures roster and policy in the real migrated database and audit transaction', async () => {
+  await withDatabase(async (opened) => {
+    seedScoreGame(opened, 'planned');
+    const games = opened.repositories.eventGames;
+    const actor = { role: 'administrator', identity: 'synthetic-admin' };
+    const input = { gameId: 'game', nextStatus: 'open', reason: 'Test opening', occurredAt: now, actor };
+    const read = () => readGameOpeningSnapshot({ db: opened.db, eventId: 'event', gameId: 'game' });
+    assert.equal(read(), null);
+    assert.throws(() => games.transition({ ...input, actor: { role: 'administrator', identity: '' } }), /Audit actor identity/);
+    assert.equal(read(), null);
+    assert.equal(games.list({ eventId: 'event' })[0].status, 'planned');
+    assert.deepEqual(games.transition(input), { gameId: 'game', status: 'open' });
+    const first = read();
+    assert.equal(first.snapshot.configurationId, 'score-config');
+    assert.deepEqual(first.snapshot.roster, [{ participantId: 'pilot', teamId: null, eventRole: 'participant' }]);
+    assert.equal(first.snapshot.openedAt, now);
+    const audit = opened.db.prepare("SELECT redacted_after_json FROM admin_audit_events WHERE action='event.game.transition' AND target_id='game'").get();
+    assert.equal(JSON.parse(audit.redacted_after_json).openingSnapshotSha256, first.snapshotSha256);
+    games.transition({ ...input, nextStatus: 'closed' });
+    opened.db.prepare("UPDATE event_participants SET team_assignment='Changed' WHERE event_id='event' AND participant_id='pilot'").run();
+    games.transition(input);
+    assert.deepEqual(read(), first);
+    assert.deepEqual(opened.db.prepare('PRAGMA foreign_key_check').all(), []);
+  });
+});
+
+function seedScoreGame(opened, status = 'open') {
   // Test the real occurrence repository and foreign-key scoped schedule,
   // rather than replacing the occurrence policy with a permissive stub.
   const db = opened.db;
@@ -151,7 +178,7 @@ function seedScoreGame(opened) {
   db.prepare("INSERT INTO organizer_setup_reviews(review_id,setup_draft_id,draft_revision,registry_version,source_rule_catalog_version,artifact_sha256,decision,reviewer_identity,reviewed_at) VALUES('score-review','score-draft',1,'v1','v1',?,'approved_for_prerequisites','synthetic-admin',?)").run(hash, now);
   db.prepare("INSERT INTO organizer_setup_readiness_confirmations(confirmation_id,setup_draft_id,draft_revision,registry_version,source_rule_catalog_version,artifact_sha256,review_id,readiness_fingerprint,confirmed_by,confirmed_at) VALUES('score-confirmation','score-draft',1,'v1','v1',?,'score-review',?,'synthetic-admin',?)").run(hash, hash, now);
   db.prepare("INSERT INTO event_configuration_versions(event_configuration_id,event_id,configuration_version,setup_confirmation_id,configuration_json,configuration_sha256,activated_by,activated_at,amendment_reason) VALUES('score-config','event',1,'score-confirmation','{}',?,'synthetic-admin',?,'Test configuration')").run(hash, now);
-  db.prepare("INSERT INTO event_games(game_id,event_id,event_configuration_id,round_number,game_number,score_kind,starts_at,ends_at,map_name,battle_mode,status,created_at,primary_metric) VALUES('game','event','score-config',1,1,'kills',?,?,'Synthetic map','training','open',?,'kills')").run(now, '2026-11-12T16:00:00.000Z', now);
+  db.prepare("INSERT INTO event_games(game_id,event_id,event_configuration_id,round_number,game_number,score_kind,starts_at,ends_at,map_name,battle_mode,status,created_at,primary_metric) VALUES('game','event','score-config',1,1,'kills',?,?,'Synthetic map','training',?,?,'kills')").run(now, '2026-11-12T16:00:00.000Z', status, now);
 }
 
 const now = '2026-11-12T15:00:00.000Z';

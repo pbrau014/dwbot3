@@ -22,6 +22,8 @@ async function latestMigrationId() {
 
 function makeDirectCommunicationMigrationPending(database) {
   database.db.exec(`
+    DROP TRIGGER fixture_game_requires_opening_snapshot;
+    DROP TABLE game_opening_snapshots;
     DROP TABLE fixture_game_bindings;
     DROP TABLE post_match_report_publications;
     DROP TABLE post_match_command_receipts;

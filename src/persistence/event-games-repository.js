@@ -1,4 +1,5 @@
 import { fourNightScoringRosterPredicate } from './scoring-roster.js';
+import { captureGameOpeningSnapshot } from './game-opening-snapshot.js';
 import { randomUUID } from 'node:crypto';
 import { validateScoringGovernance } from '../scoring/governance.js';
 import { logScoreSourcePath, resolveMetricCollectionPolicyForNight, scoringFormulaKindForMetric } from '../scoring/metric-catalog.js';
@@ -182,9 +183,11 @@ export function createEventGamesRepository({db,adminAudit}) {
    const game=db.prepare('SELECT * FROM event_games WHERE game_id=?').get(gameId);
    if(!game || !allowed[game.status]?.includes(nextStatus)) throw new Error('Game status transition is not allowed.');
    if(nextStatus==='open' && betaNight(game.event_id,game.round_number) && !priorNightsScored(game.event_id,game.round_number)) throw new Error('Finish and score preceding Pilot nights first.');
+   const openingSnapshot=game.status==='planned'&&nextStatus==='open'
+    ?captureGameOpeningSnapshot({db,eventId:game.event_id,gameId,openedAt:occurredAt}):null;
    const closedAt=nextStatus==='closed'?occurredAt:null;
    db.prepare('UPDATE event_games SET status=?,closed_at=? WHERE game_id=?').run(nextStatus,closedAt,gameId);
-   adminAudit.insertInTransaction({actor,action:'event.game.transition',targetType:'event_game',targetId:gameId,occurredAt,before:{status:game.status,closedAt:game.closed_at||null},after:{status:nextStatus,closedAt,reason}});
+   adminAudit.insertInTransaction({actor,action:'event.game.transition',targetType:'event_game',targetId:gameId,occurredAt,before:{status:game.status,closedAt:game.closed_at||null},after:{status:nextStatus,closedAt,reason,...(openingSnapshot?{openingSnapshotSha256:openingSnapshot.snapshotSha256}:{})}});
    db.exec('COMMIT');return Object.freeze({gameId,status:nextStatus});
   } catch(error){db.exec('ROLLBACK');throw error;}
  }
