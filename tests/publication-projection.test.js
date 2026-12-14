@@ -526,3 +526,51 @@ for(const [name,status,at,expected] of [
     assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(),[]);
   });
 });
+
+for(const scenario of ['correction','ambiguous','unresolved','partial_revision','equal_time_complete_groups']) test('current round projection withholds both participant totals after '+scenario,async()=>{
+ await withDatabase(async opened=>{
+  const ruleSet=seedEvent(opened),db=opened.db;
+  const configurationId=db.prepare('SELECT event_configuration_id FROM event_configuration_versions WHERE event_id=? ORDER BY configuration_version DESC LIMIT 1').get('e1').event_configuration_id;
+  db.prepare("INSERT INTO event_games (game_id,event_id,event_configuration_id,round_number,game_number,score_kind,primary_metric,starts_at,ends_at,map_name,battle_mode,status,created_at,closed_at) VALUES ('game1','e1',?,1,1,'damage','damage','2026-11-08T10:00:00.000Z','2026-11-08T11:00:00.000Z','Synthetic Map','Random','closed','2026-11-08T10:00:00.000Z','2026-11-08T11:00:00.000Z')").run(configurationId);
+  db.prepare("INSERT INTO submissions (submission_id,event_id,participant_id,idempotency_key,status,received_at,event_metadata_json) VALUES ('s2','e1','p2','synth-2','completed','2026-11-08T12:00:00.000Z','{}')").run();
+  db.prepare("INSERT INTO reconciled_records (record_id,submission_id,record_schema_version,status,selected_at,reconciliation_method,reconciliation_version) VALUES ('r2','s2','1','complete','2026-11-08T12:00:00.000Z','synthetic','1')").run();
+  for(const submission of ['s1','s2'])db.prepare("INSERT INTO submission_game_assignments (submission_id,game_id,assignment_method,assigned_by,assigned_at,evidence_reference) VALUES (?,'game1','administrator_assignment','owner','2026-11-08T12:00:00.000Z','synthetic evidence')").run(submission);
+  const save=db.prepare("INSERT INTO score_results (score_result_id,event_id,participant_id,round_number,event_configuration_id,rule_set_id,calculation_version,inputs_sha256,structured_result_json,score_total_microunits,calculated_at) VALUES (?,'e1',?,1,?,?,'v1',?,'{}',?,?)");
+  save.run('round1','p1',configurationId,ruleSet,'c'.repeat(64),4000000,'2026-11-08T12:01:00.000Z');
+  save.run('round2','p2',configurationId,ruleSet,'c'.repeat(64),6000000,'2026-11-08T12:01:00.000Z');
+  const repository=opened.repositories.publicTournamentProjection;
+  const totals=()=>repository.getPublicProjectionRows({eventId:'e1'}).roundScores.map(x=>[x.participantKey,x.scoreMicrounits]);
+  assert.deepEqual(totals(),[['p1',4000000],['p2',6000000]]);
+  if(scenario==='partial_revision'){
+   save.run('round3','p1',configurationId,ruleSet,'d'.repeat(64),5000000,'2026-11-08T12:03:00.000Z');
+   assert.deepEqual(totals(),[['p1',4000000],['p2',6000000]]);
+   assert.deepEqual(repository.getJudgeScoreTargets('e1').map(row=>row.id),['round1','round2']);
+   save.run('round4','p2',configurationId,ruleSet,'d'.repeat(64),5000000,'2026-11-08T12:03:00.000Z');
+   assert.deepEqual(totals(),[['p1',5000000],['p2',5000000]]);
+   assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(),[]);
+   return;
+  }
+  if(scenario==='equal_time_complete_groups'){
+   save.run('round3','p1',configurationId,ruleSet,'d'.repeat(64),5000000,'2026-11-08T12:01:00.000Z');
+   save.run('round4','p2',configurationId,ruleSet,'d'.repeat(64),5000000,'2026-11-08T12:01:00.000Z');
+   assert.deepEqual(totals(),[]);
+   assert.deepEqual(repository.getJudgeScoreTargets('e1'),[]);
+   assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(),[]);
+   return;
+  }
+  if(scenario==='correction')db.prepare("UPDATE reconciled_records SET status='corrected',selected_at='2026-11-08T12:02:00.000Z' WHERE record_id='r1'").run();
+  else db.prepare("INSERT INTO reconciled_records (record_id,submission_id,record_schema_version,status,selected_at,reconciliation_method,reconciliation_version) VALUES ('r3','s1','1',?,?,'synthetic','1')").run(scenario==='ambiguous'?'complete':'review_required',scenario==='ambiguous'?'2026-11-08T12:00:00.000Z':'2026-11-08T12:00:30.000Z');
+  assert.deepEqual(totals(),[]);
+  assert.deepEqual(repository.getJudgeScoreTargets('e1'),[]);
+  const preview=createPublicTournamentProjectionService({repository}).buildPreview({eventId:'e1'});
+  assert.ok(preview.standings.every(row=>row.scoreTotalMicrounits===0));
+  assert.equal(db.prepare("SELECT count(*) AS n FROM score_results WHERE round_number=1").get().n,2);
+  if(scenario==='correction'){
+   save.run('round3','p1',configurationId,ruleSet,'d'.repeat(64),5000000,'2026-11-08T12:03:00.000Z');
+   assert.deepEqual(totals(),[], 'partial replacement must not expose a mixed or incomplete cohort');
+   save.run('round4','p2',configurationId,ruleSet,'d'.repeat(64),5000000,'2026-11-08T12:03:00.000Z');
+   assert.deepEqual(totals(),[['p1',5000000],['p2',5000000]]);
+  }
+  assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(),[]);
+ });
+});

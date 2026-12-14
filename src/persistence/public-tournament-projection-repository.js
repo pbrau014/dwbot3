@@ -68,20 +68,45 @@ export function createPublicTournamentProjectionRepository({ db } = {}) {
           OR round_result.round_number=(SELECT g.round_number FROM submission_game_assignments a JOIN event_games g ON g.game_id=a.game_id WHERE a.submission_id=s.submission_id))
        )
      ) SELECT score_result_id,submission_id,round_number,participant_id,score_total_microunits,calculated_at FROM ranked_scores WHERE score_rank=1 ORDER BY participant_id,calculated_at,submission_id`);
-  const roundScores = db.prepare(`WITH ranked AS (
-    SELECT sr.score_result_id,sr.participant_id,sr.round_number,sr.score_total_microunits,sr.calculated_at,sr.event_configuration_id,
-      ROW_NUMBER() OVER (PARTITION BY sr.participant_id,sr.round_number ORDER BY sr.calculated_at DESC,sr.score_result_id DESC) AS position
+  const roundScores = db.prepare(`WITH scoped AS (
+    SELECT sr.*
     FROM score_results sr JOIN events e ON e.event_id=sr.event_id AND e.scoring_rule_set_id=sr.rule_set_id
     JOIN scoring_rule_sets rules ON rules.rule_set_id=sr.rule_set_id AND rules.status='active'
     WHERE sr.event_id=? AND sr.round_number IS NOT NULL
       AND sr.event_configuration_id=(SELECT event_configuration_id FROM event_configuration_versions WHERE event_id=sr.event_id ORDER BY configuration_version DESC LIMIT 1)
+    ), known_cohort AS (
+      SELECT event_id,round_number,participant_id FROM scoped
+      UNION
+      SELECT s.event_id,g.round_number,s.participant_id FROM submissions s
+        JOIN submission_game_assignments a ON a.submission_id=s.submission_id
+        JOIN event_games g ON g.game_id=a.game_id AND g.event_id=s.event_id
+      WHERE g.status!='void' AND EXISTS (SELECT 1 FROM scoped sr WHERE sr.event_id=s.event_id AND sr.round_number=g.round_number)
+    ), eligible AS (
+      SELECT sr.* FROM scoped sr WHERE 1=1
       AND (NOT EXISTS(SELECT 1 FROM event_games g WHERE g.event_id=sr.event_id AND g.round_number=sr.round_number AND g.status='void')
         OR EXISTS(SELECT 1 FROM event_games g WHERE g.event_id=sr.event_id AND g.round_number=sr.round_number AND g.status='closed' AND g.closed_at<=sr.calculated_at))
-      AND NOT EXISTS (SELECT 1 FROM submissions s JOIN reconciled_records rr ON rr.submission_id=s.submission_id
+      AND NOT EXISTS (SELECT 1 FROM submissions s
         JOIN submission_game_assignments a ON a.submission_id=s.submission_id JOIN event_games g ON g.game_id=a.game_id
-        WHERE s.event_id=sr.event_id AND s.participant_id=sr.participant_id AND s.status='completed'
-          AND g.round_number=sr.round_number AND g.status!='void' AND rr.selected_at>sr.calculated_at)
-    ) SELECT score_result_id,participant_id,round_number,score_total_microunits,calculated_at,event_configuration_id FROM ranked WHERE position=1 ORDER BY participant_id,round_number`);
+        WHERE s.event_id=sr.event_id AND s.status='completed' AND g.event_id=sr.event_id
+          AND g.round_number=sr.round_number AND g.status!='void'
+          AND NOT EXISTS (SELECT 1 FROM reconciled_records rr WHERE rr.submission_id=s.submission_id
+            AND rr.status IN ('complete','corrected') AND rr.selected_at<=sr.calculated_at
+            AND NOT EXISTS (SELECT 1 FROM reconciled_records competing WHERE competing.submission_id=rr.submission_id
+              AND competing.record_id<>rr.record_id AND competing.selected_at>=rr.selected_at)))
+    ), complete_groups AS (
+      SELECT event_id,round_number,calculation_version,inputs_sha256,calculated_at
+      FROM eligible e
+      GROUP BY event_id,round_number,calculation_version,inputs_sha256,calculated_at
+      HAVING COUNT(*)=COUNT(DISTINCT participant_id)
+        AND COUNT(*)=(SELECT COUNT(*) FROM known_cohort k WHERE k.event_id=e.event_id AND k.round_number=e.round_number)
+    ), selected_groups AS (
+      SELECT c.* FROM complete_groups c
+      WHERE 1=(SELECT COUNT(*) FROM complete_groups competing WHERE competing.event_id=c.event_id
+        AND competing.round_number=c.round_number AND competing.calculated_at>=c.calculated_at)
+    ) SELECT e.score_result_id,e.participant_id,e.round_number,e.score_total_microunits,e.calculated_at,e.event_configuration_id
+      FROM eligible e JOIN selected_groups g ON g.event_id=e.event_id AND g.round_number=e.round_number
+        AND g.calculation_version=e.calculation_version AND g.inputs_sha256=e.inputs_sha256 AND g.calculated_at=e.calculated_at
+      ORDER BY e.participant_id,e.round_number`);
   const schedule = db.prepare("SELECT title,description,starts_at,ends_at,event_timezone,status FROM event_schedule_items WHERE event_id=? AND visibility='public' ORDER BY starts_at,display_order,schedule_item_id LIMIT 100");
   // Approved game planning is the schedule when no separately curated schedule
   // exists. An explicit private schedule must never trigger a public fallback.
