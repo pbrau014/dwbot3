@@ -590,3 +590,32 @@ test('caller-owned round evidence reads preserve transaction ownership',async()=
   assert.equal(db.isTransaction,false);
  });
 });
+
+for(const outcome of ['sent','retry','failed'])test('late publication '+outcome+' cannot regress a newer acknowledged destination revision',async()=>{
+ await withDatabase(async opened=>{
+  seedEvent(opened);
+  const db=opened.db,repo=opened.repositories.publicationOutbox;
+  const at='2026-11-08T12:05:00.000Z',later=new Date(Date.now()+60000).toISOString();
+  repo.configureFeedTarget({eventId:'e1',endpoint:'https://feed.example',now:at});
+  repo.configureDiscordPublication({publicationId:'pub-late',eventId:'e1',channelId:'333333333333333333',now:at});
+  const firstFeed=repo.claimNextFeedJob({now:later}),firstDiscord=repo.claimNextDiscordPublication({now:later});
+  assert.ok(firstFeed&&firstDiscord);
+  db.prepare("UPDATE reconciled_records SET status='corrected',selected_at='2026-11-08T12:06:00.000Z' WHERE record_id='r1'").run();
+  const newFeed=repo.claimNextFeedJob({now:later}),newDiscord=repo.claimNextDiscordPublication({now:later});
+  assert.ok(newFeed.sourceVersion>firstFeed.sourceVersion&&newDiscord.sourceVersion>firstDiscord.sourceVersion);
+  repo.finishFeedJob({jobId:newFeed.jobId,status:'sent',sha256:'b'.repeat(64),now:later});
+  repo.finishDiscordPublication({outboxId:newDiscord.outboxId,status:'sent',sha256:'b'.repeat(64),messageId:'222222222222222222',now:later});
+  const snapshot=()=>({feed:db.prepare("SELECT * FROM participant_feed_targets WHERE event_id='e1'").get(),discord:db.prepare("SELECT * FROM discord_publications WHERE publication_id='pub-late'").get()});
+  const before=snapshot();
+  assert.equal(before.feed.status,'published');assert.equal(before.discord.status,'published');
+  assert.equal(before.discord.content_sha256,'b'.repeat(64));
+  const completion={status:outcome,now:new Date(Date.parse(later)+1000).toISOString(),sha256:outcome==='sent'?'a'.repeat(64):null,errorCode:outcome==='sent'?null:'late_error'};
+  repo.finishFeedJob({jobId:firstFeed.jobId,...completion});
+  repo.finishDiscordPublication({outboxId:firstDiscord.outboxId,...completion,messageId:outcome==='sent'?'111111111111111111':null});
+  assert.deepEqual(snapshot(),before);
+  assert.equal(db.prepare('SELECT state FROM participant_feed_outbox WHERE feed_job_id=?').get(firstFeed.jobId).state,outcome);
+  assert.equal(db.prepare('SELECT state FROM discord_publication_outbox WHERE outbox_id=?').get(firstDiscord.outboxId).state,outcome);
+  assert.equal(db.isTransaction,false);
+  assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(),[]);
+ });
+});

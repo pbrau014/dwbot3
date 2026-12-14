@@ -113,17 +113,17 @@ export function createPublicationOutboxRepository({ db } = {}) {
       if (status === 'retry' && row.attempt_count < 8) {
         const delay = Math.min(300000, 1000 * (2 ** Math.min(row.attempt_count - 1, 8)));
         db.prepare("UPDATE participant_feed_outbox SET state='retry',next_attempt_at=?,redacted_error_code=? WHERE feed_job_id=?").run(new Date(Date.parse(at) + delay).toISOString(), errorCode || 'feed_unavailable', jobId);
-        db.prepare("UPDATE participant_feed_targets SET status='failed',last_error_code=?,updated_at=? WHERE event_id=?").run(errorCode || 'feed_unavailable', at, row.event_id);
+        db.prepare("UPDATE participant_feed_targets SET status='failed',last_error_code=?,updated_at=? WHERE event_id=? AND enabled=1 AND source_version=?").run(errorCode || 'feed_unavailable', at, row.event_id, row.source_version);
       } else if (status === 'retry') {
         db.prepare("UPDATE participant_feed_outbox SET state='failed',completed_at=?,redacted_error_code=? WHERE feed_job_id=?").run(at, errorCode || 'retry_limit_reached', jobId);
-        db.prepare("UPDATE participant_feed_targets SET status='failed',last_error_code=?,updated_at=? WHERE event_id=?").run(errorCode || 'retry_limit_reached', at, row.event_id);
+        db.prepare("UPDATE participant_feed_targets SET status='failed',last_error_code=?,updated_at=? WHERE event_id=? AND enabled=1 AND source_version=?").run(errorCode || 'retry_limit_reached', at, row.event_id, row.source_version);
       } else {
         const state = status === 'sent' ? 'sent' : status === 'stale' ? 'superseded' : 'failed';
         db.prepare('UPDATE participant_feed_outbox SET state=?,completed_at=?,projection_sha256=?,redacted_error_code=? WHERE feed_job_id=?')
           .run(state, at, sha256, errorCode, jobId);
-        if (status === 'sent') db.prepare("UPDATE participant_feed_targets SET published_version=MAX(published_version,?),status=CASE WHEN source_version=? THEN 'published' ELSE 'pending' END,last_published_at=?,last_error_code=NULL,updated_at=? WHERE event_id=?")
-          .run(row.source_version, row.source_version, at, at, row.event_id);
-        else if (status === 'failed') db.prepare("UPDATE participant_feed_targets SET status='failed',last_error_code=?,updated_at=? WHERE event_id=?").run(errorCode || 'feed_rejected', at, row.event_id);
+        if (status === 'sent') db.prepare("UPDATE participant_feed_targets SET published_version=?,status=CASE WHEN enabled=1 AND source_version=? THEN 'published' ELSE status END,last_published_at=?,last_error_code=CASE WHEN enabled=1 AND source_version=? THEN NULL ELSE last_error_code END,updated_at=CASE WHEN enabled=1 AND source_version=? THEN ? ELSE updated_at END WHERE event_id=? AND published_version<=? AND source_version>=?")
+          .run(row.source_version, row.source_version, at, row.source_version, row.source_version, at, row.event_id, row.source_version, row.source_version);
+        else if (status === 'failed') db.prepare("UPDATE participant_feed_targets SET status='failed',last_error_code=?,updated_at=? WHERE event_id=? AND enabled=1 AND source_version=?").run(errorCode || 'feed_rejected', at, row.event_id, row.source_version);
       }
       db.exec('COMMIT');
     } catch (error) { db.exec('ROLLBACK'); throw error; }
@@ -255,16 +255,16 @@ export function createPublicationOutboxRepository({ db } = {}) {
       if (status === 'retry' && row.attempt_count < 8) {
         const delay = Math.min(300000,1000*(2**Math.min(row.attempt_count-1,8)));
         db.prepare("UPDATE discord_publication_outbox SET state='retry',next_attempt_at=?,redacted_error_code=? WHERE outbox_id=?").run(new Date(Date.parse(at)+delay).toISOString(),errorCode||'discord_unavailable',outboxId);
-        db.prepare("UPDATE discord_publications SET status='failed',last_error_code=?,updated_at=? WHERE publication_id=?").run(errorCode||'discord_unavailable',at,row.publication_id);
+        db.prepare("UPDATE discord_publications SET status='failed',last_error_code=?,updated_at=? WHERE publication_id=? AND enabled=1 AND source_version=?").run(errorCode||'discord_unavailable',at,row.publication_id,row.source_version);
       } else if (status === 'retry') {
         db.prepare("UPDATE discord_publication_outbox SET state='failed',completed_at=?,redacted_error_code=? WHERE outbox_id=?").run(at,errorCode||'retry_limit_reached',outboxId);
-        db.prepare("UPDATE discord_publications SET status='failed',last_error_code=?,updated_at=? WHERE publication_id=?").run(errorCode||'retry_limit_reached',at,row.publication_id);
+        db.prepare("UPDATE discord_publications SET status='failed',last_error_code=?,updated_at=? WHERE publication_id=? AND enabled=1 AND source_version=?").run(errorCode||'retry_limit_reached',at,row.publication_id,row.source_version);
       } else {
         const state = status==='sent'?'sent':status==='stale'?'superseded':'failed';
         db.prepare('UPDATE discord_publication_outbox SET state=?,completed_at=?,projection_sha256=?,redacted_error_code=? WHERE outbox_id=?').run(state,at,sha256,errorCode,outboxId);
-        if (status==='sent') db.prepare("UPDATE discord_publications SET message_id=COALESCE(?,message_id),published_version=MAX(published_version,?),content_sha256=?,status=CASE WHEN source_version=? THEN 'published' ELSE 'pending' END,last_published_at=?,last_error_code=NULL,updated_at=? WHERE publication_id=?")
-          .run(messageId,row.source_version,sha256,row.source_version,at,at,row.publication_id);
-        else if (status==='failed') db.prepare("UPDATE discord_publications SET status='failed',last_error_code=?,updated_at=? WHERE publication_id=?").run(errorCode||'discord_rejected',at,row.publication_id);
+        if (status==='sent') db.prepare("UPDATE discord_publications SET message_id=COALESCE(?,message_id),published_version=?,content_sha256=?,status=CASE WHEN enabled=1 AND source_version=? THEN 'published' ELSE status END,last_published_at=?,last_error_code=CASE WHEN enabled=1 AND source_version=? THEN NULL ELSE last_error_code END,updated_at=CASE WHEN enabled=1 AND source_version=? THEN ? ELSE updated_at END WHERE publication_id=? AND published_version<=? AND source_version>=?")
+          .run(messageId,row.source_version,sha256,row.source_version,at,row.source_version,row.source_version,at,row.publication_id,row.source_version,row.source_version);
+        else if (status==='failed') db.prepare("UPDATE discord_publications SET status='failed',last_error_code=?,updated_at=? WHERE publication_id=? AND enabled=1 AND source_version=?").run(errorCode||'discord_rejected',at,row.publication_id,row.source_version);
       }
       db.exec('COMMIT');
     } catch (error) { db.exec('ROLLBACK'); throw error; }
