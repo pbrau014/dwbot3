@@ -74,13 +74,13 @@ test('normal startup accepts and persists a first score-only Reader submission w
       assert.equal(viewer.replayUploadAvailable, true);
 
       const packageBytes = encodeReplaySubmissionPackage({ gameId: 'game', scoreMetrics: { kills: 0 } });
-      const upload = (bytes) => fetch(`${gatewayServer.baseUrl}/v1/events/SYN/replay-submissions`, {
+      const upload = (bytes, submissionId='synthetic-first-score-0001') => fetch(`${gatewayServer.baseUrl}/v1/events/SYN/replay-submissions`, {
         method: 'POST',
         headers: {
           authorization: `Bearer ${viewer.token}`,
           'content-type': 'application/vnd.dwbot.replay-package',
           'x-dwbot-occurrence-id': 'game',
-          'x-dwbot-idempotency-key': 'synthetic-first-score-0001',
+          'x-dwbot-idempotency-key': submissionId,
         },
         body: bytes,
       });
@@ -107,6 +107,22 @@ test('normal startup accepts and persists a first score-only Reader submission w
       const delivery = opened.db.prepare('SELECT receipt_json FROM participant_replay_delivery').get();
       assert.deepEqual(JSON.parse(delivery.receipt_json).scoreMetrics, { kills: 0 });
       assert.doesNotMatch(persisted.event_metadata_json + delivery.receipt_json, /python\.log|unrelated diagnostic/i);
+      opened.db.prepare("UPDATE event_participants SET withdrawn_from_round=1 WHERE event_id='event' AND participant_id='pilot'").run();
+      const deniedId='synthetic-ineligible-score-0001';
+      const expected={status:'score_rejected',error:'score_occurrence_rejected',submissionId:deniedId,gameId:'game'};
+      const denied=await upload(packageBytes,deniedId);
+      assert.equal(denied.status,403);
+      assert.deepEqual(await denied.json(),expected);
+      const repeated=await upload(packageBytes,deniedId);
+      assert.equal(repeated.status,403);
+      assert.deepEqual(await repeated.json(),expected);
+      const persistedDenial=opened.db.prepare('SELECT receipt_json FROM participant_replay_delivery WHERE submission_id=?').get(deniedId);
+      assert.deepEqual(JSON.parse(persistedDenial.receipt_json),expected);
+      const acceptedRetry=await upload(packageBytes);
+      assert.equal(acceptedRetry.status,202);
+      assert.equal((await acceptedRetry.json()).duplicate,true);
+      assert.equal(opened.db.prepare("SELECT COUNT(*) AS n FROM submissions WHERE idempotency_key LIKE 'participant-log-score:%'").get().n,1);
+      assert.equal(opened.repositories.participantManualMetricClaims.listReviewQueue({eventId:'event'}).length,1);
     } finally {
       await app.close();
     }

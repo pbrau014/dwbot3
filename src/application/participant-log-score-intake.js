@@ -2,6 +2,14 @@ import { createHash, randomUUID } from 'node:crypto';
 import { validateLogScoreMetrics } from '../scoring/metric-catalog.js';
 import { fourNightScoringRosterPredicate } from '../persistence/scoring-roster.js';
 
+// A typed refusal is emitted only for a new claim rejected before persistence.
+export class ScoreOccurrenceDenied extends Error {
+  constructor() {
+    super('This participant is not eligible for the selected scheduled game.');
+    this.code = 'not_authorized';
+  }
+}
+
 /** Persist only the submitted metric, pending the existing administrator review. */
 export function createParticipantLogScoreIntake(opened, now = () => new Date()) {
   const { submissions, eventGames, participantManualMetricClaims } = opened.repositories;
@@ -44,7 +52,7 @@ export function createParticipantLogScoreIntake(opened, now = () => new Date()) 
           // An identical already-received request remains a receipt retry,
           // not a new result after a subsequent roster change.
           if (!eligibleOccurrence.get(eventId, gameId, participantId)) {
-            throw Object.assign(new Error('This participant is not eligible for the selected scheduled game.'), { code: 'not_authorized' });
+            throw new ScoreOccurrenceDenied();
           }
           submissions.createReceived({ submissionId: id, eventId, participantId, idempotencyKey: key, receivedAt, eventMetadata: metadata, insideTransaction: true });
           submissions.updateStatus({ submissionId: id, expectedStatus: 'received', nextStatus: 'processing' });

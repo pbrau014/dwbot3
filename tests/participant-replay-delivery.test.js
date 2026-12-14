@@ -7,6 +7,7 @@ import test from 'node:test';
 import { createParticipantReplayDelivery, createReplayEvidenceAuthorizer } from '../src/application/participant-replay-delivery.js';
 import { encodeReplaySubmissionPackage } from '../src/domain/replay-submission-package.js';
 import { createParticipantReplayDeliveryRepository } from '../src/persistence/participant-replay-delivery-repository.js';
+import { ScoreOccurrenceDenied } from '../src/application/participant-log-score-intake.js';
 
 test('replay authorization enforces the event and scheduled game evidence policy', () => {
   const items = [{ id: 'replay', status: 'required' }, { id: 'python_log', status: 'not_collected' }];
@@ -119,4 +120,84 @@ test('an uncertain delivery reconciles its exact Discord receipt after restart w
     assert.equal(forwards, 1);
     assert.equal(reconciliations, 1);
   })();
+});
+
+test('a definite local occurrence denial persists a negative outcome and never becomes an accepted receipt', async t => {
+  const root=mkdtempSync(path.join(os.tmpdir(),'dwbot-denied-score-'));
+  const filename=path.join(root,'test.sqlite');
+  let db=new DatabaseSync(filename);
+  t.after(()=>{db.close();rmSync(root,{recursive:true,force:true});});
+  db.exec(readFileSync(new URL('../src/persistence/migrations/0070_participant_replay_delivery.sql',import.meta.url),'utf8'));
+  let forwards=0,reconciliations=0;
+  const relay={
+    async forwardScore({submissionId}) {
+      forwards++;
+      if(submissionId==='denied')throw new ScoreOccurrenceDenied();
+      if(submissionId==='unknown')throw Object.assign(new Error('transport failed'),{code:'not_authorized'});
+      return {submissionId,status:'score_received'};
+    },
+    async reconcileScore(){reconciliations++;return null;}
+  };
+  const initialize=()=>createParticipantReplayDelivery({repository:createParticipantReplayDeliveryRepository(db),authorizeEvidence:()=>true,scoreRelay:relay});
+  const request=(submissionId,kills=0)=>({eventId:'event-1',eventCode:'SYN',participantId:'participant-1',submissionId,gameId:'game-1',
+    readReplayPackage:()=>encodeReplaySubmissionPackage({gameId:'game-1',scoreMetrics:{kills}})});
+  let accept=initialize();
+  const rejection={status:'score_rejected',error:'score_occurrence_rejected',submissionId:'denied',gameId:'game-1'};
+  assert.deepEqual(await accept(request('denied')),{status:403,body:rejection});
+  assert.deepEqual(JSON.parse(db.prepare("SELECT receipt_json FROM participant_replay_delivery WHERE submission_id='denied'").get().receipt_json),rejection);
+  assert.equal((await accept(request('unknown'))).body.error,'replay_delivery_unconfirmed');
+  assert.equal(db.prepare("SELECT receipt_json FROM participant_replay_delivery WHERE submission_id='unknown'").get().receipt_json,null);
+  assert.equal((await accept(request('accepted'))).status,202);
+  db.close();db=new DatabaseSync(filename);accept=initialize();
+  assert.deepEqual(await accept(request('denied')),{status:403,body:rejection});
+  assert.equal((await accept(request('denied',1))).body.error,'submission_id_conflict');
+  assert.equal((await accept(request('unknown'))).body.error,'replay_delivery_unconfirmed');
+  assert.equal((await accept(request('accepted'))).body.duplicate,true);
+  assert.equal(forwards,3);
+  assert.equal(reconciliations,1);
+});
+
+test('failure to persist a definite denial is held as uncertain, not fabricated as durable', async t=>{
+  const db=new DatabaseSync(':memory:');t.after(()=>db.close());
+  db.exec(readFileSync(new URL('../src/persistence/migrations/0070_participant_replay_delivery.sql',import.meta.url),'utf8'));
+  const repo=createParticipantReplayDeliveryRepository(db);
+  const accept=createParticipantReplayDelivery({repository:{claim:repo.claim,saveReceipt(){throw new Error('synthetic storage fault');}},
+    authorizeEvidence:()=>true,scoreRelay:{async forwardScore(){throw new ScoreOccurrenceDenied();},async reconcileScore(){return null;}}});
+  const request={eventId:'event-1',eventCode:'SYN',participantId:'participant-1',submissionId:'failed-outcome',gameId:'game-1',
+    readReplayPackage:()=>encodeReplaySubmissionPackage({gameId:'game-1',scoreMetrics:{kills:0}})};
+  assert.equal((await accept(request)).body.error,'replay_delivery_unconfirmed');
+  assert.equal(db.prepare('SELECT receipt_json FROM participant_replay_delivery').get().receipt_json,null);
+  assert.equal((await accept(request)).body.error,'replay_delivery_unconfirmed');
+});
+
+test('receipt recovery survives evidence policy changes without permitting new or pending deliveries', async t=>{
+  const db=new DatabaseSync(':memory:');t.after(()=>db.close());
+  db.exec(readFileSync(new URL('../src/persistence/migrations/0070_participant_replay_delivery.sql',import.meta.url),'utf8'));
+  let policyAllows=true,forwards=0,reconciles=0;
+  const repo=createParticipantReplayDeliveryRepository(db);
+  const accept=createParticipantReplayDelivery({repository:repo,authorizeEvidence:()=>policyAllows,scoreRelay:{
+    async forwardScore({submissionId}) {
+      forwards++;
+      if(submissionId==='denied')throw new ScoreOccurrenceDenied();
+      if(submissionId==='pending')throw new Error('uncertain');
+      return {submissionId,status:'score_received'};
+    },
+    async reconcileScore(){reconciles++;return null;}
+  }});
+  const request=(submissionId,kills=0,participantId='participant-1')=>({eventId:'event-1',eventCode:'SYN',participantId,submissionId,gameId:'game-1',
+    readReplayPackage:()=>encodeReplaySubmissionPackage({gameId:'game-1',scoreMetrics:{kills}})});
+  assert.equal((await accept(request('accepted'))).status,202);
+  const rejected=await accept(request('denied'));
+  assert.equal(rejected.body.status,'score_rejected');
+  assert.equal((await accept(request('pending'))).body.error,'replay_delivery_unconfirmed');
+  policyAllows=false;
+  assert.equal((await accept(request('accepted'))).body.duplicate,true);
+  assert.deepEqual(await accept(request('denied')),rejected);
+  assert.equal((await accept(request('pending'))).body.error,'replay_delivery_unconfirmed');
+  assert.equal((await accept(request('accepted',1))).body.error,'submission_id_conflict');
+  assert.deepEqual(await accept(request('new')),{status:403,body:{error:'replay_submission_not_authorized'}});
+  assert.deepEqual(await accept(request('accepted',0,'participant-2')),{status:403,body:{error:'replay_submission_not_authorized'}});
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM participant_replay_delivery').get().n,3);
+  assert.equal(forwards,3);
+  assert.equal(reconciles,0);
 });

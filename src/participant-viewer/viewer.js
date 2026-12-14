@@ -1,6 +1,6 @@
 import { allowsPairedReplayUpload, buildEvidencePolicyInstructions, evidenceChecklistEntries, evidenceItemsForOccurrence, hasScreenshotEvidenceChoice } from './evidence-policy.js';
 import { clearAllParticipantDrafts, loadParticipantDraft, saveParticipantDraft, monitorReaderConnection } from './session-recovery.js';
-import { buildReplayUpload, clearPendingEvidence, decodeReplayUploadPackage, loadPendingEvidence as loadPendingEvidenceUnchecked, loadPendingEvidenceQueue as loadPendingEvidenceQueueUnchecked, markPendingEvidenceQueued as markPendingEvidenceQueuedUnchecked, purgeLegacyPendingLogs, savePendingEvidence as savePendingEvidenceUnchecked } from './evidence-recovery.js';
+import { scoreDeliveryFailure, buildReplayUpload, clearPendingEvidence, decodeReplayUploadPackage, loadPendingEvidence as loadPendingEvidenceUnchecked, loadPendingEvidenceQueue as loadPendingEvidenceQueueUnchecked, markPendingEvidenceQueued as markPendingEvidenceQueuedUnchecked, purgeLegacyPendingLogs, savePendingEvidence as savePendingEvidenceUnchecked } from './evidence-recovery.js';
 import { extractScoreFromLog } from './log-score-extract.js';
 import { installParticipantBrowserDiagnostics } from './browser-diagnostics.js';
 import { createEvidenceTabSync } from './evidence-tab-sync.js';
@@ -821,8 +821,12 @@ firstScoreSend.addEventListener('click', async () => {
       firstScoreDraft = null;
       firstScoreStatus.textContent = `Score received for review. Reference: ${receipt.recordId || receipt.submissionId}`;
     }
-  } catch {
-    if (generation===participantSessionGeneration && firstScoreDraft === draft && currentEvent === draft.eventCode) firstScoreStatus.textContent = 'Delivery was not confirmed. Use Send reviewed value to retry the same submission.';
+  } catch (error) {
+    if (generation===participantSessionGeneration && firstScoreDraft === draft && currentEvent === draft.eventCode) {
+      const failure = scoreDeliveryFailure(error, draft);
+      if (failure.terminal) firstScoreDraft = null;
+      firstScoreStatus.textContent = failure.message;
+    }
   } finally {
     firstScoreBusy = false;
     for (const field of scoreFields) field.disabled = false;
@@ -940,7 +944,7 @@ async function api(path, options = {}) {
   const trace_id = response.headers.get('x-dwbot-trace-id');
   if (!response.ok) {
     participantDiagnostics.record('reader_request_failed', { trace_id });
-    throw new Error(body.error || 'viewer_request_failed');
+    throw Object.assign(new Error(body.error || 'viewer_request_failed'), { status: response.status, responseBody: body });
   }
   const route = path.split('?', 1)[0];
   if (route === '/api/snapshot' || route === '/api/import-signed-update') participantDiagnostics.record('reader_snapshot_received', { trace_id });

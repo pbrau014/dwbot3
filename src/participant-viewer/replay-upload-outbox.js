@@ -13,12 +13,20 @@ function outboxError(message, statusCode) {
   return Object.assign(new Error(message), { statusCode });
 }
 
+export function isScoreRejection(value, submissionId, gameId) {
+  return Boolean(value && typeof value === 'object' && !Array.isArray(value) &&
+    value.status === 'score_rejected' && value.error === 'score_occurrence_rejected' &&
+    value.submissionId === submissionId && typeof value.gameId === 'string' &&
+    /^[A-Za-z0-9_-]{1,80}$/.test(value.gameId) && (gameId === undefined || value.gameId === gameId));
+}
+
 function validManifest(value, eventCode, submissionId) {
   return Boolean(value && value.version === 1 && EVENT_CODE.test(value.eventCode || '') && SUBMISSION_ID.test(value.submissionId || '') &&
     value.eventCode === eventCode && value.submissionId === submissionId &&
     /^[a-f0-9]{64}$/.test(value.sha256 || '') && Number.isSafeInteger(value.byteLength) && value.byteLength > 0 &&
-    ['pending', 'confirmed', 'cancelled'].includes(value.state) && Number.isFinite(Date.parse(value.createdAt)) &&
-    (value.state !== 'confirmed' || (value.receipt && typeof value.receipt === 'object' && !Array.isArray(value.receipt))));
+    ['pending', 'confirmed', 'cancelled', 'rejected'].includes(value.state) && Number.isFinite(Date.parse(value.createdAt)) &&
+    (value.state !== 'confirmed' || (value.receipt && typeof value.receipt === 'object' && !Array.isArray(value.receipt) && value.receipt.status !== 'score_rejected')) &&
+    (value.state !== 'rejected' || isScoreRejection(value.rejection, submissionId)));
 }
 
 async function packageHasLegacyRawLog(filename, byteLength) {
@@ -143,6 +151,10 @@ export function createParticipantReplayDiskOutbox({ directory, maxEntries = DEFA
           return { state: 'confirmed', receipt: existing.receipt };
         }
         if (existing.state === 'cancelled') return { state: 'cancelled' };
+        if (existing.state === 'rejected') {
+          await fs.rm(packagePath(key), { force: true });
+          return { state: 'rejected', rejection: existing.rejection };
+        }
         let savedPayload;
         try { savedPayload = await fs.readFile(packagePath(key)); } catch (error) { if (error?.code !== 'ENOENT') throw outboxError('replay_outbox_unavailable', 503); }
         if (!savedPayload || createHash('sha256').update(savedPayload).digest('hex') !== sha256) {
@@ -172,12 +184,31 @@ export function createParticipantReplayDiskOutbox({ directory, maxEntries = DEFA
   async function saveReceipt({ eventCode, submissionId, sha256, receipt }) {
     return exclusive(async () => {
       if (!EVENT_CODE.test(eventCode || '') || !SUBMISSION_ID.test(submissionId || '') || !/^[a-f0-9]{64}$/.test(sha256 || '') ||
-          !receipt || typeof receipt !== 'object' || Array.isArray(receipt)) throw outboxError('replay_outbox_receipt_invalid', 400);
+          !receipt || typeof receipt !== 'object' || Array.isArray(receipt) || receipt.status === 'score_rejected') throw outboxError('replay_outbox_receipt_invalid', 400);
       const key = stem(eventCode, submissionId);
       const manifest = await readManifest(eventCode, submissionId);
       if (!manifest || manifest.state !== 'pending' || manifest.sha256 !== sha256) throw outboxError('replay_outbox_claim_missing', 409);
       const confirmed = { ...manifest, state: 'confirmed', receipt };
       await writeFileAtomically(manifestPath(key), JSON.stringify(confirmed));
+      await fs.rm(packagePath(key), { force: true });
+      return true;
+    });
+  }
+
+  async function saveRejection({ eventCode, submissionId, sha256, rejection }) {
+    return exclusive(async () => {
+      if (!EVENT_CODE.test(eventCode || '') || !SUBMISSION_ID.test(submissionId || '') || !/^[a-f0-9]{64}$/.test(sha256 || '') ||
+          !isScoreRejection(rejection, submissionId)) throw outboxError('replay_outbox_rejection_invalid', 400);
+      const key = stem(eventCode, submissionId);
+      const manifest = await readManifest(eventCode, submissionId);
+      if (!manifest || manifest.state !== 'pending' || manifest.sha256 !== sha256) throw outboxError('replay_outbox_claim_missing', 409);
+      // Match the occurrence and score-only package before recording a terminal outcome.
+      const bytes = await fs.readFile(packagePath(key));
+      if (bytes.byteLength !== manifest.byteLength || createHash('sha256').update(bytes).digest('hex') !== sha256) throw outboxError('replay_outbox_corrupt', 503);
+      const header = JSON.parse(bytes.subarray(12, 12 + bytes.readUInt32BE(8)).toString('utf8'));
+      if (!header.scoreMetrics || header.replayLength !== 0 || header.battleLogLength !== 0 || header.gameId !== rejection.gameId) throw outboxError('replay_outbox_rejection_invalid', 400);
+      const terminal = { ...manifest, state: 'rejected', rejection: { status: rejection.status, error: rejection.error, submissionId, gameId: rejection.gameId } };
+      await writeFileAtomically(manifestPath(key), JSON.stringify(terminal));
       await fs.rm(packagePath(key), { force: true });
       return true;
     });
@@ -283,7 +314,7 @@ export function createParticipantReplayDiskOutbox({ directory, maxEntries = DEFA
     return exclusive(async () => {
       if (!EVENT_CODE.test(eventCode || '') || !SUBMISSION_ID.test(submissionId || '')) throw outboxError('invalid_submission_id', 400);
       const manifest = await readManifest(eventCode, submissionId);
-      return manifest ? { state: manifest.state, sha256: manifest.sha256, byteLength: manifest.byteLength, receipt: manifest.receipt || null } : null;
+      return manifest ? { state: manifest.state, sha256: manifest.sha256, byteLength: manifest.byteLength, receipt: manifest.receipt || null, ...(manifest.state === 'rejected' ? { rejection: manifest.rejection } : {}) } : null;
     });
   }
 
@@ -295,11 +326,12 @@ export function createParticipantReplayDiskOutbox({ directory, maxEntries = DEFA
       if (!manifest) return { state: 'missing' };
       if (manifest.state === 'confirmed') return { state: 'confirmed', receipt: manifest.receipt };
       if (manifest.state === 'cancelled') return { state: 'cancelled' };
+      if (manifest.state === 'rejected') return { state: 'rejected' };
       await writeFileAtomically(manifestPath(key), JSON.stringify({ ...manifest, state: 'cancelled' }));
       await fs.rm(packagePath(key), { force: true });
       return { state: 'cancelled' };
     });
   }
 
-  return Object.freeze({ enqueue, saveReceipt, readPackage, listPending, lookup, clearPending, purgeLegacyRawLogs });
+  return Object.freeze({ enqueue, saveReceipt, saveRejection, readPackage, listPending, lookup, clearPending, purgeLegacyRawLogs });
 }

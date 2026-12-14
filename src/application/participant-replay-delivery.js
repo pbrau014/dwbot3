@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { decodeReplaySubmissionPackage } from '../domain/replay-submission-package.js';
 import { validateLogScoreMetrics } from '../scoring/metric-catalog.js';
+import { ScoreOccurrenceDenied } from './participant-log-score-intake.js';
 
 const MAX_REPLAY_BYTES = 64 * 1024 * 1024;
 const MAX_PACKAGE_BYTES = MAX_REPLAY_BYTES + 8192;
@@ -69,11 +70,23 @@ export function createParticipantReplayDelivery({ repository, replayRelay, autho
     if (evidence.scoreMetrics && evidence.replay) return { status: 400, body: { error: 'submit_replay_separately' } };
     if (!evidence.scoreMetrics && !supportsReplays) return { status: 503, body: { error: 'replay_upload_unavailable' } };
     const key = { eventId, participantId, submissionId, requestSha256: createHash('sha256').update(bytes).digest('hex') };
+    // The active session already establishes the participant/event scope.
+    // Recover exact, durable outcomes before applying the *current* evidence
+    // policy, which may have changed since the original delivery. This is a
+    // read-only lookup; it cannot create a claim or accept new evidence.
+    const existing = repository.lookup?.(key);
+    if (existing?.state === 'confirmed') return { status: 202, body: { ...existing.receipt, duplicate: true } };
+    if (existing?.state === 'rejected') return { status: 403, body: existing.receipt };
+    if (existing?.state === 'conflict') return { status: 409, body: { error: 'submission_id_conflict' } };
     if (!await authorizeEvidence({ eventId, eventCode, participantId, gameId, hasReplay: Boolean(evidence.replay), hasBattleLog: Boolean(evidence.battleLog), ...(evidence.scoreMetrics ? { scoreMetrics: evidence.scoreMetrics } : {}) })) {
+      // A pending request can already have reached the destination. Do not
+      // call a relay or infer rejection after authorization has changed.
+      if (existing?.state === 'pending') return { status: 409, body: { error: 'replay_delivery_unconfirmed' } };
       return { status: 403, body: { error: 'replay_submission_not_authorized' } };
     }
     const claim = repository.claim({ ...key, createdAt: new Date(clock()).toISOString() });
     if (claim.state === 'confirmed') return { status: 202, body: { ...claim.receipt, duplicate: true } };
+    if (claim.state === 'rejected') return { status: 403, body: claim.receipt };
     if (claim.state === 'conflict') return { status: 409, body: { error: 'submission_id_conflict' } };
     if (claim.state === 'pending') {
       try {
@@ -88,15 +101,30 @@ export function createParticipantReplayDelivery({ repository, replayRelay, autho
       } catch { /* Keep ambiguous deliveries held when reconciliation is unavailable. */ }
       return { status: 409, body: { error: 'replay_delivery_unconfirmed' } };
     }
+    const request = { eventCode, participantId, submissionId, ...evidence };
+    let receipt;
     try {
-      const request = { eventCode, participantId, submissionId, ...evidence };
-      const receipt = evidence.scoreMetrics
+      receipt = evidence.scoreMetrics
         ? await scoreRelay.forwardScore({ ...request, eventId })
         : await replayRelay.forwardReplay(request);
+    } catch (error) {
+      // Only the explicit local pre-persistence denial may be recorded as
+      // rejected. A generic 403/error, relay timeout or prior pending delivery
+      // is not proof that an earlier request was never accepted.
+      if (evidence.scoreMetrics && error instanceof ScoreOccurrenceDenied) {
+        try {
+          const rejection = { status: 'score_rejected', error: 'score_occurrence_rejected', submissionId, gameId };
+          repository.saveReceipt({ ...key, receipt: rejection });
+          return { status: 403, body: rejection };
+        } catch { /* Do not misstate a failed durable outcome write. */ }
+      }
+      return { status: 409, body: { error: 'replay_delivery_unconfirmed' } };
+    }
+    try {
       repository.saveReceipt({ ...key, receipt });
       return { status: 202, body: receipt };
     } catch {
-      // Discord may have accepted the request before the response or receipt write failed.
+      // The destination may have accepted before the receipt write failed.
       return { status: 409, body: { error: 'replay_delivery_unconfirmed' } };
     }
   }

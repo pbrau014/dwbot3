@@ -7,6 +7,16 @@ const MAX_QUEUE_BYTES = 160 * 1024 * 1024;
 const OPEN_TIMEOUT_MS = 10_000;
 const EVENT_CODE = /^[A-Z0-9][A-Z0-9_-]{0,39}$/;
 
+export function scoreDeliveryFailure(error, draft) {
+  const body = error?.responseBody;
+  const rejected = error?.status === 403 && body?.status === 'score_rejected' &&
+    body?.error === 'score_occurrence_rejected' && typeof draft?.id === 'string' &&
+    typeof draft?.gameId === 'string' && body.submissionId === draft.id && body.gameId === draft.gameId;
+  return rejected
+    ? { terminal: true, message: 'Score not received: you are not eligible for this scheduled game. Check your game selection or contact the organizer. Reference: ' + draft.id }
+    : { terminal: false, message: 'Delivery was not confirmed. Use Send reviewed value to retry the same submission.' };
+}
+
 export function buildReplayUpload(replayFile, logFile, sourcePath, gameId, scoreMetrics) {
   if (logFile) throw new Error('raw_battle_log_disallowed');
   let scores;

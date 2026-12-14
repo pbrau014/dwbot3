@@ -186,3 +186,23 @@ test('missing or corrupt pending payloads are cancelled and deleted during legac
   assert.equal((await outbox.lookup(missing)).state, 'cancelled');
   assert.deepEqual((await fs.readdir(directory)).filter((name) => name.endsWith('.dwbevid')), []);
 });
+
+test('definitive score rejection is terminal in the disk outbox and releases queue capacity without accepting a score', async t=>{
+ const directory=await fs.mkdtemp(path.join(os.tmpdir(),'dwbot-rejected-score-'));
+ t.after(()=>fs.rm(directory,{recursive:true,force:true}));
+ const key={eventCode:'SYNTHETIC_EVENT',submissionId:'synthetic-denial-0001'};
+ const bytes=encodeReplaySubmissionPackage({gameId:'game-1',scoreMetrics:{kills:0}});
+ const outbox=createParticipantReplayDiskOutbox({directory});
+ const claim=await outbox.enqueue({...key,bytes});
+ const rejection={status:'score_rejected',error:'score_occurrence_rejected',submissionId:key.submissionId,gameId:'game-1'};
+ await assert.rejects(outbox.saveRejection({...key,sha256:claim.sha256,rejection:{...rejection,gameId:'other'}}),/rejection_invalid/);
+ await assert.rejects(outbox.saveReceipt({...key,sha256:claim.sha256,receipt:rejection}),/receipt_invalid/);
+ assert.equal((await outbox.listPending({eventCode:key.eventCode})).length,1);
+ await outbox.saveRejection({...key,sha256:claim.sha256,rejection});
+ const restarted=createParticipantReplayDiskOutbox({directory});
+ assert.deepEqual(await restarted.enqueue({...key,bytes}),{state:'rejected',rejection});
+ assert.deepEqual(await restarted.listPending({eventCode:key.eventCode}),[]);
+ assert.equal(await restarted.readPackage(key),null);
+ assert.equal((await restarted.lookup(key)).receipt,null);
+ await assert.rejects(restarted.enqueue({...key,bytes:encodeReplaySubmissionPackage({gameId:'game-1',scoreMetrics:{kills:1}})}),/submission_id_conflict/);
+});

@@ -14,7 +14,7 @@ import { recoveryLimit } from './reader-recovery.js';
 import { normalizeParticipantEventProfile, participantPublicKeyPem } from './event-profile.js';
 import { createProtocolV1ReaderClient } from './protocol-v1-reader-client.js';
 import { PARTICIPANT_DIAGNOSTIC_EVENT_TYPES, readParticipantDiagnosticHistory } from './diagnostics-log.js';
-import { createParticipantReplayDiskOutbox } from './replay-upload-outbox.js';
+import { createParticipantReplayDiskOutbox, isScoreRejection } from './replay-upload-outbox.js';
 
 const directory = path.dirname(fileURLToPath(import.meta.url));
 const ASSETS = new Map([
@@ -443,6 +443,9 @@ export async function startParticipantViewer({ gatewayUrl = null, eventCode = nu
     const result = await boundedJson(response, 8192);
     if (!response.ok) throw Object.assign(new Error(result.error || 'replay_upload_failed'), {
       status: response.status, retryAfter: response.headers.get('retry-after'),
+      ...(response.status === 403 && scoreMetrics && isScoreRejection(result, submissionId, gameId) ? {
+        scoreRejection: { status: result.status, error: result.error, submissionId, gameId },
+      } : {}),
     });
     const expectedReplayHash = replay ? createHash('sha256').update(replay.bytes).digest('hex') : null;
     const expectedLogHash = battleLog ? createHash('sha256').update(battleLog.bytes).digest('hex') : null;
@@ -1054,6 +1057,10 @@ export async function startParticipantViewer({ gatewayUrl = null, eventCode = nu
         const diskOutbox = replayOutbox && (recoveryConsented || existingOutboxItem) ? replayOutbox : null;
         const queued = diskOutbox ? await diskOutbox.enqueue({ ...outboxKey, bytes }) : null;
         if (queued?.state === 'cancelled') { send(response, 409, { error: 'replay_submission_cancelled' }); return; }
+        if (queued?.state === 'rejected') {
+          if (!scoreMetrics || !isScoreRejection(queued.rejection, submissionId, gameId)) throw Object.assign(new Error('replay_outbox_corrupt'), { statusCode: 503 });
+          send(response, 403, queued.rejection); return;
+        }
         if (queued?.state === 'confirmed') {
           await eventProfileStore?.recordRecoveryReceipt?.(uploadSession.eventCode, queued.receipt);
           send(response, 202, { ...queued.receipt, duplicate: true }); return;
@@ -1066,7 +1073,16 @@ export async function startParticipantViewer({ gatewayUrl = null, eventCode = nu
         }
         if (diskOutbox && !pendingQueue.length) throw Object.assign(new Error('replay_outbox_claim_missing'), { statusCode: 503 });
         forwarding = true;
-        const receipt = await forwardReplay({ replay, battleLog, submissionId, gameId, scoreMetrics });
+        let receipt;
+        try { receipt = await forwardReplay({ replay, battleLog, submissionId, gameId, scoreMetrics }); }
+        catch (error) {
+          if (!error.scoreRejection) throw error;
+          if (diskOutbox) {
+            try { await diskOutbox.saveRejection({ ...outboxKey, sha256: queued.sha256, rejection: error.scoreRejection }); }
+            catch { send(response, 409, { error: 'replay_delivery_unconfirmed' }); return; }
+          }
+          send(response, 403, error.scoreRejection); return;
+        }
         if (diskOutbox) await diskOutbox.saveReceipt({ eventCode: uploadSession.eventCode, submissionId, sha256: queued.sha256, receipt });
         await eventProfileStore?.recordRecoveryReceipt?.(uploadSession.eventCode, receipt);
         send(response, 202, receipt);

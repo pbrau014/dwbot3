@@ -14,13 +14,27 @@ export function createParticipantReplayDeliveryRepository(db) {
       AND request_sha256 = ? AND receipt_json IS NULL
   `);
 
-  function claim({ eventId, participantId, submissionId, requestSha256, createdAt }) {
-    const key = [eventId, participantId, submissionId];
-    if (reserve.run(...key, requestSha256, createdAt).changes === 1) return { state: 'claimed' };
-    const existing = find.get(...key);
+  // A lookup never reserves a submission or calls a downstream relay.
+  // The caller must have authenticated the current participant and event.
+  function lookup({ eventId, participantId, submissionId, requestSha256 }) {
+    const existing = find.get(eventId, participantId, submissionId);
+    if (!existing) return { state: 'missing' };
     if (existing.request_sha256 !== requestSha256) return { state: 'conflict' };
     if (!existing.receipt_json) return { state: 'pending', createdAt: existing.created_at };
-    return { state: 'confirmed', receipt: JSON.parse(existing.receipt_json) };
+    const receipt = JSON.parse(existing.receipt_json);
+    if (receipt?.status === 'score_rejected') {
+      if (receipt.error !== 'score_occurrence_rejected' || receipt.submissionId !== submissionId || typeof receipt.gameId !== 'string') throw new Error('Invalid stored score rejection.');
+      return { state: 'rejected', receipt };
+    }
+    return { state: 'confirmed', receipt };
+  }
+
+  function claim(input) {
+    const {eventId, participantId, submissionId, requestSha256, createdAt} = input;
+    if (reserve.run(eventId, participantId, submissionId, requestSha256, createdAt).changes === 1) return { state: 'claimed' };
+    const existing = lookup(input);
+    if (existing.state === 'missing') throw new Error('The claimed submission is missing.');
+    return existing;
   }
 
   function saveReceipt({ eventId, participantId, submissionId, requestSha256, receipt }) {
@@ -29,5 +43,5 @@ export function createParticipantReplayDeliveryRepository(db) {
     }
   }
 
-  return Object.freeze({ claim, saveReceipt });
+  return Object.freeze({ claim, lookup, saveReceipt });
 }

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { extractScoreFromLog } from '../src/participant-viewer/log-score-extract.js';
-import { buildReplayUpload, decodeReplayUploadPackage } from '../src/participant-viewer/evidence-recovery.js';
+import { scoreDeliveryFailure, buildReplayUpload, decodeReplayUploadPackage } from '../src/participant-viewer/evidence-recovery.js';
 
 test('local log extraction returns only the requested field for the matching battle', async () => {
   const record = "[SysMessagesFactory] Got message: {'type': 'BattleResults', 'data': {'arenaUniqueID': 42L, 'private': {'damage': 999}, 'damage': 123, 'shipsKilled': 0}}";
@@ -179,4 +179,15 @@ test('log score intake refuses unrelated, missing, or invalid values', () => {
     assert.throws(() => validateLogScoreMetrics(input, 'damage'));
   }
   assert.throws(() => validateLogScoreMetrics({ credits: 1 }, 'credits'));
+});
+
+test('Reader treats only an exact durable score rejection as terminal',()=>{
+ const draft={id:'submission-1',gameId:'game-1'};
+ const responseBody={status:'score_rejected',error:'score_occurrence_rejected',submissionId:draft.id,gameId:draft.gameId};
+ assert.equal(scoreDeliveryFailure({status:403,responseBody},draft).terminal,true);
+ for (const error of [new Error('connection failed'),{status:403,responseBody:{error:'replay_submission_not_authorized'}},
+  {status:403,responseBody:{...responseBody,submissionId:'other'}},{status:403,responseBody:{...responseBody,gameId:'other'}},
+  {status:409,responseBody},{status:403,responseBody:{...responseBody,status:'unknown'}}]) {
+  assert.equal(scoreDeliveryFailure(error,draft).terminal,false);
+ }
 });
