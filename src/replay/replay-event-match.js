@@ -1,5 +1,5 @@
 /** Match replay metadata to exactly one current scheduled event game. */
-export function evaluateReplayEventGameMatch({ scheduledGames, eventConfigurationId, battleStartUtc, mapName, battleMode } = {}) {
+export function evaluateReplayEventGameMatch({ scheduledGames, eventConfigurationId, battleStartUtc, mapName, battleMode, selectedGameId = null } = {}) {
   const timestamp = value => typeof value === 'string' &&
     /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(value) &&
     Number.isFinite(Date.parse(value)) && new Date(value).toISOString() === value ? Date.parse(value) : null;
@@ -8,6 +8,9 @@ export function evaluateReplayEventGameMatch({ scheduledGames, eventConfiguratio
       battle === null || typeof mapName !== 'string' || !mapName.trim() ||
       typeof battleMode !== 'string' || !battleMode.trim()) {
     return Object.freeze({ matches: false, matchingGameCount: 0, matchedGameId: null, reasons: Object.freeze(['scheduled_game_inputs_unavailable']) });
+  }
+  if (selectedGameId !== null && (typeof selectedGameId !== 'string' || !/^[A-Za-z0-9_-]{1,80}$/.test(selectedGameId))) {
+    return Object.freeze({ matches: false, matchingGameCount: 0, matchedGameId: null, reasons: Object.freeze(['selected_game_invalid']) });
   }
   const matches = scheduledGames.filter(game => {
     const starts = timestamp(game?.starts_at);
@@ -19,6 +22,11 @@ export function evaluateReplayEventGameMatch({ scheduledGames, eventConfiguratio
       game?.map_name === mapName &&
       game?.battle_mode === battleMode;
   });
+  // Selection constrains the independently verified schedule; it cannot
+  // manufacture a match or resolve overlapping evidence by itself.
+  if (matches.length === 1 && selectedGameId !== null && matches[0]?.game_id !== selectedGameId) {
+    return Object.freeze({ matches: false, matchingGameCount: 1, matchedGameId: null, reasons: Object.freeze(['selected_game_not_matched']) });
+  }
   const reasons = matches.length === 1 ? [] : [matches.length === 0 ? 'scheduled_game_not_matched' : 'scheduled_game_ambiguous'];
   return Object.freeze({
     matches: matches.length === 1,

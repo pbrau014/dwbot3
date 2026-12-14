@@ -55,3 +55,25 @@ test('planned, stale-configuration, out-of-window, or missing-mode games do not 
     assert.equal(evaluateReplayEventGameMatch(request(change)).matches, false);
   }
 });
+
+test('explicit occurrence is a constraint, not permission to use a different exact match', () => {
+  assert.equal(evaluateReplayEventGameMatch(request({selectedGameId:'game-1'})).matchedGameId, 'game-1');
+  const rejected = evaluateReplayEventGameMatch(request({selectedGameId:'different-game'}));
+  assert.equal(rejected.matches, false);
+  assert.equal(rejected.matchedGameId, null);
+  assert.equal(rejected.matchingGameCount, 1);
+  assert.deepEqual(rejected.reasons, ['selected_game_not_matched']);
+  assert.equal(evaluateReplayEventGameMatch(request({selectedGameId:null})).matchedGameId, 'game-1');
+});
+
+test('explicit selection cannot authorize ambiguous, missing, invalid or unavailable game evidence', () => {
+  for (const selectedGameId of ['', 7, {}, 'invalid game']) {
+    const result = evaluateReplayEventGameMatch(request({selectedGameId}));
+    assert.equal(result.matches, false);
+    assert.deepEqual(result.reasons, ['selected_game_invalid']);
+  }
+  const ambiguous = evaluateReplayEventGameMatch(request({selectedGameId:'game-1',scheduledGames:[game,{...game,game_id:'second'}]}));
+  assert.equal(ambiguous.matches,false);
+  assert.deepEqual(ambiguous.reasons,['scheduled_game_ambiguous']);
+  assert.equal(evaluateReplayEventGameMatch(request({selectedGameId:'game-1',scheduledGames:[{...game,status:'void'}]})).matches,false);
+});

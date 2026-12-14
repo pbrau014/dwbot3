@@ -315,7 +315,12 @@ export function createReplayArtifactsRepository(opened) {
       const event = db.prepare('SELECT status, starts_at AS startsAt, ends_at AS endsAt FROM events WHERE event_id=?').get(run.event_id);
       const member = db.prepare("SELECT p.deletion_state FROM event_participants ep JOIN participants p ON p.participant_id=ep.participant_id WHERE ep.event_id=? AND ep.participant_id=? AND ep.event_role IN ('participant','captain')").get(run.event_id,run.participant_id);
       if (!evaluateReplayEventWindow({event,membershipActive:member?.deletion_state==='active',battleStartUtc:metadata.battleStartUtc}).matches) throw new Error('Event association is no longer valid.');
+      let storedMetadata;
+      try { storedMetadata = JSON.parse(run.event_metadata_json || '{}'); }
+      catch { throw new Error('Replay submission metadata is invalid.'); }
+      if (!storedMetadata || typeof storedMetadata !== 'object' || Array.isArray(storedMetadata)) throw new Error('Replay submission metadata is invalid.');
       const currentScheduleAssessment = evaluateReplayEventGameMatch({
+        selectedGameId: storedMetadata.occurrence_game_id ?? null,
         scheduledGames: db.prepare('SELECT * FROM event_games WHERE event_id=?').all(run.event_id),
         eventConfigurationId: metadata.eventConfigurationId,
         battleStartUtc: metadata.battleStartUtc,
@@ -334,13 +339,14 @@ export function createReplayArtifactsRepository(opened) {
         db.exec('COMMIT');
         return Object.freeze({status:'review_required',identityStatus:'pending',acceptanceReasonCode:acceptanceAssessment.reason_code});
       };
-      if (metadata.scheduledGameAssessment?.matches !== true || metadata.scheduledGameAssessment?.matchingGameCount !== 1 || !currentScheduleAssessment.matches || !currentScheduleAssessment.matchedGameId) {
+      if (currentScheduleAssessment.reasons.includes('selected_game_not_matched') || currentScheduleAssessment.reasons.includes('selected_game_invalid')) {
+        return recordAcceptanceFailure(currentScheduleAssessment.reasons[0],currentScheduleAssessment.matchingGameCount);
+      }
+      if (metadata.scheduledGameAssessment?.matches !== true || metadata.scheduledGameAssessment?.matchingGameCount !== 1 || !currentScheduleAssessment.matches || !currentScheduleAssessment.matchedGameId ||
+          (metadata.scheduledGameAssessment.matchedGameId != null && metadata.scheduledGameAssessment.matchedGameId !== currentScheduleAssessment.matchedGameId)) {
         return recordAcceptanceFailure('scheduled_game_changed_before_acceptance',currentScheduleAssessment.matchingGameCount);
       }
       const sharedReplayReview = applyCrossParticipantDuplicateReview({ replayArtifactId: run.replay_artifact_id, detectedAt: acceptedAt });
-      let storedMetadata;
-      try { storedMetadata = JSON.parse(run.event_metadata_json || '{}'); }
-      catch { throw new Error('Replay submission metadata is invalid.'); }
       if (sharedReplayReview || storedMetadata.cross_participant_duplicate_review?.status === 'needs_review') {
         const relatedCount = sharedReplayReview?.relatedCount ?? storedMetadata.cross_participant_duplicate_review?.related_count ?? 1;
         return recordAcceptanceFailure('cross_participant_replay_hash_match', relatedCount);

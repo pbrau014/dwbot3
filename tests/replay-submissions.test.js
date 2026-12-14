@@ -9,6 +9,7 @@ import path from 'node:path';
 import { openDatabase } from '../src/persistence/database.js';
 import { createReplayArtifactsRepository } from '../src/persistence/replay-artifacts-repository.js';
 import { createReplaySubmissionService } from '../src/application/replay-submissions.js';
+import { storeReplayResultOutput } from '../src/replay/replay-artifact-storage.js';
 import { REPLAY_SCORE_EXTRACTION_ENABLED } from '../src/config/runtime-feature-state.js';
 import { syntheticPng } from './helpers/synthetic-images.js';
 import { createMetricCollectionPolicy, getDefaultMetricPolicyAnswers } from '../src/scoring/metric-catalog.js';
@@ -847,3 +848,71 @@ test('unavailable raw parser-output storage prevents an otherwise eligible repla
   });
 });
 
+ 
+// These cases exercise the real acceptance transaction with synthetic parser
+// evidence in a fully migrated temporary database. They do not activate replay
+// score extraction or invoke a parser; the production feature hold is intact.
+for (const scenario of [
+  {name:'selected occurrence mismatch', selected:'occurrence-other', assessed:'occurrence-match', reason:'selected_game_not_matched'},
+  {name:'schedule identity changed since assessment', selected:null, assessed:'occurrence-other', reason:'scheduled_game_changed_before_acceptance'},
+  {name:'matching explicit occurrence', selected:'occurrence-match', assessed:'occurrence-match', reason:null},
+]) {
+  test('acceptance transaction: '+scenario.name, async () => {
+    await withSetup(async ({ opened }) => {
+      const db=opened.db;
+      const time='2026-11-08T12:30:00.000Z';
+      const config=JSON.stringify({rulePackage:{scoreFieldPolicy:{schemaVersion:2,requiredCoreFields:['damage']}}});
+      const hash=createHash('sha256').update(config).digest('hex');
+      // Seed a synthetic confirmed event and two occurrences. The second
+      // occurrence is now void; replay evidence independently matches the first.
+      db.prepare("INSERT INTO organizer_setup_drafts(setup_draft_id,registry_version,answers_json,status,created_by,updated_by,created_at,updated_at,completed_for_review_at) VALUES('occurrence-draft','v1','{}','complete_for_host_review','synthetic-admin','synthetic-admin',?,?,?)").run(time,time,time);
+      db.prepare("INSERT INTO organizer_setup_reviews(review_id,setup_draft_id,draft_revision,registry_version,source_rule_catalog_version,artifact_sha256,decision,reviewer_identity,reviewed_at) VALUES('occurrence-review','occurrence-draft',1,'v1','v1',?,'approved_for_prerequisites','synthetic-admin',?)").run(hash,time);
+      db.prepare("INSERT INTO organizer_setup_readiness_confirmations(confirmation_id,setup_draft_id,draft_revision,registry_version,source_rule_catalog_version,artifact_sha256,review_id,readiness_fingerprint,confirmed_by,confirmed_at) VALUES('occurrence-confirmation','occurrence-draft',1,'v1','v1',?,'occurrence-review',?,'synthetic-admin',?)").run(hash,hash,time);
+      db.prepare("INSERT INTO event_configuration_versions(event_configuration_id,event_id,configuration_version,setup_confirmation_id,configuration_json,configuration_sha256,activated_by,activated_at,amendment_reason) VALUES('occurrence-config','e1',1,'occurrence-confirmation',?,?,'synthetic-admin',?,'Synthetic acceptance fixture')").run(config,hash,time);
+      db.exec("UPDATE events SET starts_at='2026-11-08T11:00:00.000Z',ends_at='2026-11-08T13:00:00.000Z' WHERE event_id='e1'");
+      const insertGame=db.prepare("INSERT INTO event_games(game_id,event_id,event_configuration_id,round_number,game_number,score_kind,starts_at,ends_at,map_name,battle_mode,status,created_at,primary_metric) VALUES(?,'e1','occurrence-config',1,?,'damage','2026-11-08T11:00:00.000Z','2026-11-08T13:00:00.000Z','spaces/test','RandomBattle',?,?,'damage')");
+      insertGame.run('occurrence-match',1,'open',time);
+      insertGame.run('occurrence-other',2,'void',time);
+      opened.repositories.participantGameAccounts.recordVerified({participantId:'p1',realm:'NA',accountDbId:'123456',verifiedBy:'synthetic-admin',evidenceReference:'synthetic test account'});
+      const submissionId='occurrence-submission',runId='occurrence-run',artifactId='occurrence-artifact';
+
+      const originalBytes=replayBytes('synthetic acceptance boundary');
+      const originalKey='replays/synthetic-acceptance.wowsreplay';
+      await fs.mkdir(path.join(opened.artifactsPath,'replays'),{recursive:true});
+      await fs.writeFile(path.join(opened.artifactsPath,...originalKey.split('/')),originalBytes);
+      db.prepare("INSERT INTO submissions(submission_id,event_id,participant_id,idempotency_key,status,received_at,event_metadata_json) VALUES(?,'e1','p1','synthetic-acceptance','review_required',?,?)").run(submissionId,time,JSON.stringify({occurrence_game_id:scenario.selected}));
+      db.prepare("INSERT INTO replay_artifacts(replay_artifact_id,submission_id,storage_key,sha256,media_type,byte_length,original_filename,created_at) VALUES(?,?,?,?,'application/x-world-of-warships-replay',?,'synthetic.wowsreplay',?)").run(artifactId,submissionId,originalKey,createHash('sha256').update(originalBytes).digest('hex'),originalBytes.length,time);
+      const output=await storeReplayResultOutput({opened,rawResultBytes:Buffer.from('{"synthetic":true,"damage":0}')});
+      const metadata={eligibilityAssessment:{eligible:true},eventConfigurationId:'occurrence-config',requiredFields:['damage'],
+        battleStartUtc:'2026-11-08T12:00:00.000Z',mapName:'spaces/test',gameType:'RandomBattle',
+        scheduledGameAssessment:{matches:true,matchingGameCount:1,matchedGameId:scenario.assessed},
+        replayIdentity:{realm:'NA',accountDbId:'123456'},arenaUniqueId:'synthetic-occurrence'};
+      db.prepare("INSERT INTO replay_parse_runs(replay_run_id,replay_artifact_id,parser_name,parser_version,status,started_at,finished_at,output_storage_key,output_sha256,output_byte_length,metadata_json) VALUES(?,?,'synthetic','1','review_required',?,?,?,?,?,?)").run(runId,artifactId,time,time,output.storageKey,output.sha256,output.byteLength,JSON.stringify(metadata));
+      db.prepare("INSERT INTO replay_identity_reviews(identity_review_id,replay_run_id,participant_id,replay_account_db_id,verification_status,verification_method,created_at) VALUES('occurrence-review-id',?,'p1','123456','pending','pending_local_review',?)").run(runId,time);
+      const candidate=db.prepare("INSERT INTO replay_field_candidates(replay_candidate_id,replay_run_id,field_name,raw_value_json,normalized_value_json,source_path,candidate_status,review_state,created_at) VALUES(?,?,?,?,?,? ,?,'review_required',?)");
+      for(const field of ['result','player','map','mode','battleStart','credits','freeXp','damage','xp','kills']) {
+        const known=field==='damage';
+        candidate.run('occurrence-'+field,runId,field,known?'0':null,known?'0':null,'synthetic.'+field,known?'candidate':'missing',time);
+      }
+      const result=opened.repositories.replayArtifacts.acceptEligibleRun({replayRunId:runId,recordId:'occurrence-record',acceptedAt:time});
+      if(scenario.reason) {
+        assert.equal(result.status,'review_required');
+        assert.equal(result.acceptanceReasonCode,scenario.reason);
+        const persisted=db.prepare('SELECT status,event_metadata_json FROM submissions WHERE submission_id=?').get(submissionId);
+        assert.equal(persisted.status,'review_required');
+        assert.equal(JSON.parse(persisted.event_metadata_json).automatic_acceptance_assessment.reason_code,scenario.reason);
+        assert.equal(db.prepare('SELECT COUNT(*) AS n FROM reconciled_records WHERE submission_id=?').get(submissionId).n,0);
+        assert.equal(db.prepare('SELECT COUNT(*) AS n FROM submission_game_assignments WHERE submission_id=?').get(submissionId).n,0);
+        assert.equal(db.prepare('SELECT verification_status FROM replay_identity_reviews WHERE replay_run_id=?').get(runId).verification_status,'pending');
+      } else {
+        assert.equal(result.status,'completed');
+        assert.equal(result.gameAssignment.gameId,'occurrence-match');
+        assert.equal(db.prepare('SELECT game_id FROM submission_game_assignments WHERE submission_id=?').get(submissionId).game_id,'occurrence-match');
+        assert.equal(db.prepare("SELECT selected_value_json FROM reconciled_fields WHERE record_id='occurrence-record' AND field_name='damage'").get().selected_value_json,'0');
+      }
+      assert.equal(db.prepare('SELECT COUNT(*) AS n FROM score_results').get().n,0);
+      assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(),[]);
+      assert.equal(db.isTransaction,false);
+    });
+  });
+}

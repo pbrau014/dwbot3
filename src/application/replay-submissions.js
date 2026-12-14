@@ -485,6 +485,7 @@ export function createReplaySubmissionService({
         const eventGames = opened.repositories.eventGames?.list({ eventId });
         scheduledGameAssessment = evaluateReplayEventGameMatch({
           scheduledGames: eventGames,
+          selectedGameId: gameId,
           eventConfigurationId: activeConfiguration.event_configuration_id,
           battleStartUtc: normalized.metadata.battleStartUtc,
           mapName: normalized.metadata.mapName,

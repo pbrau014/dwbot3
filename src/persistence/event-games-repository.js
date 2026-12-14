@@ -210,15 +210,29 @@ export function createEventGamesRepository({db,adminAudit}) {
   if(!insideTransaction) db.exec('BEGIN IMMEDIATE');
   const commit=()=>{if(!insideTransaction) db.exec('COMMIT');};
   try {
-   const existing=db.prepare('SELECT game_id FROM submission_game_assignments WHERE submission_id=?').get(submissionId);
-   if(existing){commit();return Object.freeze({status:'assigned',gameId:existing.game_id,reused:true});}
-   const source=db.prepare("SELECT s.event_id,s.participant_id,r.replay_run_id,r.metadata_json FROM submissions s JOIN replay_artifacts a ON a.submission_id=s.submission_id JOIN replay_parse_runs r ON r.replay_artifact_id=a.replay_artifact_id JOIN replay_identity_reviews i ON i.replay_run_id=r.replay_run_id WHERE s.submission_id=? AND s.status='completed' AND i.verification_status='confirmed' AND i.verification_method='automatic_roster_match' ORDER BY r.finished_at DESC LIMIT 1").get(submissionId);
+   const existing=db.prepare('SELECT a.game_id,s.event_metadata_json FROM submission_game_assignments a JOIN submissions s USING(submission_id) WHERE a.submission_id=?').get(submissionId);
+   if(existing){
+    let priorMetadata;
+    try{priorMetadata=JSON.parse(existing.event_metadata_json||'{}');}catch{priorMetadata=null;}
+    if(!priorMetadata||typeof priorMetadata!=='object'||Array.isArray(priorMetadata)){commit();return Object.freeze({status:'conflict',reason:'selected_game_invalid'});}
+    const selected=priorMetadata.occurrence_game_id??null;
+    if(selected!==null&&(typeof selected!=='string'||!ID.test(selected))){commit();return Object.freeze({status:'conflict',reason:'selected_game_invalid'});}
+    if(selected!==null&&selected!==existing.game_id){commit();return Object.freeze({status:'conflict',reason:'selected_game_not_matched'});}
+    commit();return Object.freeze({status:'assigned',gameId:existing.game_id,reused:true});
+   }
+   const source=db.prepare("SELECT s.event_id,s.participant_id,s.event_metadata_json AS submission_metadata_json,r.replay_run_id,r.metadata_json FROM submissions s JOIN replay_artifacts a ON a.submission_id=s.submission_id JOIN replay_parse_runs r ON r.replay_artifact_id=a.replay_artifact_id JOIN replay_identity_reviews i ON i.replay_run_id=r.replay_run_id WHERE s.submission_id=? AND s.status='completed' AND i.verification_status='confirmed' AND i.verification_method='automatic_roster_match' ORDER BY r.finished_at DESC LIMIT 1").get(submissionId);
    if(!source){commit();return Object.freeze({status:'unmatched',reason:'accepted_replay_evidence_unavailable'});}
    const metadata=JSON.parse(source.metadata_json);
+   let submissionMetadata;
+   try{submissionMetadata=JSON.parse(source.submission_metadata_json||'{}');}catch{submissionMetadata=null;}
+   if(!submissionMetadata||typeof submissionMetadata!=='object'||Array.isArray(submissionMetadata)){commit();return Object.freeze({status:'conflict',reason:'selected_game_invalid'});}
+   const selectedGameId=submissionMetadata.occurrence_game_id??null;
+   if(selectedGameId!==null&&(typeof selectedGameId!=='string'||!ID.test(selectedGameId))){commit();return Object.freeze({status:'conflict',reason:'selected_game_invalid'});}
    if(!utc(metadata.battleStartUtc)){commit();return Object.freeze({status:'unmatched',reason:'battle_time_unavailable'});}
    const games=db.prepare("SELECT game_id FROM event_games WHERE event_id=? AND event_configuration_id=? AND status IN ('open','closed') AND starts_at<=? AND ends_at>=? AND map_name=? AND battle_mode=?").all(source.event_id,metadata.eventConfigurationId,metadata.battleStartUtc,metadata.battleStartUtc,metadata.mapName,metadata.gameType);
    if(games.length!==1){commit();return Object.freeze({status:games.length?'ambiguous':'unmatched',matchingGameCount:games.length});}
    const gameId=games[0].game_id;
+   if(selectedGameId!==null&&selectedGameId!==gameId){commit();return Object.freeze({status:'conflict',reason:'selected_game_not_matched'});}
    const prior=db.prepare('SELECT a.submission_id FROM submission_game_assignments a JOIN submissions s ON s.submission_id=a.submission_id WHERE a.game_id=? AND s.participant_id=?').get(gameId,source.participant_id);
    if(prior){commit();return Object.freeze({status:'conflict',reason:'participant_game_already_assigned'});}
    db.prepare("INSERT INTO submission_game_assignments (submission_id,game_id,assignment_method,assigned_by,assigned_at,evidence_reference) VALUES (?,?,'verified_schedule_match','dwbot:automatic_game_match',?,?)").run(submissionId,gameId,assignedAt,source.replay_run_id);
