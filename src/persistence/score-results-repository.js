@@ -1,4 +1,5 @@
-import { fourNightScoringRosterPredicate } from './scoring-roster.js';
+import { readClosedRoundOpeningAuthority, matchesRoundOpeningInputs } from './round-opening-authority.js';
+import { matchesCurrentRoundEvidence, commonRoundEvidence } from './round-evidence-receipt.js';
 import { randomUUID } from 'node:crypto';
 const IDENTIFIER = /^[A-Za-z0-9_-]{1,80}$/;
 const SHA256 = /^[a-f0-9]{64}$/;
@@ -112,8 +113,11 @@ export function createScoreResultsRepository(opened) {
       const rules=db.prepare('SELECT status,source_sha256 FROM scoring_rule_sets WHERE rule_set_id=?').get(ruleSetId);
       const config=db.prepare('SELECT event_configuration_id FROM event_configuration_versions WHERE event_id=? ORDER BY configuration_version DESC LIMIT 1').get(eventId);
       if(event?.status!=='active' || event.scoring_rule_set_id!==ruleSetId || rules?.status!=='active' || rules.source_sha256!==calculation.sourceSha256 || config?.event_configuration_id!==configurationId) throw new Error('Round scoring authority or configuration is not current.');
-      const roster=db.prepare(`SELECT ep.participant_id FROM event_participants ep JOIN participants p ON p.participant_id=ep.participant_id WHERE ep.event_id=? AND ep.event_role IN ('participant','captain') AND p.deletion_state='active' AND ${fourNightScoringRosterPredicate('ep','p',roundNumber)}`).all(eventId).map(row=>row.participant_id);
-      if(roster.length!==rows.length || rows.some(row=>!roster.includes(row.participantId))) throw new Error('Round calculation must cover the active roster exactly.');
+      const authority=readClosedRoundOpeningAuthority({db,eventId,roundNumber});
+      const roster=authority.participants.map(row=>row.participant_id);
+      if(authority.blockers.length||roster.length!==rows.length||rows.some(row=>!roster.includes(row.participantId))||
+         !matchesRoundOpeningInputs(authority,inputEvidence)) throw Object.assign(new Error('Round calculation does not match frozen opening authority.'),{code:'round_opening_authority_mismatch'});
+      if(!matchesCurrentRoundEvidence(opened.eventGames?.getRoundEvidenceForReceipt({eventId,roundNumber}),inputEvidence)) throw Object.assign(new Error('Round calculation evidence no longer matches current verified assignments.'),{code:'round_evidence_receipt_mismatch'});
       const results=[];
       for(const row of rows){
         const prior=db.prepare('SELECT score_result_id,structured_result_json FROM score_results WHERE event_id=? AND participant_id=? AND round_number=? AND event_configuration_id=? AND calculation_version=? AND inputs_sha256=?').get(eventId,row.participantId,roundNumber,configurationId,version,calculation.inputsHash);
@@ -147,11 +151,18 @@ export function createScoreResultsRepository(opened) {
     if(rules?.status!=='active'||rules.source_sha256!==sourceSha256) blockers.push({code:'scoring_rule_set_source_not_active'});
     const latestConfiguration=db.prepare('SELECT event_configuration_id FROM event_configuration_versions WHERE event_id=? ORDER BY configuration_version DESC LIMIT 1').get(eventId);
     if(latestConfiguration?.event_configuration_id!==configurationId) blockers.push({code:'round_configuration_is_not_current'});
-    const currentRoster=db.prepare(`SELECT ep.participant_id FROM event_participants ep JOIN participants p ON p.participant_id=ep.participant_id WHERE ep.event_id=? AND ep.event_role IN ('participant','captain') AND p.deletion_state='active' AND ${fourNightScoringRosterPredicate('ep','p',roundNumber)} ORDER BY ep.participant_id`).all(eventId).map(row=>row.participant_id);
-    if(currentRoster.length!==ids.length||currentRoster.some((id,index)=>id!==ids[index])) blockers.push({code:'active_roster_changed'});
-    const stored=db.prepare('SELECT participant_id,calculated_at FROM score_results WHERE event_id=? AND round_number=? AND event_configuration_id=? AND rule_set_id=? AND calculation_version=? AND inputs_sha256=? ORDER BY participant_id')
+    const authority=readClosedRoundOpeningAuthority({db,eventId,roundNumber});
+    blockers.push(...authority.blockers);
+    const currentRoster=authority.participants.map(row=>row.participant_id).sort();
+    if(currentRoster.length!==ids.length||currentRoster.some((id,index)=>id!==ids[index])) blockers.push({code:'frozen_roster_mismatch'});
+    const stored=db.prepare('SELECT participant_id,calculated_at,structured_result_json FROM score_results WHERE event_id=? AND round_number=? AND event_configuration_id=? AND rule_set_id=? AND calculation_version=? AND inputs_sha256=? ORDER BY participant_id')
       .all(eventId,roundNumber,configurationId,ruleSetId,version,inputsSha256);
     const storedByParticipant=new Map(stored.map(row=>[row.participant_id,row.calculated_at]));
+    if(stored.length){
+      const receipt=commonRoundEvidence(stored);
+      if(!matchesRoundOpeningInputs(authority,receipt)) blockers.push({code:'stored_round_opening_authority_mismatch'});
+      else if(!matchesCurrentRoundEvidence(opened.eventGames?.getRoundEvidenceForReceipt({eventId,roundNumber}),receipt)) blockers.push({code:'stored_round_evidence_receipt_mismatch'});
+    }
     let currentScoreParticipantCount=0;
     const currentTimes=[];
     for(const participantId of ids){

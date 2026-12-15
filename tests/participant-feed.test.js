@@ -765,3 +765,64 @@ test.skip('participant write and relay endpoints are on hold', async () => {
     assert.deepEqual(await response.json(), { error: 'read_only_gateway' });
   } finally { owner.clear(); await viewer.close(); await feed.close(); await fs.rm(directory, { recursive: true, force: true }); }
 });
+
+
+test('feed publisher verifies acknowledgement status, revision and content hash', async () => {
+  const snapshot = sampleSnapshot();
+  const expected = { status:'published', sourceVersion:snapshot.sourceVersion, sha256:publicSnapshotSha256(snapshot) };
+  const ownerFor = receipt => createPublicFeedClient({
+    baseUrl:'https://feed.example', ownerPublisherToken:'synthetic-token-'.padEnd(48,'x'),
+    fetchImpl:async () => new Response(JSON.stringify(receipt), {status:200,headers:{'content-type':'application/json'}}),
+  });
+  for (const status of ['published','reused']) {
+    const receipt = {...expected,status};
+    assert.deepEqual(await ownerFor(receipt).publishSnapshot({snapshot,expiresAt:Date.now()+60000}),receipt);
+  }
+  for (const receipt of [null,{}, {...expected,status:'queued'}, {...expected,status:'stale'},
+    {...expected,sourceVersion:2}, {...expected,sha256:'a'.repeat(64)}, {...expected,sourceVersion:'1'}]) {
+    await assert.rejects(ownerFor(receipt).publishSnapshot({snapshot,expiresAt:Date.now()+60000}),
+      error => error.code === 'feed_publication_acknowledgement_invalid');
+  }
+});
+
+test('feed receiver retains monotonic revision watermark after expiry and restart',async()=>{
+ const directory=await fs.mkdtemp(path.join(os.tmpdir(),'dwbot-feed-watermark-'));
+ let now=Date.now();const clock=()=>now,eventCode='PILOT_1';
+ const first=createJsonSnapshotStore({directory,clock});
+ try {
+  const snapshot=sampleSnapshot({sourceVersion:8}),expiresAt=now+1000;
+  await first.publishSnapshot({eventCode,snapshot,expiresAt});
+  assert.equal((await first.publishSnapshot({eventCode,snapshot,expiresAt:now+2000})).status,'reused');
+  assert.equal((await first.readSnapshot(eventCode)).expiresAt,expiresAt);
+  now+=1500;
+  assert.equal(await first.readSnapshot(eventCode),null);
+  assert.equal(await first.purgeExpiredSnapshots(),1);
+  assert.equal(await first.purgeExpiredSnapshots(),0);
+  const disk=JSON.parse(await fs.readFile(path.join(directory,eventCode+'.json'),'utf8'));
+  assert.deepEqual(disk,{snapshot:null,sourceVersion:8,sha256:publicSnapshotSha256(snapshot),expiresAt});
+  const restarted=createJsonSnapshotStore({directory,clock});
+  for(const sourceVersion of [7,8]) assert.equal((await restarted.publishSnapshot({eventCode,snapshot:sampleSnapshot({sourceVersion}),expiresAt:now+1000})).status,'stale');
+  assert.equal(await restarted.readSnapshot(eventCode),null);
+  assert.equal((await restarted.publishSnapshot({eventCode,snapshot:sampleSnapshot({sourceVersion:9}),expiresAt:now+1000})).status,'published');
+  assert.equal((await restarted.readSnapshot(eventCode)).snapshot.sourceVersion,9);
+ }finally{await fs.rm(directory,{recursive:true,force:true});}
+});
+
+test('feed receiver serializes overlapping publications and refuses another writer lock',async()=>{
+ const directory=await fs.mkdtemp(path.join(os.tmpdir(),'dwbot-feed-serial-'));
+ const eventCode='PILOT_1',expiresAt=Date.now()+60000,store=createJsonSnapshotStore({directory});
+ try {
+  const deliveries=Array.from({length:20},(_,i)=>store.publishSnapshot({eventCode,snapshot:sampleSnapshot({sourceVersion:20-i}),expiresAt}));
+  await Promise.all(deliveries);
+  assert.equal((await store.readSnapshot(eventCode)).snapshot.sourceVersion,20);
+  const lock=path.join(directory,eventCode+'.json.lock');
+  await fs.mkdir(lock);
+  await assert.rejects(store.publishSnapshot({eventCode,snapshot:sampleSnapshot({sourceVersion:21}),expiresAt}),e=>e.code==='feed_storage_busy');
+  await fs.rmdir(lock);
+  assert.equal((await store.publishSnapshot({eventCode,snapshot:sampleSnapshot({sourceVersion:21}),expiresAt})).status,'published');
+  await fs.writeFile(path.join(directory,eventCode+'.json'),'corrupt');
+  await assert.rejects(store.publishSnapshot({eventCode,snapshot:sampleSnapshot({sourceVersion:22}),expiresAt}));
+  assert.equal(await store.purgeExpiredSnapshots(),0);
+  assert.equal(await fs.readFile(path.join(directory,eventCode+'.json'),'utf8'),'corrupt');
+ }finally{await fs.rm(directory,{recursive:true,force:true});}
+});

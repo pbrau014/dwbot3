@@ -52,6 +52,9 @@ function appendQueueRows(add, label, queue) {
   add(`${label} queued / retry / processing`, `${queue.queued} / ${queue.retry} / ${queue.processing}`);
   add(`${label} stale age`, safeAge(queue.staleAgeSeconds));
   add(`${label} next retry`, safeRetryTime(queue.nextRetryAt));
+  if(Number.isSafeInteger(queue.uncertainDeliveries) && queue.uncertainDeliveries>0) {
+    add(`${label} delivery hold`, `${queue.uncertainDeliveries} unresolved delivery attempt(s); new publication blocked pending receipt verification.`);
+  }
 }
 
 export function renderPublicationRefreshPreview(target, payload, createElement = (tag) => document.createElement(tag)) {

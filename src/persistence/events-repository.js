@@ -43,7 +43,7 @@ function mapEvent(row) {
  * Typed SQLite boundary for local event and roster operations.
  * @param {{ db: { prepare: Function, exec: Function }, adminAudit: { insertInTransaction: Function } }} opened
  */
-export function createEventsRepository({ db, adminAudit, dataDir } = {}) {
+export function createEventsRepository({ db, adminAudit, dataDir, eventGames } = {}) {
   if (!db || typeof db.prepare !== 'function' || typeof db.exec !== 'function' ||
       typeof adminAudit?.insertInTransaction !== 'function') {
     throw new Error('An open DWBOT event/audit persistence context is required.');
@@ -464,7 +464,7 @@ export function createEventsRepository({ db, adminAudit, dataDir } = {}) {
         const published=db.prepare("SELECT 1 AS found FROM discord_publications WHERE event_id=? AND purpose='participant_hub' AND visibility='public' AND enabled=1 AND status='published' AND published_version=source_version AND last_published_at IS NOT NULL LIMIT 1").get(id);
         if(!published && !simulationMode)throw new Error('Publish the current closed participant hub before archiving the event.');
         archivedAt=occurredAt;
-        archiveChampionship(db,id,occurredAt);
+        archiveChampionship(db,id,occurredAt,eventGames);
       }
       db.prepare('UPDATE events SET status=?,closed_at=?,appeal_deadline_at=?,archived_at=?,updated_at=? WHERE event_id=?')
         .run(nextStatus,closedAt,appealDeadlineAt,archivedAt,occurredAt,id);

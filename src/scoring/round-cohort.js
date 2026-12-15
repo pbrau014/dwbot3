@@ -2,7 +2,7 @@
 export function assessRoundCohort(evidence) {
  if(!evidence || !Array.isArray(evidence.games) || !Array.isArray(evidence.participants) || !Array.isArray(evidence.assignments)) throw new Error('Round evidence is invalid.');
  const games=evidence.games.filter(game=>game.status!=='void');
- const blockers=[];
+ const blockers=[...(evidence.openingAuthorityBlockers||[])];
  const expectedGames=evidence.gamesPerPlayer ?? (evidence.singleGamePilot===true ? 1 : 7);
  if(!Number.isSafeInteger(expectedGames)||expectedGames<1) throw new Error('Expected game count is invalid.');
  if(games.length!==expectedGames) blockers.push({code:evidence.gamesPerPlayer!=null?'round_game_count_mismatch':expectedGames===1?'pilot_profile_requires_one_game':'workbook_profile_requires_seven_games',actual:games.length,...(evidence.gamesPerPlayer!=null?{expected:expectedGames}:{})});

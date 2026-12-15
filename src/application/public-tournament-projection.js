@@ -126,7 +126,7 @@ export function createPublicTournamentProjectionService({ repository, clock = ()
     return snapshot;
   }
 
-  function readSnapshot({ eventCode, sourceVersion, publishedAt } = {}) {
+  function readSnapshot({ eventCode, sourceVersion, publishedAt, destination, endpoint, publicationId, channelId, purpose, visibility } = {}) {
     const code = String(eventCode || '').trim().toUpperCase();
     if (!EVENT_CODE.test(code)) throw new Error('Event code is invalid.');
     if (!Number.isSafeInteger(sourceVersion) || sourceVersion < 1) throw new Error('A positive public feed source version is required.');
@@ -136,7 +136,22 @@ export function createPublicTournamentProjectionService({ repository, clock = ()
     const discordVersion = repository.getEnabledDiscordSourceVersion({ eventId: eventRow.event_id });
     const feedHasVersion = target?.enabled === 1 && target.source_version === sourceVersion;
     const discordHasVersion = Number(discordVersion || 0) === sourceVersion;
-    if (!feedHasVersion && !discordHasVersion) throw Object.assign(new Error('No enabled publication destination has the requested source version.'), { code: 'stale_projection_version' });
+    let matches = feedHasVersion || discordHasVersion;
+    if (destination === 'feed') {
+      const selected = repository.getPublicationDestination?.({ eventId: eventRow.event_id, destination });
+      matches = typeof endpoint === 'string' && endpoint.length > 0 &&
+        selected?.enabled === 1 && selected.source_version === sourceVersion && selected.endpoint === endpoint;
+    } else if (destination === 'discord') {
+      const selected = repository.getPublicationDestination?.({ eventId: eventRow.event_id, destination, publicationId });
+      matches = typeof publicationId === 'string' && publicationId.length > 0 &&
+        typeof channelId === 'string' && channelId.length > 0 &&
+        typeof purpose === 'string' && purpose.length > 0 && typeof visibility === 'string' && visibility.length > 0 &&
+        selected?.enabled === 1 && selected.source_version === sourceVersion &&
+        selected.channel_id === channelId && selected.purpose === purpose && selected.visibility === visibility;
+    } else if (destination !== undefined) {
+      throw new Error('Publication destination is invalid.');
+    }
+    if (!matches) throw Object.assign(new Error('No enabled publication destination has the requested source version.'), { code: 'stale_projection_version' });
     return buildForEvent({ eventRow, code, sourceVersion, publishedAt, requireCoherentRoundRevision:true });
   }
 
@@ -146,7 +161,11 @@ export function createPublicTournamentProjectionService({ repository, clock = ()
     if (!eventRow) throw new Error('Event was not found.');
     const feed = repository.getFeedTarget({ eventId });
     const discordVersion = repository.getEnabledDiscordSourceVersion({ eventId });
-    const sourceVersion = Math.max(0, Number(feed?.source_version || 0), Number(discordVersion || 0)) + 1;
+    const highWater = typeof repository.getPublicationRevisionHighWater === 'function'
+      ? repository.getPublicationRevisionHighWater({ eventId })
+      : Math.max(0, Number(feed?.source_version || 0), Number(discordVersion || 0));
+    if (!Number.isSafeInteger(highWater) || highWater < 0 || highWater >= Number.MAX_SAFE_INTEGER) throw new Error('Publication revision range exhausted.');
+    const sourceVersion = highWater + 1;
     return buildForEvent({ eventRow, code: eventRow.event_code, sourceVersion, publishedAt: clock().toISOString() });
   }
   function consistentRead(read) {

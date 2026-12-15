@@ -1,7 +1,12 @@
 import { createPublicTournamentProjectionRepository } from './public-tournament-projection-repository.js';
 
-export function archiveChampionship(db, eventId, timestamp) {
-  const rows = createPublicTournamentProjectionRepository({db}).getPublicProjectionRows({eventId});
+export function archiveChampionship(db, eventId, timestamp, eventGames) {
+  const rows = createPublicTournamentProjectionRepository({db,eventGames}).getPublicProjectionRows({eventId});
+  if (!Array.isArray(rows.pendingRoundRevisions) || rows.pendingRoundRevisions.length) {
+    throw Object.assign(new Error('Resolve pending round score revisions before archiving the championship.'), {
+      code: 'publication_revision_pending',
+    });
+  }
   const snapshot = {
     standings: rows.standings.map(({displayName, ...result}) => result),
     battleScores: rows.battleScores,

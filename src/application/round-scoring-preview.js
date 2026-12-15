@@ -18,6 +18,7 @@ export function createRoundScoringPreviewService({eventGamesRepository,eventConf
   const configuration=eventConfigurationsRepository?.getLatest({eventId});
   const compiled=configuration?.configuration?.rulePackage?.compiledScoringProfile;
   const evidence=eventGamesRepository.getRoundEvidence({eventId,roundNumber,...(insideTransaction?{insideTransaction:true}:{})});
+  if(Object.hasOwn(evidence,'scoringPolicySha256')&&!/^[a-f0-9]{64}$/.test(evidence.scoringPolicySha256||'')) return Object.freeze({preview:true,authoritative:false,ready:false,blockers:[{code:'current_round_scoring_policy_unavailable'}]});
   if((!compiled?.coefficientsReady&&!compiled?.ready) || !compiled.profile || compiled.profile?.formulaProfile!==SCORING_VERSION || compiled.profile.gamesPerPlayer!==7 && evidence.gamesPerPlayer!==1) return Object.freeze({preview:true,authoritative:false,ready:false,blockers:[{code:'confirmed_scoring_profile_unavailable'}]});
   const initialScoreKind=evidence.games?.find(game=>game.status!=='void')?.score_kind;
   const initialTierPower=compiled.profile?.[initialScoreKind]?.tierPower;
@@ -50,7 +51,7 @@ export function createRoundScoringPreviewService({eventGamesRepository,eventConf
     poolSource:coefficientProfile?'night_override':phasePool?'phase_default':'event_default',tournamentPhase,phasePoolVersion:phasePool?.profileVersion??null,phasePoolSha256:phasePool?.profileSha256??null});
   return Object.freeze({preview:true,authoritative:false,ready:true,eventId,roundNumber,configurationId:configuration.event_configuration_id,configurationSha256:configuration.configuration_sha256,
     scoringNightKey:nightKeys[0]||null,scoringCoefficientProfile:profileEvidence,
-    inputEvidence:{players:recalculatedInputs.players,profile:compiled.profile,configurationSha256:configuration.configuration_sha256,scoringCoefficientProfile:profileEvidence},calculation});
+    inputEvidence:{players:recalculatedInputs.players,openingSnapshots:evidence.openingSnapshots??null,scoringPolicySha256:evidence.scoringPolicySha256??null,profile:compiled.profile,configurationSha256:configuration.configuration_sha256,scoringCoefficientProfile:profileEvidence},calculation});
  }
  return Object.freeze({preview,previewConfirmed});
 }

@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { createDiscordRestClient } from '../src/discord/discord-rest-client.js';
 import { runWithTraceId } from '../src/context/trace-context.js';
 
@@ -416,4 +417,76 @@ test('Discord REST telemetry records latency, retries, low rate-limit state, and
   assert.doesNotMatch(JSON.stringify(logs), new RegExp(token));
   assert.doesNotMatch(JSON.stringify(logs), /32345678901234567/);
   client.clear();
+});
+
+
+test('durable Discord receipt recovery is read-only and verifies message content and identity',async()=>{
+ const content='Synthetic publication',idempotencyKey='pub1:7',botId='32345678901234567',messageId='42345678901234567';
+ const marker='DWBOT publication '+createHash('sha256').update(idempotencyKey,'utf8').digest('hex').slice(0,24);
+ const valid={id:messageId,channel_id:channelId,author:{id:botId},content,embeds:[{footer:{text:marker}}]};
+ const scenarios=[
+  {name:'matching',messages:[valid],expected:messageId},
+  {name:'wrong content',messages:[{...valid,content:'Different'}],code:'discord_publication_receipt_mismatch'},
+  {name:'wrong known ID',messages:[{...valid,id:'52345678901234567'}],known:messageId,code:'discord_publication_receipt_mismatch'},
+  {name:'duplicate marker',messages:[valid,{...valid,id:'52345678901234567'}],code:'discord_publication_receipt_ambiguous'},
+  {name:'wrong author',messages:[{...valid,author:{id:'62345678901234567'}}],code:'discord_publication_receipt_unconfirmed'},
+  {name:'missing known message',messages:[],known:messageId,code:'discord_publication_receipt_unconfirmed'},
+ ];
+ for(const q of scenarios){
+  const methods=[];
+  const client=createDiscordRestClient({botToken:token,fetchImpl:async(url,init)=>{
+   methods.push(init.method);
+   const body=String(url).endsWith('/users/@me')?{id:botId}:q.messages;
+   return new Response(JSON.stringify(body),{status:200,headers:{'content-type':'application/json'}});
+  }});
+  const args={channelId,messageId:q.known??null,content,idempotencyKey,durableReceipt:true,recoverReceipt:true};
+  try {
+   if(q.code) await assert.rejects(client.publishMessage(args),e=>e.code===q.code,q.name);
+   else assert.deepEqual(await client.publishMessage(args),{messageId:q.expected,created:false},q.name);
+   assert.deepEqual(methods,['GET','GET'],q.name);
+  }finally{client.clear();}
+ }
+});
+
+test('durable Discord mutation acknowledgements require exact content, author, channel and marker',async()=>{
+ const content='Synthetic publication',idempotencyKey='pub1:8',botId='32345678901234567',messageId='42345678901234567';
+ const marker='DWBOT publication '+createHash('sha256').update(idempotencyKey,'utf8').digest('hex').slice(0,24);
+ const valid={id:messageId,channel_id:channelId,author:{id:botId},content,embeds:[{footer:{text:marker}}]};
+ const cases=[
+  {name:'create',response:valid,created:true},
+  {name:'edit',response:valid,edit:true,created:false},
+  {name:'wrong channel',response:{...valid,channel_id:'52345678901234567'},reject:true},
+  {name:'wrong author',response:{...valid,author:{id:'52345678901234567'}},reject:true},
+  {name:'wrong content',response:{...valid,content:'Different'},edit:true,reject:true},
+  {name:'missing marker',response:{...valid,embeds:[]},reject:true},
+ ];
+ for(const scenario of cases){
+  const calls=[];
+  const client=createDiscordRestClient({botToken:token,fetchImpl:async(url,init)=>{
+   calls.push(init.method);
+   return new Response(JSON.stringify(init.method==='GET'?{id:botId}:scenario.response),{status:200});
+  }});
+  const args={channelId,messageId:scenario.edit?messageId:null,content,idempotencyKey,durableReceipt:true};
+  try{
+   if(scenario.reject)await assert.rejects(client.publishMessage(args),{code:'discord_publication_receipt_mismatch'},scenario.name);
+   else assert.deepEqual(await client.publishMessage(args),{messageId,created:scenario.created},scenario.name);
+   assert.deepEqual(calls,['GET',scenario.edit?'PATCH':'POST'],scenario.name);
+  }finally{client.clear();}
+ }
+});
+
+test('durable Discord mutations never replace a missing edit or repeat an ambiguous server error',async()=>{
+ const botId='32345678901234567',messageId='42345678901234567';
+ for(const scenario of [{method:'PATCH',status:404},{method:'PATCH',status:500},{method:'POST',status:500}]){
+  const calls=[];
+  const client=createDiscordRestClient({botToken:token,sleepImpl:async()=>{},fetchImpl:async(url,init)=>{
+   calls.push(init.method);
+   return new Response(JSON.stringify(init.method==='GET'?{id:botId}:{}),{status:init.method==='GET'?200:scenario.status});
+  }});
+  try{
+   await assert.rejects(client.publishMessage({channelId,messageId:scenario.method==='PATCH'?messageId:null,
+    content:'Synthetic publication',idempotencyKey:'pub1:9',durableReceipt:true}),{code:'discord_http_'+scenario.status});
+   assert.deepEqual(calls,['GET',scenario.method]);
+  }finally{client.clear();}
+ }
 });

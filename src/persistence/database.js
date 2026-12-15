@@ -214,7 +214,7 @@ export function openDatabase(options = {}) {
     const schemaVersion = db.prepare('SELECT MAX(migration_id) AS version FROM schema_migrations').get().version;
     const adminAudit = createAdminAuditRepository({ db });
     const discordGatewayOutages = createDiscordGatewayOutagesRepository({ db });
-    const eventGames = createEventGamesRepository({ db, adminAudit });
+    const eventGames = createEventGamesRepository({ db, adminAudit, artifactsPath });
     const replayArtifacts = createReplayArtifactsRepository({ db, eventGames, adminAudit });
     const corrections = createCorrectionsRepository({ db });
     const repositories = Object.freeze({
@@ -226,7 +226,7 @@ export function openDatabase(options = {}) {
       eventScoringCoefficients: createEventScoringCoefficientsRepository({ db, adminAudit }),
       eventSideAwards: createEventSideAwardsRepository({ db, adminAudit }),
       eventGames,
-      events: createEventsRepository({ db, adminAudit, dataDir }),
+      events: createEventsRepository({ db, adminAudit, dataDir, eventGames }),
       fieldCandidates: createFieldCandidatesRepository({ db }),
       corrections,
       imageArtifacts: createImageArtifactsRepository({ db }),
@@ -238,7 +238,7 @@ evidenceRetention: createEvidenceRetentionRepository({ db, adminAudit }),
       discordGatewayOutages,
       discordReplayIntakeCursors: createDiscordReplayIntakeCursorsRepository({ db }),
       reconciliations: createReconciliationsRepository({ db, adminAudit }),
-      scoreResults: createScoreResultsRepository({ db, adminAudit }),
+      scoreResults: createScoreResultsRepository({ db, adminAudit, eventGames }),
       replayArtifacts,
       localMapModeOcr: createLocalMapModeOcrRepository({ db }),
       participantGameAccounts: createParticipantGameAccountsRepository({ db }),
@@ -252,7 +252,7 @@ evidenceRetention: createEvidenceRetentionRepository({ db, adminAudit }),
       participantManualMetricClaims: createParticipantManualMetricClaimsRepository({ db, adminAudit, simulationMode }),
       participantAppealCases: createParticipantAppealCasesRepository({ db }),
       pythonLogCandidates: createPythonLogCandidatesRepository({ db }),
-      publicTournamentProjection: createPublicTournamentProjectionRepository({ db }),
+      publicTournamentProjection: createPublicTournamentProjectionRepository({ db, eventGames }),
     });
     const connection = {
       sqliteVersion: db.prepare('SELECT sqlite_version() AS version').get().version,

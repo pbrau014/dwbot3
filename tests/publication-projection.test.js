@@ -5,6 +5,10 @@ import os from 'node:os';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { openDatabase } from '../src/persistence/database.js';
+import { archiveChampionship } from '../src/persistence/championship-archive.js';
+import { captureGameOpeningSnapshot } from '../src/persistence/game-opening-snapshot.js';
+import { createTournamentCompletion } from '../src/application/tournament-completion.js';
+import { createTournamentGovernance } from '../src/application/tournament-governance.js';
 import { createPublicTournamentProjectionService } from '../src/application/public-tournament-projection.js';
 import { createTournamentPublicationWorker } from '../src/application/tournament-publication-worker.js';
 import { formatPublicTournamentMessage } from '../src/discord/public-tournament-message.js';
@@ -88,7 +92,15 @@ async function withDatabase(fn) {
   finally { opened.close(); await fs.rm(dataDir, { recursive: true, force: true }); }
 }
 
-function seedEvent(opened) {
+function prepareSyntheticPublication(repo, destination, job, at) {
+  const now=Date.parse(at),jobId=destination==='feed'?job.jobId:job.outboxId;
+  const prepared=repo.preparePublicationPayload({destination,jobId,claimToken:job.claimToken,identity:'synthetic:'+jobId,now,
+    build:()=>({bytes:JSON.stringify({syntheticPublication:jobId}),expiresAt:destination==='feed'?now+60000:null})});
+  if(destination==='discord')repo.markDiscordDeliveryStarted({outboxId:jobId,claimToken:job.claimToken,sha256:prepared.sha256,messageId:job.messageId??null});
+  return prepared.sha256;
+}
+
+function seedEvent(opened, { roundEvidencePolicy = false } = {}) {
   const db = opened.db; const now = '2026-11-08T12:00:00.000Z';
   db.prepare("INSERT INTO scoring_rule_sets (rule_set_id,version,source_authority_ref,source_sha256,status) VALUES ('rules1','v1','synthetic','aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa','active')").run();
   db.prepare("INSERT INTO events (event_id,event_code,name,format,timezone,starts_at,ends_at,status,rules_version,scoring_rule_set_id,created_at,updated_at) VALUES ('e1','PILOT_1','Synthetic Pilot','pilot','UTC',?,NULL,'active','rules-v1','rules1',?,?)").run(now, now, now);
@@ -99,7 +111,7 @@ function seedEvent(opened) {
   db.prepare("INSERT INTO event_schedule_items (schedule_item_id,event_id,title,description,starts_at,ends_at,event_timezone,display_order,visibility,status,created_at,updated_at) VALUES ('sc1','e1','Round One','Public synthetic schedule',?,NULL,'UTC',0,'public','scheduled',?,?)").run('2026-11-08T13:00:00.000Z',now,now);
   const artifacts = { participantViewManifest: { enabled: true,
     pageIds: ['event_overview', 'event_schedule', 'team_roster', 'standings', 'battle_scores', 'round_scores'],
-    publicFieldIds: ['event_name', 'event_status', 'event_timezone', 'scheduled_at', 'phase_name', 'team_label', 'player_display_name', 'overall_standing', 'total_score', 'published_battle_score', 'published_round_score'] }, rulePackage: {} };
+    publicFieldIds: ['event_name', 'event_status', 'event_timezone', 'scheduled_at', 'phase_name', 'team_label', 'player_display_name', 'overall_standing', 'total_score', 'published_battle_score', 'published_round_score'] }, rulePackage: roundEvidencePolicy ? { evidenceCollectionPolicy: { scope: 'tournament_wide', items: ['personal_score','team_score','detailed_report','credits_xp','replay','python_log'].map(id=>({id,status:'optional'})) } } : {} };
   const hash = createHash('sha256').update(JSON.stringify(artifacts)).digest('hex');
   db.prepare("INSERT INTO organizer_setup_drafts (setup_draft_id,registry_version,answers_json,status,revision,created_by,updated_by,created_at,updated_at,completed_for_review_at) VALUES ('d1','q1','{}','complete_for_host_review',1,'owner','owner',?,?,?)").run(now,now,now);
   db.prepare("INSERT INTO organizer_setup_reviews (review_id,setup_draft_id,draft_revision,registry_version,source_rule_catalog_version,artifact_sha256,decision,reviewer_identity,reviewed_at) VALUES ('review1','d1',1,'q1','rules1',?,'approved_for_prerequisites','owner',?)").run(hash,now);
@@ -109,6 +121,38 @@ function seedEvent(opened) {
   const currentRuleSetId = db.prepare('SELECT scoring_rule_set_id FROM events WHERE event_id=?').get('e1').scoring_rule_set_id;
   db.prepare("INSERT INTO score_results (score_result_id,event_id,submission_id,record_id,rule_set_id,calculation_version,inputs_sha256,structured_result_json,score_total_microunits,calculated_at) VALUES ('sr1','e1','s1','r1',?,'v1','bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb',?,2500000,?)").run(currentRuleSetId, JSON.stringify({ inputEvidence: { players: [{ games: [{ scoreFieldEvidence: { damage: { sourceKind: 'python_log_candidate', sourceId: 'private-python-log-candidate-marker' } } }] }] } }),now);
   return currentRuleSetId;
+}
+
+
+function captureSyntheticRoundOpening(opened, configurationId, { singleParticipant = false } = {}) {
+  const db = opened.db;
+  if (singleParticipant) db.prepare("UPDATE event_participants SET first_eligible_round=2 WHERE event_id='e1' AND participant_id='p2'").run();
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    db.prepare("INSERT INTO event_games (game_id,event_id,event_configuration_id,round_number,game_number,score_kind,primary_metric,starts_at,ends_at,map_name,battle_mode,status,created_at) VALUES ('game1','e1',?,1,1,'damage','damage','2026-11-08T10:00:00.000Z','2026-11-08T11:00:00.000Z','Synthetic Map','Random','planned','2026-11-08T09:00:00.000Z')").run(configurationId);
+    captureGameOpeningSnapshot({db,eventId:'e1',gameId:'game1',openedAt:'2026-11-08T10:00:00.000Z'});
+    db.prepare("UPDATE event_games SET status='open' WHERE game_id='game1'").run();
+    db.prepare("UPDATE event_games SET status='closed',closed_at='2026-11-08T11:00:00.000Z' WHERE game_id='game1'").run();
+    db.exec('COMMIT');
+  } catch (error) { db.exec('ROLLBACK'); throw error; }
+}
+
+function syntheticRoundReceipt(opened) {
+  const evidence=opened.repositories.eventGames.getRoundEvidenceForReceipt({eventId:'e1',roundNumber:1});
+  assert.deepEqual(evidence.openingAuthorityBlockers,[]);
+  assert.ok(evidence.participants.length);
+  const players=evidence.participants.map(p=>({
+    id:p.participant_id,
+    games:evidence.games.filter(g=>g.status!=='void').map(g=>{
+      const rows=evidence.assignments.filter(a=>a.game_id===g.game_id&&a.participant_id===p.participant_id);
+      assert.equal(rows.length,1);
+      const a=rows[0];
+      assert.deepEqual(a.evidenceBlockers,[]);
+      return {gameId:g.game_id,openingSnapshotSha256:evidence.openingSnapshots.find(o=>o.gameId===g.game_id).snapshotSha256,
+        submissionId:a.submission_id,recordId:a.record_id,selectedAt:a.selected_at,physicalEvidence:a.physicalEvidence,scoringAuthoritySha256:a.scoringAuthoritySha256};
+    })
+  }));
+  return JSON.stringify({inputEvidence:{openingSnapshots:evidence.openingSnapshots,scoringPolicySha256:evidence.scoringPolicySha256,players}});
 }
 
 for (const mode of ['changed', 'unselected', 'draft', 'retired']) test('participant projection excludes legacy battle scores when event scoring authority is '+mode, async()=>{
@@ -157,12 +201,12 @@ test('public projection includes published totals and schedule, excludes identif
 
 test('public projection withholds score rows older than a corrected record and advances data-as-of', async () => {
   await withDatabase(async (opened) => {
-    const activeRuleSetId = seedEvent(opened);
+    const activeRuleSetId = seedEvent(opened, {roundEvidencePolicy:true});
     const db = opened.db;
     const configurationId = db.prepare('SELECT event_configuration_id FROM event_configuration_versions WHERE event_id=? ORDER BY configuration_version DESC LIMIT 1').get('e1').event_configuration_id;
-    db.prepare("INSERT INTO event_games (game_id,event_id,event_configuration_id,round_number,game_number,score_kind,primary_metric,starts_at,ends_at,map_name,battle_mode,status,created_at,closed_at) VALUES ('game1','e1',?,1,1,'damage','damage','2026-11-08T10:00:00.000Z','2026-11-08T11:00:00.000Z','Synthetic Map','Random','closed','2026-11-08T10:00:00.000Z','2026-11-08T11:00:00.000Z')").run(configurationId);
+    captureSyntheticRoundOpening(opened,configurationId,{singleParticipant:true});
     db.prepare("INSERT INTO submission_game_assignments (submission_id,game_id,assignment_method,assigned_by,assigned_at,evidence_reference) VALUES ('s1','game1','administrator_assignment','owner','2026-11-08T12:00:00.000Z','synthetic evidence')").run();
-    db.prepare("INSERT INTO score_results (score_result_id,event_id,rule_set_id,calculation_version,inputs_sha256,structured_result_json,score_total_microunits,calculated_at,participant_id,round_number,event_configuration_id) VALUES ('sr-round','e1',?,'v1',?,'{}',9000000,'2026-11-08T12:00:00.000Z','p1',1,?)").run(activeRuleSetId,'c'.repeat(64),configurationId);
+    db.prepare("INSERT INTO score_results (score_result_id,event_id,rule_set_id,calculation_version,inputs_sha256,structured_result_json,score_total_microunits,calculated_at,participant_id,round_number,event_configuration_id) VALUES ('sr-round','e1',?,'v1',?,?,9000000,'2026-11-08T12:00:00.000Z','p1',1,?)").run(activeRuleSetId,'c'.repeat(64),syntheticRoundReceipt(opened),configurationId);
     const service = createPublicTournamentProjectionService({ repository: opened.repositories.publicTournamentProjection });
     const current = service.buildPreview({ eventId: 'e1' });
     const currentPilot = current.standings.find((row) => row.displayName === 'Pilot One');
@@ -380,8 +424,13 @@ test('Discord tournament post follows the event through closed and archived fina
       publishedAt: '2026-11-17T12:30:00.000Z',
     })).content);
 
-    opened.db.prepare("UPDATE events SET status='archived',updated_at=? WHERE event_id='e1'")
-      .run('2026-11-16T12:26:00.000Z');
+    opened.db.exec('BEGIN IMMEDIATE');
+    try {
+      archiveChampionship(opened.db,'e1','2026-11-16T12:26:00.000Z',opened.repositories.eventGames);
+      opened.db.prepare("UPDATE events SET status='archived',archived_at=?,updated_at=? WHERE event_id='e1'")
+        .run('2026-11-16T12:26:00.000Z','2026-11-16T12:26:00.000Z');
+      opened.db.exec('COMMIT');
+    } catch(error) { opened.db.exec('ROLLBACK'); throw error; }
     repository.queueEventRefresh({ eventId: 'e1', now: '2026-11-16T12:26:00.001Z' });
     assert.deepEqual(await worker.publishPending({ limit: 10 }), { feedJobs: 0, discordJobs: 1 });
     assert.equal(deliveries[2].messageId, '444444444444444444', 'keep one living public post through archival');
@@ -529,13 +578,14 @@ for(const [name,status,at,expected] of [
 
 for(const scenario of ['correction','ambiguous','unresolved','partial_revision','equal_time_complete_groups']) test('current round projection withholds both participant totals after '+scenario,async()=>{
  await withDatabase(async opened=>{
-  const ruleSet=seedEvent(opened),db=opened.db;
+  const ruleSet=seedEvent(opened,{roundEvidencePolicy:true}),db=opened.db;
   const configurationId=db.prepare('SELECT event_configuration_id FROM event_configuration_versions WHERE event_id=? ORDER BY configuration_version DESC LIMIT 1').get('e1').event_configuration_id;
-  db.prepare("INSERT INTO event_games (game_id,event_id,event_configuration_id,round_number,game_number,score_kind,primary_metric,starts_at,ends_at,map_name,battle_mode,status,created_at,closed_at) VALUES ('game1','e1',?,1,1,'damage','damage','2026-11-08T10:00:00.000Z','2026-11-08T11:00:00.000Z','Synthetic Map','Random','closed','2026-11-08T10:00:00.000Z','2026-11-08T11:00:00.000Z')").run(configurationId);
+  captureSyntheticRoundOpening(opened,configurationId);
   db.prepare("INSERT INTO submissions (submission_id,event_id,participant_id,idempotency_key,status,received_at,event_metadata_json) VALUES ('s2','e1','p2','synth-2','completed','2026-11-08T12:00:00.000Z','{}')").run();
   db.prepare("INSERT INTO reconciled_records (record_id,submission_id,record_schema_version,status,selected_at,reconciliation_method,reconciliation_version) VALUES ('r2','s2','1','complete','2026-11-08T12:00:00.000Z','synthetic','1')").run();
   for(const submission of ['s1','s2'])db.prepare("INSERT INTO submission_game_assignments (submission_id,game_id,assignment_method,assigned_by,assigned_at,evidence_reference) VALUES (?,'game1','administrator_assignment','owner','2026-11-08T12:00:00.000Z','synthetic evidence')").run(submission);
-  const save=db.prepare("INSERT INTO score_results (score_result_id,event_id,participant_id,round_number,event_configuration_id,rule_set_id,calculation_version,inputs_sha256,structured_result_json,score_total_microunits,calculated_at) VALUES (?,'e1',?,1,?,?,'v1',?,'{}',?,?)");
+  const insertScore=db.prepare("INSERT INTO score_results (score_result_id,event_id,participant_id,round_number,event_configuration_id,rule_set_id,calculation_version,inputs_sha256,structured_result_json,score_total_microunits,calculated_at) VALUES (?,'e1',?,1,?,?,'v1',?,?,?,?)");
+  const save={run:(id,participant,config,ruleSet,hash,score,at)=>insertScore.run(id,participant,config,ruleSet,hash,syntheticRoundReceipt(opened),score,at)};
   save.run('round1','p1',configurationId,ruleSet,'c'.repeat(64),4000000,'2026-11-08T12:01:00.000Z');
   save.run('round2','p2',configurationId,ruleSet,'c'.repeat(64),6000000,'2026-11-08T12:01:00.000Z');
   const repository=opened.repositories.publicTournamentProjection;
@@ -630,23 +680,26 @@ for(const outcome of ['sent','retry','failed'])test('late publication '+outcome+
   repo.configureDiscordPublication({publicationId:'pub-late',eventId:'e1',channelId:'333333333333333333',now:at});
   const firstFeed=repo.claimNextFeedJob({now:later}),firstDiscord=repo.claimNextDiscordPublication({now:later});
   assert.ok(firstFeed&&firstDiscord);
+  const firstFeedHash=prepareSyntheticPublication(repo,'feed',firstFeed,later),firstDiscordHash=prepareSyntheticPublication(repo,'discord',firstDiscord,later);
   db.prepare("UPDATE reconciled_records SET status='corrected',selected_at='2026-11-08T12:06:00.000Z' WHERE record_id='r1'").run();
   // Simulate a legacy overlap explicitly; current claims must not create it.
   // Keep exercising late completion of both historical and newer processing rows.
   const newFeed=db.prepare("SELECT feed_job_id AS jobId,source_version AS sourceVersion FROM participant_feed_outbox WHERE event_id='e1' AND state='queued'").get();
   const newDiscord=db.prepare("SELECT outbox_id AS outboxId,source_version AS sourceVersion FROM discord_publication_outbox WHERE publication_id='pub-late' AND state='queued'").get();
-  db.prepare("UPDATE participant_feed_outbox SET state='processing',attempt_count=attempt_count+1 WHERE feed_job_id=?").run(newFeed.jobId);
-  db.prepare("UPDATE discord_publication_outbox SET state='processing',attempt_count=attempt_count+1 WHERE outbox_id=?").run(newDiscord.outboxId);
+  newFeed.claimToken='1'.repeat(32);newDiscord.claimToken='2'.repeat(32);
+  db.prepare("UPDATE participant_feed_outbox SET state='processing',attempt_count=attempt_count+1,claim_token=? WHERE feed_job_id=?").run(newFeed.claimToken,newFeed.jobId);
+  db.prepare("UPDATE discord_publication_outbox SET state='processing',attempt_count=attempt_count+1,claim_token=? WHERE outbox_id=?").run(newDiscord.claimToken,newDiscord.outboxId);
   assert.ok(newFeed.sourceVersion>firstFeed.sourceVersion&&newDiscord.sourceVersion>firstDiscord.sourceVersion);
-  repo.finishFeedJob({jobId:newFeed.jobId,status:'sent',sha256:'b'.repeat(64),now:later});
-  repo.finishDiscordPublication({outboxId:newDiscord.outboxId,status:'sent',sha256:'b'.repeat(64),messageId:'222222222222222222',now:later});
+  const newFeedHash=prepareSyntheticPublication(repo,'feed',newFeed,later),newDiscordHash=prepareSyntheticPublication(repo,'discord',newDiscord,later);
+  repo.finishFeedJob({jobId:newFeed.jobId,claimToken:newFeed.claimToken,status:'sent',sha256:newFeedHash,now:later});
+  repo.finishDiscordPublication({outboxId:newDiscord.outboxId,claimToken:newDiscord.claimToken,status:'sent',sha256:newDiscordHash,messageId:'222222222222222222',now:later});
   const snapshot=()=>({feed:db.prepare("SELECT * FROM participant_feed_targets WHERE event_id='e1'").get(),discord:db.prepare("SELECT * FROM discord_publications WHERE publication_id='pub-late'").get()});
   const before=snapshot();
   assert.equal(before.feed.status,'published');assert.equal(before.discord.status,'published');
-  assert.equal(before.discord.content_sha256,'b'.repeat(64));
-  const completion={status:outcome,now:new Date(Date.parse(later)+1000).toISOString(),sha256:outcome==='sent'?'a'.repeat(64):null,errorCode:outcome==='sent'?null:'late_error'};
-  repo.finishFeedJob({jobId:firstFeed.jobId,...completion});
-  repo.finishDiscordPublication({outboxId:firstDiscord.outboxId,...completion,messageId:outcome==='sent'?'111111111111111111':null});
+  assert.equal(before.discord.content_sha256,newDiscordHash);
+  const completion={status:outcome,now:new Date(Date.parse(later)+1000).toISOString(),errorCode:outcome==='sent'?null:'late_error'};
+  repo.finishFeedJob({jobId:firstFeed.jobId,claimToken:firstFeed.claimToken,...completion,sha256:outcome==='sent'?firstFeedHash:null});
+  repo.finishDiscordPublication({outboxId:firstDiscord.outboxId,claimToken:firstDiscord.claimToken,...completion,sha256:outcome==='sent'?firstDiscordHash:null,messageId:outcome==='sent'?'111111111111111111':null});
   assert.deepEqual(snapshot(),before);
   assert.equal(db.prepare('SELECT state FROM participant_feed_outbox WHERE feed_job_id=?').get(firstFeed.jobId).state,outcome);
   assert.equal(db.prepare('SELECT state FROM discord_publication_outbox WHERE outbox_id=?').get(firstDiscord.outboxId).state,outcome);
@@ -683,6 +736,7 @@ test('publication claims serialize each destination and repeated enqueue preserv
   repo.configureDiscordPublication(discordConfig);
   const oldFeed=repo.claimNextFeedJob({now:at}),oldDiscord=repo.claimNextDiscordPublication({now:at});
   assert.ok(oldFeed&&oldDiscord);
+  const oldFeedHash=prepareSyntheticPublication(repo,'feed',oldFeed,at),oldDiscordHash=prepareSyntheticPublication(repo,'discord',oldDiscord,at);
   repo.enqueueFeed({eventId:'e1',now:at});
   repo.configureDiscordPublication(discordConfig);
   assert.deepEqual({...db.prepare('SELECT state,attempt_count FROM participant_feed_outbox WHERE feed_job_id=?').get(oldFeed.jobId)},{state:'processing',attempt_count:1});
@@ -693,9 +747,10 @@ test('publication claims serialize each destination and repeated enqueue preserv
   repo.configureDiscordPublication({publicationId:'pub-independent',eventId:'e1',channelId:'555555555555555555',now:at});
   const independent=repo.claimNextDiscordPublication({now:at});
   assert.equal(independent?.publicationId,'pub-independent');
-  repo.finishDiscordPublication({outboxId:independent.outboxId,status:'sent',messageId:'666666666666666666',sha256:'c'.repeat(64),now:at});
-  repo.finishFeedJob({jobId:oldFeed.jobId,status:'sent',sha256:'a'.repeat(64),now:at});
-  repo.finishDiscordPublication({outboxId:oldDiscord.outboxId,status:'sent',messageId:'444444444444444444',sha256:'a'.repeat(64),now:at});
+  const independentHash=prepareSyntheticPublication(repo,'discord',independent,at);
+  repo.finishDiscordPublication({outboxId:independent.outboxId,claimToken:independent.claimToken,status:'sent',messageId:'666666666666666666',sha256:independentHash,now:at});
+  repo.finishFeedJob({jobId:oldFeed.jobId,claimToken:oldFeed.claimToken,status:'sent',sha256:oldFeedHash,now:at});
+  repo.finishDiscordPublication({outboxId:oldDiscord.outboxId,claimToken:oldDiscord.claimToken,status:'sent',messageId:'444444444444444444',sha256:oldDiscordHash,now:at});
   const newFeed=repo.claimNextFeedJob({now:at}),newDiscord=repo.claimNextDiscordPublication({now:at});
   assert.ok(newFeed.sourceVersion>oldFeed.sourceVersion);
   assert.ok(newDiscord.sourceVersion>oldDiscord.sourceVersion);
@@ -736,4 +791,480 @@ test('overlapping publication workers cannot deliver a newer Discord revision be
   assert.equal(deliveries[1].messageId,'444444444444444444');
   assert.notEqual(deliveries[0].idempotencyKey,deliveries[1].idempotencyKey);
  });
+});
+
+
+test('delivery projection binds the exact enabled destination, not another matching revision', async () => {
+  await withDatabase(async opened => {
+    seedEvent(opened);
+    const outbox = opened.repositories.publicationOutbox;
+    outbox.configureFeedTarget({ eventId:'e1', endpoint:'https://feed.example' });
+    outbox.configureDiscordPublication({ publicationId:'pub1', eventId:'e1', channelId:'333333333333333333' });
+    outbox.configureDiscordPublication({ publicationId:'pub2', eventId:'e1', channelId:'444444444444444444' });
+    opened.db.prepare("UPDATE participant_feed_targets SET source_version=2 WHERE event_id='e1'").run();
+    opened.db.prepare("UPDATE discord_publications SET source_version=3 WHERE publication_id='pub2'").run();
+    const service = createPublicTournamentProjectionService({ repository:opened.repositories.publicTournamentProjection });
+    const feed = { eventCode:'PILOT_1', sourceVersion:2, destination:'feed', endpoint:'https://feed.example' };
+    const discord = { eventCode:'PILOT_1', sourceVersion:1, destination:'discord', publicationId:'pub1',
+      channelId:'333333333333333333', purpose:'participant_hub', visibility:'public' };
+    const stale = input => assert.throws(() => service.buildSnapshot(input), error => error.code === 'stale_projection_version');
+    assert.equal(service.buildSnapshot(feed).sourceVersion,2);
+    assert.equal(service.buildSnapshot(discord).sourceVersion,1);
+    stale({...feed,sourceVersion:3}); stale({...feed,endpoint:'https://other.example'});
+    stale({...discord,sourceVersion:2}); stale({...discord,sourceVersion:3});
+    stale({...discord,publicationId:'pub2'}); stale({...discord,publicationId:'missing'});
+    stale({...discord,channelId:'444444444444444444'});
+    stale({...discord,purpose:'standings'}); stale({...discord,visibility:'administrator'});
+    stale({...discord,channelId:undefined});
+    opened.db.prepare("UPDATE participant_feed_targets SET enabled=0 WHERE event_id='e1'").run();
+    opened.db.prepare("UPDATE discord_publications SET source_version=2 WHERE publication_id='pub2'").run();
+    stale(feed);
+    opened.db.prepare("UPDATE discord_publications SET enabled=0 WHERE publication_id='pub1'").run();
+    opened.db.prepare("UPDATE discord_publications SET source_version=1 WHERE publication_id='pub2'").run();
+    stale(discord);
+    assert.equal(service.buildSnapshot({eventCode:'PILOT_1',sourceVersion:1}).sourceVersion,1,'legacy unscoped read remains supported');
+  });
+});
+
+
+test('refresh and owner preview allocate above disabled destinations and historical jobs', async () => {
+  await withDatabase(async opened => {
+    seedEvent(opened);
+    const outbox=opened.repositories.publicationOutbox;
+    outbox.configureFeedTarget({eventId:'e1',endpoint:'https://feed.example'});
+    outbox.configureDiscordPublication({publicationId:'pub1',eventId:'e1',channelId:'333333333333333333'});
+    opened.db.prepare("UPDATE participant_feed_targets SET enabled=0,source_version=12 WHERE event_id='e1'").run();
+    const service=createPublicTournamentProjectionService({repository:opened.repositories.publicTournamentProjection});
+    assert.equal(service.buildPreview({eventId:'e1'}).sourceVersion,13);
+    assert.equal(outbox.queueEventRefresh({eventId:'e1'}).sourceVersion,13);
+    opened.db.prepare("UPDATE discord_publications SET enabled=0 WHERE publication_id='pub1'").run();
+    opened.db.prepare("UPDATE participant_feed_targets SET enabled=1,source_version=2 WHERE event_id='e1'").run();
+    assert.equal(outbox.queueEventRefresh({eventId:'e1'}).sourceVersion,14);
+    opened.db.prepare("UPDATE discord_publications SET source_version=1 WHERE publication_id='pub1'").run();
+    opened.db.prepare("UPDATE participant_feed_targets SET source_version=2 WHERE event_id='e1'").run();
+    assert.equal(service.buildPreview({eventId:'e1'}).sourceVersion,15);
+    assert.equal(outbox.queueEventRefresh({eventId:'e1'}).sourceVersion,15);
+    opened.db.prepare("UPDATE participant_feed_targets SET enabled=0 WHERE event_id='e1'").run();
+    assert.deepEqual(outbox.queueEventRefresh({eventId:'e1'}),{eventId:'e1',queued:false,sourceVersion:null,feedJobs:0,discordJobs:0});
+  });
+});
+
+
+test('destination reconfiguration allocates fresh revisions and fences delayed acknowledgements',async()=>{
+  await withDatabase(async opened=>{
+    seedEvent(opened);
+    const db=opened.db,repo=opened.repositories.publicationOutbox;
+    const now=new Date(Date.now()+60000).toISOString();
+    repo.configureFeedTarget({eventId:'e1',endpoint:'https://feed.example',now});
+    repo.configureDiscordPublication({publicationId:'pub1',eventId:'e1',channelId:'333333333333333333',now});
+    const f=repo.claimNextFeedJob({now}),d=repo.claimNextDiscordPublication({now});
+    assert.ok(f&&d);
+    const changeFeed={eventId:'e1',targetKey:'feed',enabled:true,reason:'Endpoint changed',feedEndpoint:'https://other.example',now};
+    const changeDiscord={eventId:'e1',targetKey:'pub1',enabled:true,reason:'Channel changed',discordChannelId:'444444444444444444',now};
+    for(const input of [changeFeed,changeDiscord]) assert.throws(()=>repo.updatePublicationTarget(input),e=>e.code==='publication_destination_busy');
+    const fHash=prepareSyntheticPublication(repo,'feed',f,now),dHash=prepareSyntheticPublication(repo,'discord',d,now);
+    repo.finishFeedJob({jobId:f.jobId,claimToken:f.claimToken,status:'sent',sha256:fHash,now});
+    repo.finishDiscordPublication({outboxId:d.outboxId,claimToken:d.claimToken,status:'sent',messageId:'555555555555555555',sha256:dHash,now});
+    const updatedFeed=repo.updatePublicationTarget(changeFeed);
+    const updatedDiscord=repo.updatePublicationTarget(changeDiscord);
+    assert.ok(updatedFeed.sourceVersion>f.sourceVersion);
+    assert.ok(updatedDiscord.sourceVersion>updatedFeed.sourceVersion);
+    // Simulate an obsolete duplicate completion after changing the destination.
+    assert.equal(repo.finishFeedJob({jobId:f.jobId,claimToken:f.claimToken,status:'sent',sha256:fHash,now}),false);
+    assert.equal(repo.finishDiscordPublication({outboxId:d.outboxId,claimToken:d.claimToken,status:'sent',messageId:'555555555555555555',sha256:dHash,now}),false);
+    assert.deepEqual({...db.prepare("SELECT published_version,last_published_at,destination_revision_floor FROM participant_feed_targets WHERE event_id='e1'").get()},
+      {published_version:0,last_published_at:null,destination_revision_floor:updatedFeed.sourceVersion});
+    assert.deepEqual({...db.prepare("SELECT published_version,message_id,content_sha256,destination_revision_floor FROM discord_publications WHERE publication_id='pub1'").get()},
+      {published_version:0,message_id:null,content_sha256:null,destination_revision_floor:updatedDiscord.sourceVersion});
+    const next=repo.claimNextDiscordPublication({now});
+    assert.equal(next.sourceVersion,updatedDiscord.sourceVersion);
+    assert.equal(next.channelId,'444444444444444444');
+    assert.equal(next.messageId,null);
+    const nextHash=prepareSyntheticPublication(repo,'discord',next,now);
+    repo.finishDiscordPublication({outboxId:next.outboxId,claimToken:next.claimToken,status:'sent',messageId:'666666666666666666',sha256:nextHash,now});
+    const disabled=repo.updatePublicationTarget({...changeDiscord,enabled:false,reason:'Disable'});
+    const enabled=repo.updatePublicationTarget({...changeDiscord,enabled:true,reason:'Enable'});
+    assert.ok(enabled.sourceVersion>disabled.sourceVersion);
+    assert.ok(disabled.sourceVersion>updatedDiscord.sourceVersion);
+    assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(),[]);
+  });
+});
+
+
+test('publication recovery fences previous owners and duplicate completions',async()=>{
+ await withDatabase(async opened=>{
+  seedEvent(opened);
+  const db=opened.db,repo=opened.repositories.publicationOutbox,now=new Date(Date.now()+60000).toISOString();
+  repo.configureFeedTarget({eventId:'e1',endpoint:'https://feed.example',now});
+  repo.configureDiscordPublication({publicationId:'pub1',eventId:'e1',channelId:'333333333333333333',now});
+  const f=repo.claimNextFeedJob({now}),d=repo.claimNextDiscordPublication({now});
+  assert.match(f.claimToken,/^[a-f0-9]{32}$/);assert.match(d.claimToken,/^[a-f0-9]{32}$/);
+  assert.deepEqual(repo.recoverInterrupted({now}),{feed:1,discord:1});
+  const f2=repo.claimNextFeedJob({now}),d2=repo.claimNextDiscordPublication({now});
+  assert.notEqual(f.claimToken,f2.claimToken);assert.notEqual(d.claimToken,d2.claimToken);
+  const feedOutcome={jobId:f.jobId,status:'sent',sha256:prepareSyntheticPublication(repo,'feed',f2,now),now};
+  const discordOutcome={outboxId:d.outboxId,status:'sent',sha256:prepareSyntheticPublication(repo,'discord',d2,now),messageId:'444444444444444444',now};
+  assert.equal(repo.finishFeedJob({...feedOutcome,claimToken:f.claimToken}),false);
+  assert.equal(repo.finishDiscordPublication({...discordOutcome,claimToken:d.claimToken}),false);
+  assert.equal(db.prepare('SELECT claim_token FROM participant_feed_outbox WHERE feed_job_id=?').get(f.jobId).claim_token,f2.claimToken);
+  assert.equal(db.prepare('SELECT claim_token FROM discord_publication_outbox WHERE outbox_id=?').get(d.outboxId).claim_token,d2.claimToken);
+  assert.equal(repo.finishFeedJob({...feedOutcome,claimToken:f2.claimToken}),true);
+  assert.equal(repo.finishDiscordPublication({...discordOutcome,claimToken:d2.claimToken}),true);
+  assert.equal(repo.finishFeedJob({...feedOutcome,claimToken:f2.claimToken,status:'retry'}),false);
+  assert.equal(repo.finishDiscordPublication({...discordOutcome,claimToken:d2.claimToken,status:'retry'}),false);
+  assert.equal(db.prepare('SELECT state FROM participant_feed_outbox WHERE feed_job_id=?').get(f.jobId).state,'sent');
+  assert.equal(db.prepare('SELECT state FROM discord_publication_outbox WHERE outbox_id=?').get(d.outboxId).state,'sent');
+  assert.throws(()=>repo.finishFeedJob(feedOutcome),/claim token/);
+  assert.throws(()=>repo.finishDiscordPublication(discordOutcome),/claim token/);
+  assert.equal(db.isTransaction,false);
+  assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(),[]);
+ });
+});
+
+
+test('publication retry reuses durable feed bytes and expiry, and fails closed if projection changes',async()=>{
+ await withDatabase(async opened=>{
+  seedEvent(opened);
+  const repo=opened.repositories.publicationOutbox,db=opened.db;
+  let ms=Date.now()+60000;
+  const clock=()=>new Date(ms);
+  repo.configureFeedTarget({eventId:'e1',endpoint:'https://feed.example',now:clock().toISOString()});
+  const sent=[];
+  const service=createPublicTournamentProjectionService({repository:opened.repositories.publicTournamentProjection});
+  const worker=createTournamentPublicationWorker({opened,projectionService:service,clock,feedClient:{async publishSnapshot(value){
+    sent.push(value);throw Object.assign(Error('synthetic transport failure'),{code:'ETIMEDOUT'});
+  }}});
+  assert.equal(await worker.publishOneFeed(),true);
+  assert.equal(sent.length,1);
+  const stored=db.prepare("SELECT payload_bytes,payload_sha256,payload_expires_at FROM participant_feed_outbox WHERE event_id='e1'").get();
+  assert.equal(stored.payload_bytes,JSON.stringify(sent[0].snapshot));
+  assert.equal(stored.payload_sha256,createHash('sha256').update(stored.payload_bytes,'utf8').digest('hex'));
+  assert.equal(stored.payload_expires_at,sent[0].expiresAt);
+  ms+=2000;
+  assert.equal(await worker.publishOneFeed(),true);
+  assert.equal(sent.length,2);
+  assert.deepEqual(sent[0],sent[1]);
+  assert.throws(()=>db.prepare("UPDATE participant_feed_outbox SET payload_bytes='changed' WHERE event_id='e1'").run(),/immutable/);
+  assert.throws(()=>db.prepare("UPDATE participant_feed_outbox SET payload_expires_at=payload_expires_at+1 WHERE event_id='e1'").run(),/immutable/);
+  ms+=5000;
+  const changed=createTournamentPublicationWorker({opened,clock,projectionService:{buildSnapshot(input){
+    const snapshot=service.buildSnapshot(input);
+    return {...snapshot,event:{...snapshot.event,name:'Changed approved name'}};
+  }},feedClient:{async publishSnapshot(){assert.fail('changed revision must not reach transport')}}});
+  assert.equal(await changed.publishOneFeed(),true);
+  assert.equal(db.prepare("SELECT state FROM participant_feed_outbox WHERE event_id='e1'").get().state,'superseded');
+  assert.equal(db.isTransaction,false);
+ });
+});
+
+test('prepared Discord bytes are durable and verified against the current claim and destination',async()=>{
+ await withDatabase(async opened=>{
+  seedEvent(opened);
+  const repo=opened.repositories.publicationOutbox,now=Date.now()+60000,at=new Date(now).toISOString();
+  repo.configureDiscordPublication({publicationId:'pub1',eventId:'e1',channelId:'333333333333333333',now:at});
+  const job=repo.claimNextDiscordPublication({now:at});
+  const input={destination:'discord',jobId:job.outboxId,claimToken:job.claimToken,identity:'synthetic destination',now,
+    build:()=>({bytes:'Synthetic sanitized content',expiresAt:null})};
+  const first=repo.preparePublicationPayload(input);
+  assert.equal(first.bytes,'Synthetic sanitized content');
+  assert.equal(first.sha256,createHash('sha256').update(first.bytes,'utf8').digest('hex'));
+  assert.deepEqual(repo.preparePublicationPayload(input),first);
+  assert.throws(()=>repo.preparePublicationPayload({...input,identity:'other'}),e=>e.code==='stale_projection_version');
+  assert.throws(()=>repo.preparePublicationPayload({...input,claimToken:'f'.repeat(32)}),e=>e.code==='stale_projection_version');
+  assert.throws(()=>repo.preparePublicationPayload({...input,build:()=>({bytes:'Changed',expiresAt:null})}),e=>e.code==='stale_projection_version');
+  assert.equal(opened.db.isTransaction,false);
+ });
+});
+
+
+test('prepared publication acknowledgements must match the stored digest',async()=>{
+ await withDatabase(async opened=>{
+  seedEvent(opened);
+  const repo=opened.repositories.publicationOutbox,db=opened.db;
+  const now=Date.now()+60000,at=new Date(now).toISOString();
+  repo.configureFeedTarget({eventId:'e1',endpoint:'https://feed.example',now:at});
+  repo.configureDiscordPublication({publicationId:'pub1',eventId:'e1',channelId:'333333333333333333',now:at});
+  const feed=repo.claimNextFeedJob({now:at}),discord=repo.claimNextDiscordPublication({now:at});
+  assert.throws(()=>repo.finishFeedJob({jobId:feed.jobId,claimToken:feed.claimToken,status:'sent',sha256:'a'.repeat(64),now:at}),e=>e.code==='publication_acknowledgement_unprepared');
+  assert.throws(()=>repo.finishDiscordPublication({outboxId:discord.outboxId,claimToken:discord.claimToken,status:'sent',sha256:'a'.repeat(64),messageId:'444444444444444444',now:at}),e=>e.code==='publication_acknowledgement_unprepared');
+  const f=repo.preparePublicationPayload({destination:'feed',jobId:feed.jobId,claimToken:feed.claimToken,identity:'synthetic-feed',now,build:()=>({bytes:'{}',expiresAt:now+60000})});
+  const d=repo.preparePublicationPayload({destination:'discord',jobId:discord.outboxId,claimToken:discord.claimToken,identity:'synthetic-discord',now,build:()=>({bytes:'Synthetic',expiresAt:null})});
+  const fa={jobId:feed.jobId,claimToken:feed.claimToken,status:'sent',now:at};
+  const da={outboxId:discord.outboxId,claimToken:discord.claimToken,status:'sent',messageId:'444444444444444444',now:at};
+  assert.throws(()=>repo.finishDiscordPublication({...da,sha256:d.sha256}),e=>e.code==='discord_publication_receipt_unconfirmed');
+  repo.markDiscordDeliveryStarted({outboxId:discord.outboxId,claimToken:discord.claimToken,sha256:d.sha256,messageId:discord.messageId??null});
+  for(const sha256 of [null,'f'.repeat(64)]){
+   assert.throws(()=>repo.finishFeedJob({...fa,sha256}),e=>e.code==='publication_acknowledgement_hash_mismatch');
+   assert.throws(()=>repo.finishDiscordPublication({...da,sha256}),e=>e.code==='publication_acknowledgement_hash_mismatch');
+  }
+  assert.equal(db.prepare('SELECT state FROM participant_feed_outbox WHERE feed_job_id=?').get(feed.jobId).state,'processing');
+  assert.equal(db.prepare('SELECT state FROM discord_publication_outbox WHERE outbox_id=?').get(discord.outboxId).state,'processing');
+  assert.equal(repo.finishFeedJob({...fa,sha256:f.sha256}),true);
+  assert.equal(repo.finishDiscordPublication({...da,sha256:d.sha256}),true);
+  assert.equal(db.isTransaction,false);
+ });
+});
+
+
+test('uncertain Discord delivery survives correction and is observed before newer dispatch',async()=>{
+ await withDatabase(async opened=>{
+  seedEvent(opened);
+  const repo=opened.repositories.publicationOutbox,db=opened.db;
+  let ms=Date.now()+60000;const clock=()=>new Date(ms);
+  repo.configureDiscordPublication({publicationId:'pub1',eventId:'e1',channelId:'333333333333333333',now:clock().toISOString()});
+  const requests=[];
+  const service=createPublicTournamentProjectionService({repository:opened.repositories.publicTournamentProjection});
+  const worker=createTournamentPublicationWorker({opened,projectionService:service,clock,discordClient:{async publishMessage(request){
+    requests.push(request);
+    if(requests.length===1) throw Object.assign(Error('synthetic ambiguous transport'),{status:403,retryable:false});
+    return {messageId:'444444444444444444'};
+  }}});
+  assert.equal(await worker.publishOneDiscord(),true);
+  assert.equal(db.prepare("SELECT delivery_uncertain FROM discord_publication_outbox WHERE publication_id='pub1'").get().delivery_uncertain,1);
+  assert.throws(()=>repo.updatePublicationTarget({eventId:'e1',targetKey:'pub1',enabled:true,discordChannelId:'555555555555555555',reason:'Move',now:clock().toISOString()}),e=>e.code==='publication_destination_busy');
+  db.prepare("UPDATE reconciled_records SET status='corrected',selected_at='2026-11-08T12:06:00.000Z' WHERE record_id='r1'").run();
+  assert.equal(await worker.publishOneDiscord(),false,'newer revision blocked during retry backoff');
+  ms+=2000;
+  assert.equal(await worker.publishOneDiscord(),true);
+  assert.equal(requests[1].recoverReceipt,true);
+  assert.equal(requests[1].idempotencyKey,requests[0].idempotencyKey);
+  assert.equal(requests[1].content,requests[0].content);
+  assert.equal(await worker.publishOneDiscord(),true);
+  assert.equal(requests[2].recoverReceipt,false);
+  assert.notEqual(requests[2].idempotencyKey,requests[0].idempotencyKey);
+  assert.equal(requests[2].messageId,'444444444444444444');
+  assert.equal(db.prepare("SELECT count(*) AS n FROM discord_publication_outbox WHERE delivery_uncertain=1").get().n,0);
+ });
+});
+
+test('unconfirmed Discord receipt quarantines the destination across refresh and recovery',async()=>{
+ await withDatabase(async opened=>{
+  seedEvent(opened);
+  const repo=opened.repositories.publicationOutbox,db=opened.db;
+  let ms=Date.now()+60000;const clock=()=>new Date(ms);
+  repo.configureDiscordPublication({publicationId:'pub1',eventId:'e1',channelId:'333333333333333333',now:clock().toISOString()});
+  let calls=0;
+  const worker=createTournamentPublicationWorker({opened,clock,projectionService:createPublicTournamentProjectionService({repository:opened.repositories.publicTournamentProjection}),discordClient:{async publishMessage(request){
+    calls++;
+    if(!request.recoverReceipt) throw Error('ambiguous transport');
+    throw Object.assign(Error('receipt absent'),{retryable:false,code:'discord_publication_receipt_unconfirmed'});
+  }}});
+  await worker.publishOneDiscord();ms+=2000;await worker.publishOneDiscord();
+  assert.equal(calls,2);
+  repo.queueEventRefresh({eventId:'e1',now:clock().toISOString()});
+  repo.recoverInterrupted({now:clock().toISOString()});
+  ms+=300000;
+  assert.equal(await worker.publishOneDiscord(),false);
+  assert.equal(calls,2);
+  assert.equal(db.prepare("SELECT count(*) AS n FROM discord_publication_outbox WHERE delivery_uncertain=1 AND state='failed'").get().n,1);
+  repo.configureDiscordPublication({publicationId:'pub2',eventId:'e1',channelId:'666666666666666666',now:clock().toISOString()});
+  assert.equal(repo.claimNextDiscordPublication({now:clock().toISOString()}).publicationId,'pub2');
+ });
+});
+
+
+test('retirement retains publication revision receipts and refuses resurrection',async()=>{
+ await withDatabase(async opened=>{
+  seedEvent(opened);
+  const db=opened.db,repo=opened.repositories.publicationOutbox;
+  const ms=Date.now()+60000,at=new Date(ms).toISOString();
+  repo.configureFeedTarget({eventId:'e1',endpoint:'https://feed.example',now:at});
+  const f=repo.claimNextFeedJob({now:at});
+  const fp=repo.preparePublicationPayload({destination:'feed',jobId:f.jobId,claimToken:f.claimToken,identity:'synthetic-feed',now:ms,build:()=>({bytes:'{}',expiresAt:ms+1000})});
+  repo.finishFeedJob({jobId:f.jobId,claimToken:f.claimToken,status:'sent',sha256:fp.sha256,now:at});
+  assert.equal(repo.retirePublicationPayloads({now:at}).feed,0);
+  assert.throws(()=>repo.retirePublicationPayloads({now:at,discordCompletedBefore:at}),/audit/);
+  assert.equal(repo.retirePublicationPayloads({now:new Date(ms+2000).toISOString()}).feed,1);
+  const row=db.prepare('SELECT payload_bytes,payload_sha256,payload_retired_at FROM participant_feed_outbox WHERE feed_job_id=?').get(f.jobId);
+  assert.equal(row.payload_bytes,null);assert.equal(row.payload_sha256,fp.sha256);assert.equal(row.payload_retired_at,ms+2000);
+  assert.throws(()=>db.prepare("UPDATE participant_feed_outbox SET payload_bytes='{}' WHERE feed_job_id=?").run(f.jobId),/immutable/);
+  assert.throws(()=>db.prepare('DELETE FROM participant_feed_outbox WHERE feed_job_id=?').run(f.jobId),/retained/);
+  assert.throws(()=>db.prepare("INSERT OR REPLACE INTO participant_feed_outbox SELECT * FROM participant_feed_outbox WHERE feed_job_id=?").run(f.jobId),/already exists/);
+  assert.equal(db.isTransaction,false);
+ });
+});
+
+
+test('administrator reconciliation request permits one additional observation without releasing the uncertainty hold',async()=>{
+ await withDatabase(async opened=>{
+  seedEvent(opened);
+  const repo=opened.repositories.publicationOutbox,db=opened.db,ms=Date.now()+60000,at=new Date(ms).toISOString();
+  repo.configureDiscordPublication({publicationId:'pub1',eventId:'e1',channelId:'333333333333333333',now:at});
+  const job=repo.claimNextDiscordPublication({now:at});
+  const prepared=repo.preparePublicationPayload({destination:'discord',jobId:job.outboxId,claimToken:job.claimToken,identity:'synthetic',now:ms,build:()=>({bytes:'Synthetic',expiresAt:null})});
+  repo.markDiscordDeliveryStarted({outboxId:job.outboxId,claimToken:job.claimToken,sha256:prepared.sha256,messageId:job.messageId});
+  repo.finishDiscordPublication({outboxId:job.outboxId,claimToken:job.claimToken,status:'failed',now:at});
+  const request={eventId:'e1',outboxId:job.outboxId,expectedSha256:prepared.sha256,reason:'Inspect channel history again',now:at};
+  const before=db.prepare('SELECT * FROM discord_publication_outbox WHERE outbox_id=?').get(job.outboxId);
+  assert.throws(()=>repo.requestDiscordReconciliation(request),/Invalid reconciliation/);
+  assert.throws(()=>repo.requestDiscordReconciliation({...request,onRequested(){throw Error('audit failed')}}),/audit failed/);
+  assert.deepEqual(db.prepare('SELECT * FROM discord_publication_outbox WHERE outbox_id=?').get(job.outboxId),before);
+  assert.throws(()=>repo.requestDiscordReconciliation({...request,expectedSha256:'f'.repeat(64),onRequested(){}}),e=>e.code==='publication_reconciliation_conflict');
+  const audits=[];
+  const accepted=repo.requestDiscordReconciliation({...request,onRequested:value=>audits.push(value)});
+  assert.equal(accepted.observationOnly,true);assert.equal(audits.length,1);
+  assert.throws(()=>repo.requestDiscordReconciliation({...request,onRequested(){}}),e=>e.code==='publication_reconciliation_conflict');
+  const next=repo.claimNextDiscordPublication({now:at});
+  assert.equal(next.outboxId,job.outboxId);assert.equal(next.interrupted,true);
+  assert.equal(next.attemptCount,job.attemptCount+1);
+  repo.finishDiscordPublication({outboxId:next.outboxId,claimToken:next.claimToken,status:'failed',now:at});
+  assert.equal(repo.claimNextDiscordPublication({now:at}),null);
+  const hold=repo.listDiscordReconciliationHolds({eventId:'e1'})[0];
+  assert.equal(hold.requested,false);assert.equal(hold.canRequest,true);
+  assert.equal(db.isTransaction,false);
+ });
+});
+
+test('championship archive refuses to freeze a pending round revision', async () => {
+  await withDatabase(async opened => {
+    const ruleSet = seedEvent(opened), db = opened.db;
+    const configurationId = db.prepare('SELECT event_configuration_id FROM event_configuration_versions WHERE event_id=? ORDER BY configuration_version DESC LIMIT 1').get('e1').event_configuration_id;
+    db.prepare("INSERT INTO event_games (game_id,event_id,event_configuration_id,round_number,game_number,score_kind,primary_metric,starts_at,ends_at,map_name,battle_mode,status,created_at,closed_at) VALUES ('archive_game','e1',?,1,1,'damage','damage','2026-11-08T10:00:00.000Z','2026-11-08T11:00:00.000Z','Synthetic Map','Random','closed','2026-11-08T10:00:00.000Z','2026-11-08T11:00:00.000Z')").run(configurationId);
+    db.prepare("INSERT INTO score_results (score_result_id,event_id,participant_id,round_number,event_configuration_id,rule_set_id,calculation_version,inputs_sha256,structured_result_json,score_total_microunits,calculated_at) VALUES ('archive_stale','e1','p1',1,?,?,'v1',?,'{}',4000000,'2026-11-08T12:01:00.000Z')").run(configurationId,ruleSet,'c'.repeat(64));
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      assert.deepEqual(opened.repositories.publicTournamentProjection.getPublicProjectionRows({eventId:'e1'}).pendingRoundRevisions,[1]);
+      assert.throws(() => archiveChampionship(db,'e1','2026-11-08T12:02:00.000Z'), error => error.code === 'publication_revision_pending');
+      assert.equal(db.prepare("SELECT count(*) AS n FROM championship_archives WHERE event_id='e1'").get().n,0);
+      assert.equal(db.isTransaction,true);
+    } finally { db.exec('ROLLBACK'); }
+  });
+});
+
+test('retired historical round authority remains pending until explicit audited disposition',async()=>{
+  await withDatabase(async opened=>{
+    const ruleSet=seedEvent(opened),db=opened.db,repository=opened.repositories.publicTournamentProjection;
+    const config=db.prepare('SELECT event_configuration_id FROM event_configuration_versions WHERE event_id=? ORDER BY configuration_version DESC LIMIT 1').get('e1').event_configuration_id;
+    db.prepare("INSERT INTO event_games (game_id,event_id,event_configuration_id,round_number,game_number,score_kind,primary_metric,starts_at,ends_at,map_name,battle_mode,status,created_at,closed_at) VALUES ('legacy_game','e1',?,1,1,'damage','damage','2026-11-08T10:00:00.000Z','2026-11-08T11:00:00.000Z','Synthetic Map','Random','closed','2026-11-08T10:00:00.000Z','2026-11-08T11:00:00.000Z')").run(config);
+    db.prepare("INSERT INTO score_results (score_result_id,event_id,participant_id,round_number,event_configuration_id,rule_set_id,calculation_version,inputs_sha256,structured_result_json,score_total_microunits,calculated_at) VALUES ('legacy_score','e1','p1',1,?,?,'v1',?,'{}',4000000,'2026-11-08T12:01:00.000Z')").run(config,ruleSet,'c'.repeat(64));
+    const historical=db.prepare("SELECT * FROM score_results WHERE score_result_id='legacy_score'").get();
+    db.prepare("UPDATE events SET scoring_rule_set_id=NULL WHERE event_id='e1'").run();
+    assert.deepEqual(repository.getPublicProjectionRows({eventId:'e1'}).pendingRoundRevisions,[1]);
+    const governance=createTournamentGovernance(opened),actor={identity:'owner',role:'administrator'};
+    const decision={kind:'drop_round',subject:'1',enabled:true,expectedRevision:0,reason:'Historical authority cannot be established; synthetic judge disposition.',publicNote:'Round excluded by judge.'};
+    assert.equal(governance.apply('e1',decision,actor).revision,1);
+    assert.deepEqual(repository.getPublicProjectionRows({eventId:'e1'}).pendingRoundRevisions,[]);
+    assert.equal(governance.apply('e1',{...decision,enabled:false,expectedRevision:1},actor).revision,2);
+    assert.deepEqual(repository.getPublicProjectionRows({eventId:'e1'}).pendingRoundRevisions,[1]);
+    assert.deepEqual(db.prepare("SELECT * FROM score_results WHERE score_result_id='legacy_score'").get(),historical);
+    assert.equal(db.prepare("SELECT count(*) AS n FROM admin_audit_events WHERE target_id='e1' AND action='tournament.drop_round'").get().n,2);
+    assert.equal(db.prepare("SELECT count(*) AS n FROM game_opening_snapshots WHERE game_id='legacy_game'").get().n,0);
+  });
+});
+
+test('missing legacy championship receipt cannot be synthesized by reads or export',async()=>{
+  await withDatabase(async opened=>{
+    seedEvent(opened);const db=opened.db;
+    db.prepare("UPDATE events SET status='archived',archived_at='2026-11-08T12:03:00.000Z' WHERE event_id='e1'").run();
+    const completion=createTournamentCompletion(opened);
+    for(const exportArchive of [false,true]) {
+      assert.throws(()=>completion.read('e1',exportArchive),error=>error.code==='archive_authority_missing');
+      assert.equal(db.isTransaction,false);
+    }
+    assert.throws(()=>opened.repositories.publicTournamentProjection.getPublicProjectionRows({eventId:'e1'}),error=>error.code==='archive_authority_missing');
+    assert.equal(db.prepare("SELECT count(*) AS n FROM championship_archives WHERE event_id='e1'").get().n,0);
+  });
+});
+
+test('a preserved championship stays read-only after current score authority changes',async()=>{
+  await withDatabase(async opened=>{
+    seedEvent(opened);const db=opened.db,repository=opened.repositories.publicTournamentProjection;
+    const now='2026-11-08T12:03:00.000Z';
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      db.prepare("UPDATE events SET status='closed' WHERE event_id='e1'").run();
+      archiveChampionship(db,'e1',now,opened.repositories.eventGames);
+      db.prepare("UPDATE events SET status='archived',archived_at=? WHERE event_id='e1'").run(now);
+      db.exec('COMMIT');
+    } catch(error) { db.exec('ROLLBACK');throw error; }
+    const frozen=db.prepare("SELECT * FROM championship_archives WHERE event_id='e1'").get();
+    const before=repository.getPublicProjectionRows({eventId:'e1'});
+    assert.equal(before.standings.find(row=>row.participantKey==='p1').scoreTotalMicrounits,2500000);
+    db.prepare("UPDATE events SET scoring_rule_set_id=NULL WHERE event_id='e1'").run();
+    db.prepare("UPDATE reconciled_records SET selected_at='2026-11-08T12:04:00.000Z' WHERE record_id='r1'").run();
+    const after=repository.getPublicProjectionRows({eventId:'e1'});
+    assert.deepEqual(after.pendingRoundRevisions,[]);
+    assert.deepEqual(after.standings,before.standings);
+    assert.deepEqual(after.battleScores,before.battleScores);
+    assert.deepEqual(db.prepare("SELECT * FROM championship_archives WHERE event_id='e1'").get(),frozen);
+  });
+});
+
+test('frozen roster adjudication requires explicit reversible judge decisions and preserves original score receipts',async()=>{
+  await withDatabase(async opened=>{
+    const ruleSet=seedEvent(opened,{roundEvidencePolicy:true}),db=opened.db,repository=opened.repositories.publicTournamentProjection;
+    const config=db.prepare('SELECT event_configuration_id FROM event_configuration_versions WHERE event_id=? ORDER BY configuration_version DESC LIMIT 1').get('e1').event_configuration_id;
+    captureSyntheticRoundOpening(opened,config,{singleParticipant:true});
+    db.prepare("INSERT INTO submission_game_assignments(submission_id,game_id,assignment_method,assigned_by,assigned_at,evidence_reference) VALUES ('s1','game1','administrator_assignment','owner','2026-11-08T12:00:00.000Z','synthetic evidence')").run();
+    db.prepare("INSERT INTO score_results(score_result_id,event_id,participant_id,round_number,event_configuration_id,rule_set_id,calculation_version,inputs_sha256,structured_result_json,score_total_microunits,calculated_at) VALUES('frozen_round','e1','p1',1,?,?,'v1',?,?,9000000,'2026-11-08T12:01:00.000Z')").run(config,ruleSet,'c'.repeat(64),syntheticRoundReceipt(opened));
+    const snapshot=db.prepare("SELECT * FROM game_opening_snapshots WHERE game_id='game1'").get(),stored=db.prepare("SELECT * FROM score_results WHERE score_result_id='frozen_round'").get();
+    const projection=()=>repository.getPublicProjectionRows({eventId:'e1'});
+    assert.equal(projection().roundScores.length,1);
+    const governance=createTournamentGovernance(opened),actor={identity:'owner',role:'administrator'};
+    const dq={kind:'disqualify',subject:'p1',enabled:true,expectedRevision:0,reason:'Synthetic contested eligibility.',publicNote:'Eligibility under review.'};
+    const drop={kind:'drop_round',subject:'1',enabled:true,expectedRevision:1,reason:'Synthetic explicit round exclusion.',publicNote:'Round excluded by judge.'};
+    governance.apply('e1',dq,actor);
+    assert.deepEqual(projection().pendingRoundRevisions,[1]);assert.deepEqual(projection().roundScores,[]);
+    governance.apply('e1',drop,actor);
+    assert.deepEqual(projection().pendingRoundRevisions,[]);assert.deepEqual(projection().roundScores,[]);
+    governance.apply('e1',{...drop,enabled:false,expectedRevision:2},actor);
+    assert.deepEqual(projection().pendingRoundRevisions,[1]);
+    governance.apply('e1',{...dq,enabled:false,expectedRevision:3},actor);
+    assert.deepEqual(projection().pendingRoundRevisions,[]);
+    assert.equal(projection().roundScores[0].scoreMicrounits,9000000);
+    assert.deepEqual(db.prepare("SELECT * FROM game_opening_snapshots WHERE game_id='game1'").get(),snapshot);
+    assert.deepEqual(db.prepare("SELECT * FROM score_results WHERE score_result_id='frozen_round'").get(),stored);
+  });
+});
+
+test('current round projection requires a new score receipt after same-record input changes',async()=>{
+  await withDatabase(async opened=>{
+    const ruleSet=seedEvent(opened,{roundEvidencePolicy:true}),db=opened.db,repository=opened.repositories.publicTournamentProjection;
+    const config=db.prepare('SELECT event_configuration_id FROM event_configuration_versions WHERE event_id=? ORDER BY configuration_version DESC LIMIT 1').get('e1').event_configuration_id;
+    captureSyntheticRoundOpening(opened,config,{singleParticipant:true});
+    db.prepare("INSERT INTO submission_game_assignments(submission_id,game_id,assignment_method,assigned_by,assigned_at,evidence_reference) VALUES ('s1','game1','administrator_assignment','owner','2026-11-08T12:00:00.000Z','synthetic evidence')").run();
+    db.prepare("INSERT INTO reconciled_fields(record_id,field_name,selected_value_json,review_state) VALUES('r1','damage','100','human_reviewed')").run();
+    const insert=db.prepare("INSERT INTO score_results(score_result_id,event_id,participant_id,round_number,event_configuration_id,rule_set_id,calculation_version,inputs_sha256,structured_result_json,score_total_microunits,calculated_at) VALUES(?,'e1','p1',1,?,?,'v1',?,?,?,?)");
+    insert.run('receipt_v1',config,ruleSet,'c'.repeat(64),syntheticRoundReceipt(opened),9000000,'2026-11-08T12:01:00.000Z');
+    const projection=()=>repository.getPublicProjectionRows({eventId:'e1'});
+    assert.equal(projection().roundScores.length,1);
+    const prior=db.prepare("SELECT * FROM score_results WHERE score_result_id='receipt_v1'").get();
+    db.prepare("UPDATE reconciled_fields SET selected_value_json='200' WHERE record_id='r1' AND field_name='damage'").run();
+    assert.deepEqual(projection().pendingRoundRevisions,[1]);
+    assert.deepEqual(projection().roundScores,[]);
+    insert.run('receipt_v2',config,ruleSet,'d'.repeat(64),syntheticRoundReceipt(opened),10000000,'2026-11-08T12:02:00.000Z');
+    assert.deepEqual(projection().pendingRoundRevisions,[]);
+    assert.equal(projection().roundScores[0].scoreMicrounits,10000000);
+    assert.deepEqual(db.prepare("SELECT * FROM score_results WHERE score_result_id='receipt_v1'").get(),prior);
+  });
+});
+
+test('a new coefficient revision invalidates current scores without changing the selected record',async()=>{
+  await withDatabase(async opened=>{
+    const ruleSet=seedEvent(opened,{roundEvidencePolicy:true}),db=opened.db,repository=opened.repositories.publicTournamentProjection;
+    const config=db.prepare('SELECT event_configuration_id FROM event_configuration_versions WHERE event_id=? ORDER BY configuration_version DESC LIMIT 1').get('e1').event_configuration_id;
+    captureSyntheticRoundOpening(opened,config,{singleParticipant:true});
+    db.prepare("INSERT INTO submission_game_assignments(submission_id,game_id,assignment_method,assigned_by,assigned_at,evidence_reference) VALUES ('s1','game1','administrator_assignment','owner','2026-11-08T12:00:00.000Z','synthetic evidence')").run();
+    const insert=db.prepare("INSERT INTO score_results(score_result_id,event_id,participant_id,round_number,event_configuration_id,rule_set_id,calculation_version,inputs_sha256,structured_result_json,score_total_microunits,calculated_at) VALUES(?,'e1','p1',1,?,?,'v1',?,?,?,?)");
+    const before=syntheticRoundReceipt(opened);
+    assert.match(JSON.parse(before).inputEvidence.scoringPolicySha256,/^[a-f0-9]{64}$/);
+    insert.run('policy_v1',config,ruleSet,'c'.repeat(64),before,9000000,'2026-11-08T12:01:00.000Z');
+    assert.equal(repository.getPublicProjectionRows({eventId:'e1'}).roundScores.length,1);
+    const profile=opened.repositories.eventScoringCoefficients;
+    const update={eventId:'e1',eventConfigurationId:config,scoringNightKey:'2026-11-08',scoreKind:'damage',
+      settings:{pool:100,multiplier:1,tierPower:1},classWeights:{Destroyer:1,Cruiser:1,Battleship:1},
+      expectedVersion:0,actor:{identity:'owner',role:'administrator'},reason:'Synthetic coefficient revision',createdAt:'2026-11-08T12:02:00.000Z'};
+    profile.save({...update,scoringNightKey:'2026-11-09'});
+    assert.equal(syntheticRoundReceipt(opened),before);
+    profile.save(update);
+    assert.deepEqual(repository.getPublicProjectionRows({eventId:'e1'}).pendingRoundRevisions,[1]);
+    assert.deepEqual(repository.getPublicProjectionRows({eventId:'e1'}).roundScores,[]);
+    const replacement=syntheticRoundReceipt(opened);
+    assert.notEqual(JSON.parse(replacement).inputEvidence.scoringPolicySha256,JSON.parse(before).inputEvidence.scoringPolicySha256);
+    insert.run('policy_v2',config,ruleSet,'d'.repeat(64),replacement,10000000,'2026-11-08T12:03:00.000Z');
+    const projected=repository.getPublicProjectionRows({eventId:'e1'});
+    assert.deepEqual(projected.pendingRoundRevisions,[]);
+    assert.equal(projected.roundScores[0].scoreMicrounits,10000000);
+    assert.equal(JSON.parse(db.prepare("SELECT structured_result_json FROM score_results WHERE score_result_id='policy_v1'").get().structured_result_json).inputEvidence.scoringPolicySha256,JSON.parse(before).inputEvidence.scoringPolicySha256);
+  });
 });

@@ -8,3 +8,14 @@ test('missing assignment, open game, mixed configuration and duplicate assignmen
 });
 test('void games do not contribute to the workbook denominator cohort',()=>{const data=input();data.games[0].status='void';const result=assessRoundCohort(data);assert.equal(result.gameCount,6);assert.equal(result.complete,false);});
 test('required evidence blockers prevent a complete cohort from reaching scoring',()=>{const data=input();data.assignments[0].evidenceBlockers=[{code:'required_screenshot_pending_review',category:'team_score',submissionId:'sg0',gameId:'g0'}];const result=assessRoundCohort(data);assert.equal(result.complete,false);assert.ok(result.blockers.some(item=>item.code==='required_screenshot_pending_review'&&item.category==='team_score'));});
+
+
+test('round cohort refuses scoring when opening authority is missing or inconsistent',()=>{
+ const game={game_id:'g1',status:'closed',score_kind:'damage',event_configuration_id:'c1'};
+ const evidence={games:[game],participants:[{participant_id:'p1'}],assignments:[{game_id:'g1',participant_id:'p1',submission_id:'s1'}],gamesPerPlayer:1};
+ assert.equal(assessRoundCohort(evidence).complete,true);
+ for(const code of ['game_opening_authority_missing','round_opening_cohort_changed','frozen_roster_disqualification_requires_resolution']) {
+  const result=assessRoundCohort({...evidence,openingAuthorityBlockers:[{code}]});
+  assert.equal(result.complete,false);assert.ok(result.blockers.some(item=>item.code===code));
+ }
+});

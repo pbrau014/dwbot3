@@ -1,5 +1,8 @@
+import { matchesCurrentRoundEvidence, commonRoundEvidence, computeRoundAssignmentSha256, readRoundPolicySha256 } from './round-evidence-receipt.js';
 import { fourNightScoringRosterPredicate } from './scoring-roster.js';
+import { inspectRequiredReplay, inspectRequiredScreenshot, inspectRetainedPythonLog } from './physical-evidence-integrity.js';
 import { captureGameOpeningSnapshot } from './game-opening-snapshot.js';
+import { resolveRoundOpeningAuthority, readClosedRoundOpeningAuthority, matchesRoundOpeningInputs } from './round-opening-authority.js';
 import { randomUUID } from 'node:crypto';
 import { validateScoringGovernance } from '../scoring/governance.js';
 import { logScoreSourcePath, resolveMetricCollectionPolicyForNight, scoringFormulaKindForMetric } from '../scoring/metric-catalog.js';
@@ -11,7 +14,7 @@ function localNightKey(value,timeZone){
  return `${fields.year}-${fields.month}-${fields.day}`;
 }
 function validNightKey(value){return typeof value==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(value)&&Number.isFinite(Date.parse(value+'T00:00:00.000Z'));}
-export function createEventGamesRepository({db,adminAudit}) {
+export function createEventGamesRepository({db,adminAudit,artifactsPath}) {
  function betaNight(eventId,roundNumber) {
   const row=db.prepare('SELECT accepted_json FROM pilot_setup WHERE event_id=?').get(eventId);
   const accepted=row?.accepted_json && JSON.parse(row.accepted_json);
@@ -23,8 +26,21 @@ export function createEventGamesRepository({db,adminAudit}) {
     if (dropped.has(prior)) continue;
     const games=list({eventId}).filter(g=>g.round_number===prior && g.status!=='void');
     if(games.length!==1 || games[0].status!=='closed') return false;
-    const missing=db.prepare(`SELECT COUNT(*) AS n FROM event_participants p JOIN participants person USING(participant_id) WHERE p.event_id=? AND p.event_role IN ('participant','captain') AND person.deletion_state='active' AND ${fourNightScoringRosterPredicate('p','person',prior)} AND NOT EXISTS (SELECT 1 FROM score_results s WHERE s.event_id=p.event_id AND s.participant_id=p.participant_id AND s.round_number=? AND s.event_configuration_id=? AND s.calculated_at>=? AND NOT EXISTS(SELECT 1 FROM reconciled_records r JOIN submission_game_assignments a USING(submission_id) WHERE a.game_id=? AND r.selected_at>s.calculated_at))`).get(eventId,prior,games[0].event_configuration_id,games[0].closed_at,games[0].game_id);
-    if(missing.n) return false;
+    const authority=readClosedRoundOpeningAuthority({db,eventId,roundNumber:prior});
+    if(authority.blockers.length)return false;
+    const rows=db.prepare(`SELECT participant_id,calculated_at,inputs_sha256,calculation_version,structured_result_json
+      FROM score_results WHERE event_id=? AND round_number=? AND event_configuration_id=? AND calculated_at>=?
+      AND NOT EXISTS(SELECT 1 FROM reconciled_records r JOIN submission_game_assignments a USING(submission_id)
+        WHERE a.game_id=? AND r.selected_at>score_results.calculated_at)
+      ORDER BY calculated_at DESC`).all(eventId,prior,games[0].event_configuration_id,games[0].closed_at,games[0].game_id);
+    if(!rows.length)return false;
+    const latest=rows[0].calculated_at;
+    const group=rows.filter(row=>row.calculated_at===latest);
+    const ids=authority.participants.map(p=>p.participant_id).sort();
+    if(group.length!==ids.length||JSON.stringify(group.map(row=>row.participant_id).sort())!==JSON.stringify(ids)||
+       group.some(row=>row.inputs_sha256!==group[0].inputs_sha256||row.calculation_version!==group[0].calculation_version))return false;
+    const receipt=commonRoundEvidence(group);
+    if(!matchesRoundOpeningInputs(authority,receipt)||!matchesCurrentRoundEvidence(getRoundEvidenceForReceipt({eventId,roundNumber:prior}),receipt))return false;
   }
   return true;
  }
@@ -240,7 +256,7 @@ export function createEventGamesRepository({db,adminAudit}) {
    commit();return Object.freeze({status:'assigned',gameId,reused:false});
   }catch(error){if(!insideTransaction) db.exec('ROLLBACK');throw error;}
  }
- function getRoundEvidence({eventId,roundNumber,insideTransaction=false}) {
+ function getRoundEvidence({eventId,roundNumber,insideTransaction=false,skipPriorProgression=false}) {
   if(!ID.test(eventId||'') || !Number.isSafeInteger(roundNumber) || roundNumber<1) throw new Error('Invalid scoring round identity.');
   if(insideTransaction && !db.isTransaction) throw new Error('Caller-owned round evidence requires an active transaction.');
   if(!insideTransaction) db.exec('BEGIN');
@@ -263,10 +279,8 @@ export function createEventGamesRepository({db,adminAudit}) {
     db.prepare("SELECT 1 FROM pilot_starter_preparations WHERE starter_id='owner-authorized-v1' AND event_id=? AND started_at IS NOT NULL").get(eventId);
    const scheduledNight=accepted?.format==='four_night_beta'
      ? accepted.nights?.find(night=>night.roundNumber===roundNumber) : null;
-   const participants=db.prepare(`SELECT p.participant_id,p.display_name FROM event_participants ep
-     JOIN participants p ON p.participant_id=ep.participant_id
-     WHERE ep.event_id=? AND ep.event_role IN ('participant','captain') AND p.deletion_state='active' AND ${fourNightScoringRosterPredicate('ep','p',roundNumber)}
-     ORDER BY p.participant_id`).all(eventId);
+   const openingAuthority=resolveRoundOpeningAuthority({db,eventId,roundNumber,games});
+   const participants=openingAuthority.participants;
    const evidenceByGame=new Map();
    for(const game of games){
     const configRow=db.prepare('SELECT configuration_json FROM event_configuration_versions WHERE event_configuration_id=?').get(game.event_configuration_id);
@@ -274,8 +288,7 @@ export function createEventGamesRepository({db,adminAudit}) {
     let scope=configured?.scope;
     let items=configured?.items;
     if(scope==='per_occurrence_override'){
-     const occurrence=db.prepare('SELECT statuses_json FROM event_game_evidence_policies WHERE game_id=?').get(game.game_id);
-     items=occurrence?JSON.parse(occurrence.statuses_json):null;
+     items=openingAuthority.byGame.get(game.game_id)?.occurrencePolicy?.items??null;
     }
     const expected=['personal_score','team_score','detailed_report','credits_xp','replay','python_log'];
     const statuses=new Map(Array.isArray(items)?items.map(item=>[item?.id,item?.status]):[]);
@@ -284,25 +297,37 @@ export function createEventGamesRepository({db,adminAudit}) {
    }
    const assignments=db.prepare("SELECT a.game_id,a.submission_id,a.assignment_method,a.evidence_reference,s.participant_id,s.event_metadata_json,r.record_id,r.status AS record_status,r.selected_at,r.required_fields_json FROM submission_game_assignments a JOIN event_games g ON g.game_id=a.game_id JOIN submissions s ON s.submission_id=a.submission_id JOIN reconciled_records r ON r.record_id=(SELECT latest.record_id FROM reconciled_records latest WHERE latest.submission_id=s.submission_id ORDER BY latest.selected_at DESC,latest.record_id DESC LIMIT 1) WHERE g.event_id=? AND g.round_number=? AND s.status='completed' AND r.status IN ('complete','corrected') AND NOT EXISTS (SELECT 1 FROM reconciled_records competing WHERE competing.submission_id=r.submission_id AND competing.record_id<>r.record_id AND competing.selected_at>=r.selected_at) ORDER BY s.participant_id,g.game_number").all(eventId,roundNumber).map(row=>{
     const policy=evidenceByGame.get(row.game_id)||{};const statuses=new Map(Array.isArray(policy.items)?policy.items.map(item=>[item?.id,item?.status]):[]);
-    const metadata=JSON.parse(row.event_metadata_json||'{}');const blockers=[];
+    const metadata=JSON.parse(row.event_metadata_json||'{}');const blockers=[],physicalEvidence=[];
     for(const item of Array.isArray(policy.items)?policy.items:[]){
      if(item?.status!=='required')continue;
-     let present=false;let reason='required_evidence_missing';
-     if(item.id==='replay')present=Boolean(db.prepare('SELECT 1 FROM replay_artifacts WHERE submission_id=? LIMIT 1').get(row.submission_id));
-     else if(item.id==='python_log')present=typeof metadata.battle_log_sha256==='string'&&/^[a-f0-9]{64}$/.test(metadata.battle_log_sha256);
-     else if(['personal_score','team_score','detailed_report','credits_xp'].includes(item.id)){
-      const screenshot=db.prepare("SELECT p.review_state FROM participant_screenshot_evidence p WHERE p.related_submission_id=? AND p.screenshot_kind=? AND (?<>'per_occurrence_override' OR EXISTS(SELECT 1 FROM evidence_occurrence_links l WHERE l.evidence_submission_id=p.submission_id AND l.game_id=? AND l.evidence_category=?)) ORDER BY CASE p.review_state WHEN 'accepted' THEN 0 WHEN 'pending_review' THEN 1 ELSE 2 END,p.received_at DESC LIMIT 1").get(row.submission_id,item.id,policy.scope||'',row.game_id,item.id);
-      present=screenshot?.review_state==='accepted';reason=screenshot?.review_state==='pending_review'?'required_screenshot_pending_review':screenshot?.review_state==='rejected'?'required_screenshot_rejected':'required_screenshot_missing';
+     let receipt=null,reason='required_evidence_integrity_unavailable';
+     if(item.id==='replay')receipt=inspectRequiredReplay({db,artifactsPath,submissionId:row.submission_id});
+     else if(item.id==='python_log'){
+       // Legacy retained logs must pass physical verification. Score-only
+       // claims are not represented as raw log artifacts.
+       receipt=inspectRetainedPythonLog({db,artifactsPath,submissionId:row.submission_id,expectedSha256:metadata.battle_log_sha256});
+     }else if(['personal_score','team_score','detailed_report','credits_xp'].includes(item.id)){
+       const result=inspectRequiredScreenshot({db,artifactsPath,eventId,participantId:row.participant_id,
+         submissionId:row.submission_id,gameId:row.game_id,category:item.id,scope:policy.scope});
+       receipt=result.receipt;reason=result.reason;
      }
-     if(!present)blockers.push({code:reason,category:item.id,submissionId:row.submission_id,gameId:row.game_id});
+     if(receipt)physicalEvidence.push(receipt);
+     else blockers.push({code:reason,category:item.id,submissionId:row.submission_id,gameId:row.game_id});
     }
     if(!policy.validPolicy)blockers.push({code:'evidence_policy_unavailable',submissionId:row.submission_id,gameId:row.game_id});
     const run=db.prepare('SELECT r.metadata_json FROM replay_parse_runs r JOIN replay_artifacts a ON a.replay_artifact_id=r.replay_artifact_id WHERE a.submission_id=? ORDER BY r.finished_at DESC,r.replay_run_id DESC LIMIT 1').get(row.submission_id);
     const rows=db.prepare('SELECT input_id AS inputId,metric_code AS metricCode,value,unit,source_kind AS sourceKind,source_reference AS sourceReference,actor_identity AS actorIdentity,recorded_at AS recordedAt,reason,supersedes_input_id AS supersedesInputId,is_current AS isCurrent FROM scoring_auxiliary_inputs WHERE submission_id=? AND game_id=? AND participant_id=? ORDER BY metric_code,recorded_at,input_id').all(row.submission_id,row.game_id,row.participant_id);
-    return {...row,replayMetadata:run?JSON.parse(run.metadata_json):null,fields:db.prepare('SELECT field_name,selected_value_json,selected_replay_candidate_id,selected_candidate_id,selected_python_log_candidate_id,selected_correction_id,review_state FROM reconciled_fields WHERE record_id=? ORDER BY field_name').all(row.record_id),scoreMetricClaims:db.prepare("SELECT c.claim_id AS claimId,c.metric_code AS metricCode,c.value_json,c.unit,COALESCE(r.review_state,'pending_review') AS reviewState FROM participant_manual_metric_claims c LEFT JOIN participant_manual_metric_claim_reviews r ON r.claim_id=c.claim_id WHERE c.submission_id=? AND c.event_id=? AND c.participant_id=? AND (r.review_state IS NULL OR r.review_state IN ('accepted_for_score','pending_review')) ORDER BY c.metric_code,c.entered_at,c.claim_id").all(row.submission_id,eventId,row.participant_id).map(claim=>({...claim,value:JSON.parse(claim.value_json)})),scoreInputs:rows.filter(input=>input.isCurrent===1).map(input=>({...input,history:rows.filter(previous=>previous.metricCode===input.metricCode).map(({isCurrent,...entry})=>entry)})),evidenceBlockers:blockers,evidenceStatuses:Object.fromEntries(statuses)};
+    const assignment={...row,replayMetadata:run?JSON.parse(run.metadata_json):null,fields:db.prepare('SELECT field_name,selected_value_json,selected_replay_candidate_id,selected_candidate_id,selected_python_log_candidate_id,selected_correction_id,review_state FROM reconciled_fields WHERE record_id=? ORDER BY field_name').all(row.record_id),scoreMetricClaims:db.prepare("SELECT c.claim_id AS claimId,c.metric_code AS metricCode,c.value_json,c.unit,COALESCE(r.review_state,'pending_review') AS reviewState FROM participant_manual_metric_claims c LEFT JOIN participant_manual_metric_claim_reviews r ON r.claim_id=c.claim_id WHERE c.submission_id=? AND c.event_id=? AND c.participant_id=? AND (r.review_state IS NULL OR r.review_state IN ('accepted_for_score','pending_review')) ORDER BY c.metric_code,c.entered_at,c.claim_id").all(row.submission_id,eventId,row.participant_id).map(claim=>({...claim,value:JSON.parse(claim.value_json)})),scoreInputs:rows.filter(input=>input.isCurrent===1).map(input=>({...input,history:rows.filter(previous=>previous.metricCode===input.metricCode).map(({isCurrent,...entry})=>entry)})),evidenceBlockers:blockers,physicalEvidence,evidenceStatuses:Object.fromEntries(statuses)};
+    return {...assignment,scoringAuthoritySha256:computeRoundAssignmentSha256(assignment)};
    });
-   if(!insideTransaction) db.exec('COMMIT');return Object.freeze({eventId,roundNumber,games,participants,assignments,fourNightFinal:scheduledNight?.scoreKind==='grand' && roundNumber===4,priorPilotNightsScored:scheduledNight?priorNightsScored(eventId,roundNumber):false,gamesPerPlayer:scheduledNight?.gamesPerPlayer,singleGamePilot:roundNumber===1 && Boolean(acceptedRow || legacySingleGame) && !scheduledNight,scoringNightKey,scoringNightKeysInRound:Object.freeze(currentGameNights),nightScoreKinds:Object.freeze(nightScoreKinds),nightPhases:Object.freeze(nightPhases),postseasonCompleted,eventShape:config.participantViewManifest?.eventShape||null,phaseProfile:config.participantViewManifest?.phaseProfile||null});
+   const configurationIds=[...new Set(games.filter(game=>game.status!=='void').map(game=>game.event_configuration_id))];
+   const scoringPolicySha256=readRoundPolicySha256(db,{eventId,configurationId:configurationIds.length===1?configurationIds[0]:null,scoringNightKey,nightPhases});
+   const priorPilotNightsScored=scheduledNight&&!skipPriorProgression?priorNightsScored(eventId,roundNumber):false;
+   if(!insideTransaction) db.exec('COMMIT');return Object.freeze({eventId,roundNumber,games,participants,assignments,openingAuthorityBlockers:openingAuthority.blockers,openingSnapshots:openingAuthority.openings,scoringPolicySha256,fourNightFinal:scheduledNight?.scoreKind==='grand' && roundNumber===4,priorPilotNightsScored,gamesPerPlayer:scheduledNight?.gamesPerPlayer,singleGamePilot:roundNumber===1 && Boolean(acceptedRow || legacySingleGame) && !scheduledNight,scoringNightKey,scoringNightKeysInRound:Object.freeze(currentGameNights),nightScoreKinds:Object.freeze(nightScoreKinds),nightPhases:Object.freeze(nightPhases),postseasonCompleted,eventShape:config.participantViewManifest?.eventShape||null,phaseProfile:config.participantViewManifest?.phaseProfile||null});
   }catch(error){if(!insideTransaction) db.exec('ROLLBACK');throw error;}
+ }
+ function getRoundEvidenceForReceipt({eventId,roundNumber}) {
+  return getRoundEvidence({eventId,roundNumber,insideTransaction:db.isTransaction,skipPriorProgression:true});
  }
  function getTimingInputAssignments({gameId}) {
   if(!ID.test(gameId||'')) throw new Error('Invalid game identity.');
@@ -332,7 +357,7 @@ export function createEventGamesRepository({db,adminAudit}) {
    db.exec('COMMIT');return Object.freeze({inputId,gameId,participantId,metricCode,value,unit:'seconds',supersededInputId:prior?.input_id||null,reused:false});
   }catch(error){db.exec('ROLLBACK');throw error;}
  }
- return Object.freeze({list,getOccurrenceEvidencePolicy,getParticipantOccurrenceAccess,getEvidenceOccurrenceLink,getParticipantScoringContextForSubmission,setOccurrenceEvidencePolicy,associateEvidenceSubmission,create,reviseNight,transition,assign,assignMatchingReplay,getRoundEvidence,getTimingInputAssignments,recordTimingInput});
+ return Object.freeze({list,getOccurrenceEvidencePolicy,getParticipantOccurrenceAccess,getEvidenceOccurrenceLink,getParticipantScoringContextForSubmission,setOccurrenceEvidencePolicy,associateEvidenceSubmission,create,reviseNight,transition,assign,assignMatchingReplay,getRoundEvidence,getRoundEvidenceForReceipt,getTimingInputAssignments,recordTimingInput});
 }
 
 

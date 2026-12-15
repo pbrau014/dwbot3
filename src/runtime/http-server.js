@@ -1081,12 +1081,22 @@ export async function startLocalServer(options = {}) {
       await publicationRuntime.start();
       opened.repositories.publicationOutbox.recoverInterrupted();
       let nextWorkspaceCheck = Date.now() + 5000;
+      let nextPublicationRetirement = 0;
       const pump = () => {
         if (!publicationRuntime?.worker || publicationPumpPromise) return publicationPumpPromise;
         const stallTimer = options.onPublicationStall ? setTimeout(options.onPublicationStall, 15 * 60 * 1000) : null;
         stallTimer?.unref();
         const runtime = publicationRuntime;
         publicationPumpPromise = runtime.worker.publishPending({ limit: 10 }).then(async () => {
+          if (runtime===publicationRuntime && Date.now()>=nextPublicationRetirement) {
+            await opened.writeQueue.run(()=>opened.repositories.publicationOutbox.retirePublicationPayloads({
+              onRetired:result=>{
+                if(result.feed>0)opened.repositories.adminAudit.insertInTransaction({actor:{identity:'dwbot-publication-retention',role:'technical_operator'},
+                  action:'publication.payload.retired',targetType:'publication_outbox',targetId:'feed',occurredAt:result.retiredAt,after:result});
+              }
+            }));
+            nextPublicationRetirement=Date.now()+10*60_000;
+          }
           if (Date.now() < nextWorkspaceCheck || !runtime.discordPublishingAvailable || runtime !== publicationRuntime) return;
           nextWorkspaceCheck = Date.now() + 10 * 60_000;
           for (const workspace of opened.repositories.discordWorkspaces.listWorkspaces()) {
@@ -2654,6 +2664,39 @@ export async function startLocalServer(options = {}) {
           sendJson(response, 200, Object.freeze({ ...status, connectorStatus: publicationConnectorStatus(publicationRuntime) }));
         } catch {
           sendJson(response, 500, { error: 'publication_status_unavailable' });
+        }
+        return;
+      }
+
+      const publicationReconciliationMatch = /^\/api\/events\/([A-Za-z0-9_-]{1,80})\/publication-reconciliation$/.exec(url.pathname);
+      if (publicationReconciliationMatch && request.method === 'POST') {
+        const eventId=publicationReconciliationMatch[1];
+        const access=await resolveApiActor({options,request,expectedOrigin,sessionEstablished,sessionToken,
+          operation:'refresh-publication',details:{eventId}});
+        if(access.error){sendJson(response,access.status,{error:access.error});return;}
+        if(String(request.headers['content-type']||'').split(';')[0].trim().toLowerCase()!=='application/json'){
+          sendJson(response,415,{error:'unsupported_content_type'});return;
+        }
+        try{
+          const body=await readJsonBody(request,2048);
+          if(url.search||!hasOnlyKeys(body,['outboxId','expectedSha256','reason','confirmation'],['outboxId','expectedSha256','reason','confirmation'])||
+             body.confirmation!==true||typeof body.outboxId!=='string'||!/^[A-Za-z0-9_-]{1,80}$/.test(body.outboxId)||
+             typeof body.expectedSha256!=='string'||!/^[a-f0-9]{64}$/.test(body.expectedSha256)||
+             typeof body.reason!=='string'||!body.reason.trim()||body.reason.length>500||/[\u0000-\u001f\u007f]/.test(body.reason)){
+            sendJson(response,400,{error:'invalid_publication_reconciliation_request'});return;
+          }
+          const receipt=await opened.writeQueue.run(()=>opened.repositories.publicationOutbox.requestDiscordReconciliation({
+            eventId,outboxId:body.outboxId,expectedSha256:body.expectedSha256,reason:body.reason,
+            onRequested:result=>opened.repositories.adminAudit.insertInTransaction({actor:access.actor,
+              action:'publication.reconciliation.requested',targetType:'discord_publication',targetId:result.publicationId,
+              occurredAt:result.requestedAt,after:result})
+          }));
+          sendJson(response,202,{requested:true,observationOnly:true,outboxId:receipt.outboxId,sourceVersion:receipt.sourceVersion});
+        }catch(error){
+          const conflict=error.code==='publication_reconciliation_conflict';
+          const invalid=error.status===400||error.status===413;
+          sendJson(response,conflict?409:invalid?error.status:500,
+           {error:conflict?error.code:invalid?'invalid_publication_reconciliation_request':'publication_reconciliation_failed'});
         }
         return;
       }

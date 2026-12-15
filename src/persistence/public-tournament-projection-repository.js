@@ -1,3 +1,6 @@
+import { matchesCurrentRoundEvidence, commonRoundEvidence } from './round-evidence-receipt.js';
+import { publicationRevisionHighWater } from './publication-revision.js';
+import { readClosedRoundOpeningAuthority, matchesRoundOpeningInputs } from './round-opening-authority.js';
 import { fourNightScoringRosterPredicate } from './scoring-roster.js';
 
 const EVENT_CODE = /^[A-Z0-9][A-Z0-9_-]{0,39}$/;
@@ -13,7 +16,7 @@ function validEventCode(value) {
 }
 
 /** Persistence-only query boundary for sanitized tournament publication projections. */
-export function createPublicTournamentProjectionRepository({ db } = {}) {
+export function createPublicTournamentProjectionRepository({ db, eventGames } = {}) {
   if (!db || typeof db.prepare !== 'function') throw new Error('An open DWBOT database is required.');
   const eventByCode = db.prepare('SELECT event_id,event_code,name,format,timezone,status,starts_at,ends_at FROM events WHERE event_code=?');
   const eventById = db.prepare('SELECT event_id,event_code,name,format,timezone,status,starts_at,ends_at FROM events WHERE event_id=?');
@@ -68,19 +71,17 @@ export function createPublicTournamentProjectionRepository({ db } = {}) {
           OR round_result.round_number=(SELECT g.round_number FROM submission_game_assignments a JOIN event_games g ON g.game_id=a.game_id WHERE a.submission_id=s.submission_id))
        )
      ) SELECT score_result_id,submission_id,round_number,participant_id,score_total_microunits,calculated_at FROM ranked_scores WHERE score_rank=1 ORDER BY participant_id,calculated_at,submission_id`);
-  const roundScoreGroups = `WITH scoped AS (
+  const roundScoreGroups = `WITH event_scope AS (SELECT ? AS event_id), scoped AS (
     SELECT sr.*
     FROM score_results sr JOIN events e ON e.event_id=sr.event_id AND e.scoring_rule_set_id=sr.rule_set_id
     JOIN scoring_rule_sets rules ON rules.rule_set_id=sr.rule_set_id AND rules.status='active'
-    WHERE sr.event_id=? AND sr.round_number IS NOT NULL
+    WHERE sr.event_id=(SELECT event_id FROM event_scope) AND sr.round_number IS NOT NULL
       AND sr.event_configuration_id=(SELECT event_configuration_id FROM event_configuration_versions WHERE event_id=sr.event_id ORDER BY configuration_version DESC LIMIT 1)
     ), known_cohort AS (
-      SELECT event_id,round_number,participant_id FROM scoped
-      UNION
-      SELECT s.event_id,g.round_number,s.participant_id FROM submissions s
-        JOIN submission_game_assignments a ON a.submission_id=s.submission_id
-        JOIN event_games g ON g.game_id=a.game_id AND g.event_id=s.event_id
-      WHERE g.status!='void' AND EXISTS (SELECT 1 FROM scoped sr WHERE sr.event_id=s.event_id AND sr.round_number=g.round_number)
+      SELECT DISTINCT g.event_id,g.round_number,json_extract(member.value,'$.participantId') AS participant_id
+      FROM event_games g JOIN game_opening_snapshots opening ON opening.game_id=g.game_id AND opening.event_id=g.event_id
+      JOIN json_each(opening.snapshot_json,'$.roster') member
+      WHERE g.status!='void' AND EXISTS (SELECT 1 FROM scoped sr WHERE sr.event_id=g.event_id AND sr.round_number=g.round_number)
     ), eligible AS (
       SELECT sr.* FROM scoped sr WHERE 1=1
       AND (NOT EXISTS(SELECT 1 FROM event_games g WHERE g.event_id=sr.event_id AND g.round_number=sr.round_number AND g.status='void')
@@ -104,13 +105,35 @@ export function createPublicTournamentProjectionRepository({ db } = {}) {
       WHERE 1=(SELECT COUNT(*) FROM complete_groups competing WHERE competing.event_id=c.event_id
         AND competing.round_number=c.round_number AND competing.calculated_at>=c.calculated_at)
     )`;
-  const roundScores = db.prepare(`${roundScoreGroups} SELECT e.score_result_id,e.participant_id,e.round_number,e.score_total_microunits,e.calculated_at,e.event_configuration_id
+  const roundScores = db.prepare(`${roundScoreGroups} SELECT e.score_result_id,e.participant_id,e.round_number,e.score_total_microunits,e.calculated_at,e.event_configuration_id,e.structured_result_json
       FROM eligible e JOIN selected_groups g ON g.event_id=e.event_id AND g.round_number=e.round_number
         AND g.calculation_version=e.calculation_version AND g.inputs_sha256=e.inputs_sha256 AND g.calculated_at=e.calculated_at
       ORDER BY e.participant_id,e.round_number`);
+  function verifiedRoundScores(eventId) {
+    const candidates=roundScores.all(eventId);
+    const rounds=new Map(),rejected=[];
+    for(const row of candidates) {
+      if(!rounds.has(row.round_number))rounds.set(row.round_number,[]);
+      rounds.get(row.round_number).push(row);
+    }
+    const accepted=[];
+    for(const [roundNumber,rows] of rounds) {
+      const authority=readClosedRoundOpeningAuthority({db,eventId,roundNumber});
+      const ids=authority.participants.map(p=>p.participant_id).sort();
+      const receipt=commonRoundEvidence(rows);
+      if(authority.blockers.length||JSON.stringify(ids)!==JSON.stringify(rows.map(r=>r.participant_id).sort())||
+         !matchesRoundOpeningInputs(authority,receipt)||
+         !matchesCurrentRoundEvidence(eventGames?.getRoundEvidenceForReceipt({eventId,roundNumber}),receipt)) {
+        rejected.push(roundNumber);continue;
+      }
+      accepted.push(...rows.map(({structured_result_json,...publicRow})=>publicRow));
+    }
+    return {accepted,rejected};
+  }
   const pendingRoundRevisions = db.prepare(`${roundScoreGroups}
-    SELECT DISTINCT sr.round_number FROM scoped sr
-    WHERE NOT EXISTS (SELECT 1 FROM selected_groups g WHERE g.event_id=sr.event_id AND g.round_number=sr.round_number)
+    SELECT DISTINCT sr.round_number FROM score_results sr
+    WHERE sr.event_id=(SELECT event_id FROM event_scope) AND sr.round_number IS NOT NULL
+      AND NOT EXISTS (SELECT 1 FROM selected_groups g WHERE g.event_id=sr.event_id AND g.round_number=sr.round_number)
       AND NOT EXISTS (SELECT 1 FROM current_tournament_decisions d WHERE d.event_id=sr.event_id AND d.kind='drop_round' AND d.subject=CAST(sr.round_number AS TEXT))
       AND (NOT EXISTS (SELECT 1 FROM event_games g WHERE g.event_id=sr.event_id AND g.round_number=sr.round_number)
         OR EXISTS (SELECT 1 FROM event_games g WHERE g.event_id=sr.event_id AND g.round_number=sr.round_number AND g.status!='void'))
@@ -173,11 +196,18 @@ export function createPublicTournamentProjectionRepository({ db } = {}) {
     getEventByCode({ eventCode } = {}) { return eventByCode.get(validEventCode(eventCode)) || null; },
     getEventById({ eventId } = {}) { return eventById.get(validEventId(eventId)) || null; },
     getFeedTarget({ eventId } = {}) { return feedTarget.get(validEventId(eventId)) || null; },
+    getPublicationDestination({ eventId, destination, publicationId } = {}) {
+      const id = validEventId(eventId);
+      if (destination === 'feed') return db.prepare('SELECT endpoint,source_version,enabled FROM participant_feed_targets WHERE event_id=?').get(id) || null;
+      if (destination === 'discord') return db.prepare('SELECT channel_id,purpose,visibility,source_version,enabled FROM discord_publications WHERE event_id=? AND publication_id=?').get(id, publicationId) || null;
+      throw new Error('Publication destination is invalid.');
+    },
     getEnabledDiscordSourceVersion({ eventId } = {}) { return discordVersion.get(validEventId(eventId))?.source_version ?? null; },
+    getPublicationRevisionHighWater({ eventId } = {}) { return publicationRevisionHighWater(db,validEventId(eventId)); },
     getJudgeScoreTargets(eventId) {
       const id=validEventId(eventId);
       const names=new Map(standings.all(id,id).map(r=>[r.participant_id,r.display_name]));
-      return [...roundScores.all(id),...battleScores.all(id)].filter(r=>names.has(r.participant_id))
+      return [...verifiedRoundScores(id).accepted,...battleScores.all(id)].filter(r=>names.has(r.participant_id))
         .map(r=>({id:r.score_result_id,name:names.get(r.participant_id),round:r.round_number,score:r.score_total_microunits}));
     },
     getPublicProjectionRows({ eventId } = {}) {
@@ -213,7 +243,14 @@ export function createPublicTournamentProjectionRepository({ db } = {}) {
           return {...s, score_total_microunits:change.score_microunits};
         });
       }
-      const latestRounds=effective(roundScores.all(id));
+      const frozen = db.prepare('SELECT results_json FROM championship_archives WHERE event_id=?').get(id);
+      if(eventById.get(id)?.status==='archived' && !frozen) {
+        throw Object.assign(new Error('Archived tournament has no preserved championship receipt; historical reconciliation is required.'), {code:'archive_authority_missing',status:409});
+      }
+      const championship = frozen && JSON.parse(frozen.results_json);
+      // A frozen championship remains historical authority after lawful evidence retention.
+      const verified=championship?{accepted:[],rejected:[]}:verifiedRoundScores(id);
+      const latestRounds=effective(verified.accepted);
       const latestBattles=effective(battleScores.all(id));
       const pilot=db.prepare('SELECT accepted_json FROM pilot_setup WHERE event_id=?').get(id);
       const fourNight=pilot?.accepted_json && JSON.parse(pilot.accepted_json).format==='four_night_beta';
@@ -229,11 +266,9 @@ export function createPublicTournamentProjectionRepository({ db } = {}) {
         const battles=latestBattles.filter(s=>s.participant_id===row.participant_id);
         return {...row,score_total_microunits:[...battles,...rounds].reduce((sum,s)=>sum+Number(s.score_total_microunits),0),battle_count:new Set(battles.map(s=>s.submission_id)).size+extraBattles};
       }).sort((a,b)=>b.score_total_microunits-a.score_total_microunits||registrationOrder(a,b)||a.display_name.localeCompare(b.display_name)||a.participant_id.localeCompare(b.participant_id));
-      const frozen = db.prepare('SELECT results_json FROM championship_archives WHERE event_id=?').get(id);
-      const championship = frozen && JSON.parse(frozen.results_json);
       const identities = championship && db.prepare('SELECT display_name FROM participants WHERE participant_id=?');
       return Object.freeze({
-        pendingRoundRevisions: Object.freeze(pendingRoundRevisions.all(id).map(row=>row.round_number)),
+        pendingRoundRevisions: Object.freeze(championship?[]:[...new Set([...pendingRoundRevisions.all(id).map(row=>row.round_number),...verified.rejected.filter(round=>!drops.has(round))])].sort((a,b)=>a-b)),
         dataAsOf: freshness.data_as_of || null,
         fourNight,
         participantViewManifest: configuration.participantViewManifest || null,

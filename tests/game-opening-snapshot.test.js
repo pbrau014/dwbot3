@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
 import { readFileSync } from 'node:fs';
 import { captureGameOpeningSnapshot, readGameOpeningSnapshot } from '../src/persistence/game-opening-snapshot.js';
+import { readClosedRoundOpeningAuthority, matchesRoundOpeningInputs } from '../src/persistence/round-opening-authority.js';
 
 const when='2026-12-14T19:00:00.000Z';
 const eventId='E',gameId='G';
@@ -17,7 +18,7 @@ function setup(t) {
     CREATE TABLE event_games(event_id TEXT,game_id TEXT PRIMARY KEY,event_configuration_id TEXT,status TEXT,round_number INTEGER,game_number INTEGER,score_kind TEXT,primary_metric TEXT,scoring_night_key TEXT,tournament_phase TEXT,starts_at TEXT,ends_at TEXT,map_name TEXT,battle_mode TEXT,UNIQUE(event_id,game_id));
     CREATE TABLE event_game_evidence_policies(game_id TEXT PRIMARY KEY,policy_version INTEGER,statuses_json TEXT);
     CREATE TABLE published_fixture_revisions(event_id TEXT,revision INTEGER,state_json TEXT,PRIMARY KEY(event_id,revision));
-    CREATE TABLE participants(participant_id TEXT PRIMARY KEY,deletion_state TEXT,discord_user_id TEXT);
+    CREATE TABLE participants(participant_id TEXT PRIMARY KEY,deletion_state TEXT,discord_user_id TEXT,display_name TEXT DEFAULT 'Synthetic');
     CREATE TABLE event_participants(event_id TEXT,participant_id TEXT,event_role TEXT,team_assignment TEXT,first_eligible_round INTEGER,withdrawn_from_round INTEGER,roster_assignment TEXT,PRIMARY KEY(event_id,participant_id));
     CREATE TABLE current_tournament_decisions(event_id TEXT,kind TEXT,subject TEXT);
     CREATE TABLE pilot_setup(event_id TEXT,accepted_json TEXT);
@@ -25,7 +26,7 @@ function setup(t) {
     INSERT INTO event_configuration_versions VALUES('C','E','${hash}'),('D','F','${hash}');
     INSERT INTO event_games VALUES('E','G','C','planned',2,1,'damage','damage','2026-12-14','regular_season','${when}','2026-12-14T20:00:00.000Z','Map','training');
     INSERT INTO published_fixture_revisions VALUES('E',1,'{}'),('E',2,'{}');
-    INSERT INTO participants VALUES('P','active','1'),('Q','active','2'),('L','active','3'),('W','active','4'),('D','deleted','5'),('X','active','6'),('A','active','7');
+    INSERT INTO participants(participant_id,deletion_state,discord_user_id) VALUES('P','active','1'),('Q','active','2'),('L','active','3'),('W','active','4'),('D','deleted','5'),('X','active','6'),('A','active','7');
     INSERT INTO event_participants VALUES('E','P','participant','Blue',1,NULL,NULL),('E','Q','captain','Red',1,NULL,NULL),('E','L','participant','Blue',3,NULL,NULL),('E','W','participant','Red',1,2,NULL),('E','D','participant','Blue',1,NULL,NULL),('E','X','participant','Red',1,NULL,NULL),('E','A','administrator',NULL,1,NULL,NULL),('F','P','participant','Other',1,NULL,NULL);
     INSERT INTO current_tournament_decisions VALUES('E','disqualify','X');
     INSERT INTO event_game_evidence_policies VALUES('G',2,'[{"id":"python_log","status":"optional"}]');`);
@@ -92,4 +93,27 @@ test('unknown or cross-event game is rejected and malformed policy fails closed'
  db.exec("UPDATE event_game_evidence_policies SET statuses_json='not-json'");
  assert.throws(()=>tx(capture),{code:'invalid_opening_policy'});
  assert.equal(read(),null);
+});
+
+
+test('closed round scoring receipts bind the exact opening cohort and per-game digests',t=>{
+ const {db,tx,capture,open}=setup(t);
+ tx(()=>{capture();open();});
+ db.exec("UPDATE event_games SET status='closed' WHERE game_id='G';");
+ const authority=readClosedRoundOpeningAuthority({db,eventId:'E',roundNumber:2});
+ assert.deepEqual(authority.blockers,[]);
+ const receipt={openingSnapshots:authority.openings,players:authority.participants.map(p=>({
+  id:p.participant_id,games:[{gameId:'G',openingSnapshotSha256:authority.openings[0].snapshotSha256}]
+ }))};
+ assert.equal(matchesRoundOpeningInputs(authority,receipt),true);
+ assert.equal(matchesRoundOpeningInputs(authority,{...receipt,players:[null,...receipt.players.slice(1)]}),false);
+ assert.equal(matchesRoundOpeningInputs(authority,{...receipt,players:[{...receipt.players[0],games:[null]},...receipt.players.slice(1)]}),false);
+ db.exec("UPDATE event_participants SET withdrawn_from_round=2 WHERE event_id='E' AND participant_id='P';");
+ const after=readClosedRoundOpeningAuthority({db,eventId:'E',roundNumber:2});
+ assert.equal(matchesRoundOpeningInputs(after,receipt),true);
+ assert.equal(matchesRoundOpeningInputs(after,{...receipt,players:receipt.players.slice(1)}),false);
+ assert.equal(matchesRoundOpeningInputs(after,{...receipt,openingSnapshots:[]}),false);
+ db.exec("INSERT INTO current_tournament_decisions VALUES('E','disqualify','P');");
+ const blocked=readClosedRoundOpeningAuthority({db,eventId:'E',roundNumber:2});
+ assert.equal(matchesRoundOpeningInputs(blocked,receipt),false);
 });

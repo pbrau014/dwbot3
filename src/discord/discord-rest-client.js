@@ -39,12 +39,12 @@ export function createDiscordRestClient({ botToken, fetchImpl = globalThis.fetch
       !Number.isSafeInteger(maxTransientRetries) || maxTransientRetries < 0 || maxTransientRetries > 5) {
       throw new Error('Discord REST transport settings are invalid.');
   }
-  async function request(method, pathname, body, maximumResponseBytes = 64 * 1024) {
+  async function request(method, pathname, body, maximumResponseBytes = 64 * 1024, { allowTransientRetry = true } = {}) {
     const postingChannel = ['POST', 'PATCH'].includes(method)
       ? /^\/channels\/(\d{17,24})\/messages(?:\/\d{17,24})?$/.exec(pathname)?.[1] : null;
     let rateLimitRetries = 0;
     let transientRetries = 0;
-    const transientRetrySafe = canRetryTransientRequest(method, pathname, body);
+    const transientRetrySafe = allowTransientRetry && canRetryTransientRequest(method, pathname, body);
     const traceId = getCurrentTraceId() || createTraceId();
     const route = safeRouteLabel(pathname);
     const report = (event, details) => { try { logger(event, { ...details, traceId }); } catch {} };
@@ -160,34 +160,57 @@ export function createDiscordRestClient({ botToken, fetchImpl = globalThis.fetch
     const marker = 'DWBOT publication ' + nonce;
     const body = { content, allowed_mentions: { parse: [], users: [], roles: [], replied_user: false },
       ...(durableReceipt ? { embeds: [{ footer: { text: marker } }] } : {}) };
+    if (durableReceipt && scoreboard) throw Object.assign(new Error('Durable scoreboard publication is not supported.'), {code:'discord_publication_receipt_unconfirmed',retryable:false});
     if (scoreboard) {
       body.embeds = scoreboard.embeds;
       body.components = scoreboard.components;
     }
     if (durableReceipt && recoverReceipt) {
+      // Recovery is observation only. A missing receipt does not prove that
+      // an earlier mutation failed or authorize a replacement mutation.
+      if (scoreboard) throw Object.assign(new Error('Scoreboard receipt recovery is not supported.'), {code:'discord_publication_receipt_unconfirmed',retryable:false});
       const bot = await getCurrentUser();
       let before = null;
+      const matches = new Map();
       for (let page = 0; page < 5; page++) {
         const messages = await listChannelMessages({ channelId, before, limit: 50 });
-        const match = messages.find(message => message.author?.id === bot.id &&
-          message.embeds?.some(embed => embed.footer?.text === marker));
-        if (match) return Object.freeze({ messageId: match.id, created: false });
+        for (const message of messages) {
+          if (message.author?.id !== bot.id || !message.embeds?.some(embed => embed.footer?.text === marker)) continue;
+          if (message.content !== content || (messageId !== null && message.id !== messageId)) {
+            throw Object.assign(new Error('Discord publication receipt does not match the prepared content or message identity.'), {code:'discord_publication_receipt_mismatch',retryable:false});
+          }
+          matches.set(message.id,message);
+          if (matches.size > 1) throw Object.assign(new Error('Discord publication receipt is ambiguous.'), {code:'discord_publication_receipt_ambiguous',retryable:false});
+        }
         if (messages.length < 50) break;
-        before = messages.reduce((oldest, message) => BigInt(message.id) < BigInt(oldest) ? message.id : oldest, messages[0].id);
+        const oldest = messages.reduce((value, message) => BigInt(message.id) < BigInt(value) ? message.id : value, messages[0].id);
+        if (before !== null && BigInt(oldest) >= BigInt(before)) throw Object.assign(new Error('Discord receipt history did not advance.'), {code:'discord_publication_receipt_unconfirmed',retryable:false});
+        before = oldest;
       }
+      if (matches.size === 1) return Object.freeze({messageId:matches.keys().next().value,created:false});
+      throw Object.assign(new Error('Discord could not confirm the prior publication. Check the channel before refreshing publication.'), {code:'discord_publication_receipt_unconfirmed',retryable:false});
     }
+    const verifyMutationReceipt = (message, bot) => {
+      if (message?.channel_id!==channelId || message.author?.id!==bot.id || message.content!==content ||
+          !Array.isArray(message.embeds) || !message.embeds.some(embed=>embed?.footer?.text===marker)) {
+        throw Object.assign(new Error('Discord returned a receipt that does not match the prepared publication.'), {code:'discord_publication_receipt_mismatch',retryable:false});
+      }
+    };
+    const bot=durableReceipt?await getCurrentUser():null;
+    // An ambiguous durable mutation is reconciled by observation only. Never
+    // automatically replace a missing edited message or repeat a 5xx mutation.
+    const mutationOptions={allowTransientRetry:!durableReceipt};
     if (messageId) {
       try {
-        const updated = await request('PATCH', `/channels/${channelId}/messages/${messageId}`, body);
+        const updated = await request('PATCH', `/channels/${channelId}/messages/${messageId}`, body, undefined, mutationOptions);
+        if (updated?.id !== messageId) throw Object.assign(new Error('Discord returned an unexpected updated message identity.'), {code:'discord_invalid_response',retryable:false});
+        if(durableReceipt)verifyMutationReceipt(updated,bot);
         return Object.freeze({ messageId: updated.id, created: false });
-      } catch (error) { if (error.status !== 404) throw error; }
+      } catch (error) { if (durableReceipt || error.status !== 404) throw error; }
     }
-    if (durableReceipt && recoverReceipt) {
-      throw Object.assign(new Error('Discord could not confirm the prior post. Check the channel before refreshing publication.'),
-        { code: 'discord_publication_receipt_unconfirmed', retryable: false });
-    }
-    const created = await request('POST', `/channels/${channelId}/messages`, { ...body, nonce, enforce_nonce: true });
+    const created = await request('POST', `/channels/${channelId}/messages`, { ...body, nonce, enforce_nonce: true }, undefined, mutationOptions);
     if (!/^\d{17,24}$/.test(created.id || '')) throw Object.assign(new Error('Discord did not return a valid message ID.'), { code: 'discord_invalid_response', retryable: false });
+    if(durableReceipt)verifyMutationReceipt(created,bot);
     return Object.freeze({ messageId: created.id, created: true });
   }
   async function getCurrentUser() {

@@ -844,3 +844,73 @@ test('publication destination state rolls back when its audit insert fails', asy
     assert.equal(opened.db.prepare("SELECT COUNT(*) AS n FROM admin_audit_events WHERE action='publication.configure'").get().n, 0);
   });
 });
+
+function seedReconciliationHold(opened) {
+  const db=opened.db,repo=opened.repositories.publicationOutbox,at='2026-11-09T12:00:00.000Z';
+  db.prepare("INSERT INTO events (event_id,event_code,name,format,timezone,status,rules_version,created_at,updated_at) VALUES ('pub-event','PUB_EVENT','Publication event','pilot','UTC','active','rules-v1',?,?)").run(at,at);
+  db.prepare("INSERT INTO events (event_id,event_code,name,format,timezone,status,rules_version,created_at,updated_at) VALUES ('other-event','OTHER_EVENT','Other event','pilot','UTC','active','rules-v1',?,?)").run(at,at);
+  repo.configureDiscordPublication({publicationId:'pub_hold',eventId:'pub-event',channelId:'333333333333333333',now:at});
+  const job=repo.claimNextDiscordPublication({now:at});
+  const prepared=repo.preparePublicationPayload({destination:'discord',jobId:job.outboxId,claimToken:job.claimToken,identity:'synthetic',now:Date.parse(at),build:()=>({bytes:'Synthetic content',expiresAt:null})});
+  repo.markDiscordDeliveryStarted({outboxId:job.outboxId,claimToken:job.claimToken,sha256:prepared.sha256,messageId:job.messageId});
+  repo.finishDiscordPublication({outboxId:job.outboxId,claimToken:job.claimToken,status:'failed',now:at});
+  return {outboxId:job.outboxId,expectedSha256:prepared.sha256,reason:'Observe synthetic held publication',confirmation:true};
+}
+
+test('reconciliation HTTP rejects malformed and unauthorized requests, and only queues an audited observation',async()=>{
+ await withServer(async({app,opened})=>{
+  const body=seedReconciliationHold(opened),db=opened.db;
+  const sessionToken=await establishSession(app);
+  const endpoint=app.origin+'/api/events/pub-event/publication-reconciliation';
+  const headers={origin:app.origin,'x-dwbot-session-token':sessionToken,'content-type':'application/json'};
+  const snapshot=()=>db.prepare('SELECT * FROM discord_publication_outbox WHERE outbox_id=?').get(body.outboxId);
+  const before=snapshot();
+  for(const [url,request,expected] of [
+   [endpoint,{headers:{...headers,origin:'http://example.invalid'},body:JSON.stringify(body)},403],
+   [endpoint,{headers:{origin:app.origin,'content-type':'application/json'},body:JSON.stringify(body)},403],
+   [endpoint,{headers:{...headers,'content-type':'text/plain'},body:JSON.stringify(body)},415],
+   [endpoint,{headers,body:'{'},400],
+   [endpoint,{headers,body:' '.repeat(2049)},413],
+   [endpoint+'?extra=1',{headers,body:JSON.stringify(body)},400],
+   [endpoint,{headers,body:JSON.stringify({...body,confirmation:false})},400],
+   [endpoint,{headers,body:JSON.stringify({...body,extra:true})},400],
+   [endpoint,{headers,body:JSON.stringify({...body,expectedSha256:'f'.repeat(64)})},409],
+   [app.origin+'/api/events/other-event/publication-reconciliation',{headers,body:JSON.stringify(body)},409],
+  ]){
+   const response=await fetch(url,{method:'POST',...request});
+   assert.equal(response.status,expected);
+   assert.deepEqual(snapshot(),before);
+  }
+  db.exec("CREATE TEMP TRIGGER reject_reconciliation_audit BEFORE INSERT ON admin_audit_events WHEN NEW.action='publication.reconciliation.requested' BEGIN SELECT RAISE(ABORT,'synthetic audit failure'); END");
+  const post=()=>fetch(endpoint,{method:'POST',headers,body:JSON.stringify(body)});
+  assert.equal((await post()).status,500);
+  assert.deepEqual(snapshot(),before);
+  db.exec('DROP TRIGGER reject_reconciliation_audit');
+  const response=await post();assert.equal(response.status,202);
+  assert.deepEqual(await response.json(),{requested:true,observationOnly:true,outboxId:body.outboxId,sourceVersion:before.source_version});
+  assert.equal(snapshot().reconcile_requested,1);
+  assert.equal(snapshot().delivery_uncertain,1);
+  assert.equal(snapshot().payload_bytes,before.payload_bytes);
+  assert.equal(snapshot().state,'failed');
+  assert.equal(snapshot().attempt_count,before.attempt_count);
+  assert.equal((await post()).status,409);
+  const audit=db.prepare("SELECT actor_identity,target_type,target_id,redacted_after_json FROM admin_audit_events WHERE action='publication.reconciliation.requested'").all();
+  assert.equal(audit.length,1);
+  assert.equal(audit[0].actor_identity,'synthetic-admin');
+  assert.equal(audit[0].target_type,'discord_publication');
+  assert.equal(audit[0].target_id,'pub_hold');
+  assert.equal(JSON.parse(audit[0].redacted_after_json).observationOnly,true);
+  assert.equal(db.isTransaction,false);
+ });
+});
+
+for(const role of ['participant','operator','technical_operator'])test('reconciliation HTTP denies '+role,async()=>{
+ await withServer(async({app,opened})=>{
+  const body=seedReconciliationHold(opened),sessionToken=await establishSession(app);
+  const response=await fetch(app.origin+'/api/events/pub-event/publication-reconciliation',{method:'POST',
+   headers:{origin:app.origin,'x-dwbot-session-token':sessionToken,'content-type':'application/json'},body:JSON.stringify(body)});
+  assert.equal(response.status,403);
+  assert.equal(opened.db.prepare('SELECT reconcile_requested FROM discord_publication_outbox WHERE outbox_id=?').get(body.outboxId).reconcile_requested,0);
+  assert.equal(opened.db.prepare("SELECT count(*) n FROM admin_audit_events WHERE action='publication.reconciliation.requested'").get().n,0);
+ },{identity:'synthetic-denied',role});
+});

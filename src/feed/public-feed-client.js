@@ -99,10 +99,16 @@ export function createPublicFeedClient({ baseUrl, ownerPublisherToken, ownerOper
     const encoded = JSON.stringify(snapshot);
     if (Buffer.byteLength(encoded, 'utf8') > publicSnapshotLimits().maxBytes) throw new Error('Snapshot exceeds its size limit.');
     if (!Number.isSafeInteger(expiresAt) || expiresAt <= clock()) throw new Error('Snapshot expiry must be in the future.');
-    return ownerPost('/v1/events/' + encodeURIComponent(snapshot.event.eventCode) + '/snapshot', {
-      snapshot, sha256: publicSnapshotSha256(snapshot), expiresAt,
+    const sha256 = publicSnapshotSha256(snapshot);
+    const receipt = await ownerPost('/v1/events/' + encodeURIComponent(snapshot.event.eventCode) + '/snapshot', {
+      snapshot, sha256, expiresAt,
       idempotencyKey: snapshot.event.eventCode + ':' + snapshot.sourceVersion,
     });
+    if (!receipt || !['published', 'reused'].includes(receipt.status) ||
+        receipt.sourceVersion !== snapshot.sourceVersion || receipt.sha256 !== sha256) {
+      throw Object.assign(new Error('Participant feed returned an invalid publication acknowledgement.'), { code: 'feed_publication_acknowledgement_invalid' });
+    }
+    return Object.freeze({ status: receipt.status, sourceVersion: receipt.sourceVersion, sha256: receipt.sha256 });
   }
   async function createViewerCode({ eventCode, participantId, lifetimeMs = 10 * 60 * 1000 } = {}) {
     if (!/^[A-Z0-9][A-Z0-9_-]{0,39}$/.test(eventCode || '')) throw new Error('Event code is invalid.');

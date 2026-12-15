@@ -2,7 +2,6 @@ import { createHash } from 'node:crypto';
 import { createTraceId, getCurrentTraceId, runWithTraceId } from '../context/trace-context.js';
 import { tournamentDate } from '../context/tournament-clock.js';
 import { fourNightScoringRosterPredicate } from '../persistence/scoring-roster.js';
-import { archiveChampionship } from '../persistence/championship-archive.js';
 import { standingRanks } from './public-tournament-projection.js';
 
 const failure = (status, code) => Object.assign(new Error(code), {status,code});
@@ -79,7 +78,7 @@ export function createTournamentCompletion(opened) {
       if (!event) throw failure(404,'event_not_found');
       if (exportArchive && event.status !== 'archived') throw failure(409,'archive_not_final');
       if (event.status==='archived' && !db.prepare('SELECT 1 FROM championship_archives WHERE event_id=?').get(id))
-        archiveChampionship(db,id,event.archivedAt || tournamentDate().toISOString());
+        throw failure(409,'archive_authority_missing');
       const rounds = db.prepare(`SELECT round_number AS round FROM event_games WHERE event_id=? GROUP BY round_number
         HAVING count(*) FILTER (WHERE status NOT IN ('closed','void'))=0 AND count(*) FILTER (WHERE status='closed')>0 ORDER BY round_number`).all(id).map(row=>row.round);
       const rows = (rounds.length || exportArchive) && opened.repositories.publicTournamentProjection.getPublicProjectionRows({eventId:id});

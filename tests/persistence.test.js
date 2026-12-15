@@ -22,6 +22,32 @@ async function latestMigrationId() {
 
 function makeDirectCommunicationMigrationPending(database) {
   database.db.exec(`
+    ALTER TABLE discord_publication_outbox DROP COLUMN reconcile_requested;
+    DROP TRIGGER participant_feed_outbox_payload_immutable;
+    DROP TRIGGER participant_feed_outbox_payload_no_delete;
+    DROP TRIGGER participant_feed_outbox_payload_no_replace;
+    DROP TRIGGER participant_feed_outbox_prepared_scope_immutable;
+    DROP TRIGGER discord_publication_outbox_payload_immutable;
+    DROP TRIGGER discord_publication_outbox_payload_no_delete;
+    DROP TRIGGER discord_publication_outbox_payload_no_replace;
+    DROP TRIGGER discord_publication_outbox_prepared_scope_immutable;
+    ALTER TABLE participant_feed_outbox DROP COLUMN payload_retired_at;
+    ALTER TABLE discord_publication_outbox DROP COLUMN payload_retired_at;
+    DROP INDEX idx_discord_publication_uncertain;
+    ALTER TABLE discord_publication_outbox DROP COLUMN delivery_message_id;
+    ALTER TABLE discord_publication_outbox DROP COLUMN delivery_uncertain;
+    ALTER TABLE participant_feed_outbox DROP COLUMN payload_expires_at;
+    ALTER TABLE participant_feed_outbox DROP COLUMN payload_identity;
+    ALTER TABLE participant_feed_outbox DROP COLUMN payload_sha256;
+    ALTER TABLE participant_feed_outbox DROP COLUMN payload_bytes;
+    ALTER TABLE discord_publication_outbox DROP COLUMN payload_expires_at;
+    ALTER TABLE discord_publication_outbox DROP COLUMN payload_identity;
+    ALTER TABLE discord_publication_outbox DROP COLUMN payload_sha256;
+    ALTER TABLE discord_publication_outbox DROP COLUMN payload_bytes;
+    ALTER TABLE participant_feed_outbox DROP COLUMN claim_token;
+    ALTER TABLE discord_publication_outbox DROP COLUMN claim_token;
+    ALTER TABLE participant_feed_targets DROP COLUMN destination_revision_floor;
+    ALTER TABLE discord_publications DROP COLUMN destination_revision_floor;
     DROP TRIGGER fixture_game_requires_opening_snapshot;
     DROP TABLE game_opening_snapshots;
     DROP TABLE fixture_game_bindings;
@@ -154,10 +180,16 @@ test('creates and verifies a database safety copy before applying pending migrat
         assert.equal(snapshot.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='direct_comms_outbox'").get(), undefined);
         assert.equal(snapshot.prepare('SELECT 1 FROM schema_migrations WHERE migration_id = ?').get(migrationId), undefined);
         assert.equal(snapshot.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='fixture_game_bindings'").get(), undefined);
+        assert.equal(snapshot.prepare("SELECT 1 FROM pragma_table_info('discord_publication_outbox') WHERE name='reconcile_requested'").get(), undefined);
+        assert.equal(snapshot.prepare("SELECT 1 FROM pragma_table_info('participant_feed_outbox') WHERE name='payload_bytes'").get(), undefined);
+        assert.equal(snapshot.prepare("SELECT 1 FROM pragma_table_info('participant_feed_targets') WHERE name='destination_revision_floor'").get(), undefined);
         assert.equal(snapshot.prepare('SELECT MAX(migration_id) AS version FROM schema_migrations').get().version, '0092');
       } finally { snapshot.close(); }
       assert.ok(migrated.db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='direct_comms_outbox'").get());
       assert.ok(migrated.db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='fixture_game_bindings'").get());
+      assert.ok(migrated.db.prepare("SELECT 1 FROM pragma_table_info('discord_publication_outbox') WHERE name='reconcile_requested'").get());
+      assert.ok(migrated.db.prepare("SELECT 1 FROM pragma_table_info('participant_feed_outbox') WHERE name='payload_bytes'").get());
+      assert.ok(migrated.db.prepare("SELECT 1 FROM pragma_table_info('participant_feed_targets') WHERE name='destination_revision_floor'").get());
       assert.deepEqual(migrated.db.prepare('PRAGMA foreign_key_check').all(), []);
     } finally { migrated.close(); }
   });

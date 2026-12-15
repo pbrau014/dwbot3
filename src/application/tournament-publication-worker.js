@@ -1,4 +1,4 @@
-import { publicSnapshotSha256 } from '../feed/public-feed-contract.js';
+import { validatePublicTournamentSnapshot } from '../feed/public-feed-contract.js';
 import { createTournamentCompletion } from './tournament-completion.js';
 import { formatPublicTournamentMessage } from '../discord/public-tournament-message.js';
 import { createTraceId, runWithTraceId } from '../context/trace-context.js';
@@ -11,34 +11,60 @@ export function createTournamentPublicationWorker({ opened, projectionService, f
     if (!feedClient && typeof feedClientFactory !== 'function') return false;
     const job = repository.claimNextFeedJob({ now: utc(clock()) });
     if (!job) return false;
-    let selectedFeedClient = feedClient;
+    let selectedFeedClient = feedClient, outcome;
     try {
       if (typeof feedClientFactory === 'function') selectedFeedClient = await feedClientFactory(job.endpoint);
-      const snapshot = projectionService.buildSnapshot({ eventCode: opened.db.prepare('SELECT event_code FROM events WHERE event_id=?').get(job.eventId)?.event_code, sourceVersion: job.sourceVersion, publishedAt: job.createdAt });
-      await runWithTraceId(job.traceId || createTraceId(), () => selectedFeedClient.publishSnapshot({ snapshot, expiresAt: Date.parse(utc(clock())) + snapshotTtlMs }));
-      repository.finishFeedJob({ jobId: job.jobId, status: 'sent', sha256: publicSnapshotSha256(snapshot), now: utc(clock()) });
+      const now=Date.parse(utc(clock()));
+      const prepared=repository.preparePublicationPayload({destination:'feed',jobId:job.jobId,claimToken:job.claimToken,
+        identity:JSON.stringify({eventId:job.eventId,sourceVersion:job.sourceVersion,endpoint:job.endpoint}),now,
+        build() {
+          const snapshot=projectionService.buildSnapshot({eventCode:opened.db.prepare('SELECT event_code FROM events WHERE event_id=?').get(job.eventId)?.event_code,
+            sourceVersion:job.sourceVersion,publishedAt:job.createdAt,destination:'feed',endpoint:job.endpoint});
+          validatePublicTournamentSnapshot(snapshot);
+          return {bytes:JSON.stringify(snapshot),expiresAt:now+snapshotTtlMs};
+        }});
+      const snapshot=JSON.parse(prepared.bytes);
+      await runWithTraceId(job.traceId || createTraceId(), () => selectedFeedClient.publishSnapshot({snapshot,expiresAt:prepared.expiresAt}));
+      outcome={status:'sent',sha256:prepared.sha256};
     } catch (error) {
-      repository.finishFeedJob({ jobId: job.jobId, status: error.status === 409 || error.code === 'stale_projection_version' ? 'stale' : 'retry', errorCode: error.code || 'feed_unavailable', now: utc(clock()) });
+      outcome={status:error.retryable === false ? 'failed' : error.status === 409 || error.code === 'stale_projection_version' ? 'stale' : 'retry',errorCode:error.code || 'feed_unavailable'};
     } finally { selectedFeedClient?.clear?.(); }
+    repository.finishFeedJob({jobId:job.jobId,claimToken:job.claimToken,...outcome,now:utc(clock())});
     return true;
   }
   async function publishOneDiscord() {
     if (!discordClient) return false;
     const job = repository.claimNextDiscordPublication({ now: utc(clock()) });
     if (!job) return false;
+    let deliveryStarted=false,outcome;
     try {
-      const eventCode = opened.db.prepare('SELECT event_code FROM events WHERE event_id=?').get(job.eventId)?.event_code;
-      const snapshot = projectionService.buildSnapshot({ eventCode, sourceVersion: job.sourceVersion, publishedAt: job.createdAt });
-      const formatted = formatPublicTournamentMessage(snapshot);
+      const identity=JSON.stringify({eventId:job.eventId,publicationId:job.publicationId,sourceVersion:job.sourceVersion,channelId:job.channelId,purpose:job.purpose,visibility:job.visibility});
+      const prepared=job.interrupted
+        ? repository.readDiscordReconciliationPayload({outboxId:job.outboxId,claimToken:job.claimToken,identity})
+        : repository.preparePublicationPayload({destination:'discord',jobId:job.outboxId,claimToken:job.claimToken,
+        identity,now:Date.parse(utc(clock())),
+        build() {
+          const eventCode=opened.db.prepare('SELECT event_code FROM events WHERE event_id=?').get(job.eventId)?.event_code;
+          const snapshot=projectionService.buildSnapshot({eventCode,sourceVersion:job.sourceVersion,publishedAt:job.createdAt,destination:'discord',
+            publicationId:job.publicationId,channelId:job.channelId,purpose:job.purpose,visibility:job.visibility});
+          return {bytes:formatPublicTournamentMessage(snapshot).content,expiresAt:null};
+        }});
+      if (!job.interrupted) {
+        repository.markDiscordDeliveryStarted({outboxId:job.outboxId,claimToken:job.claimToken,sha256:prepared.sha256,messageId:job.messageId});
+        deliveryStarted=true;
+      }
       const result = await runWithTraceId(job.traceId || createTraceId(), () => discordClient.publishMessage({
-        channelId: job.channelId, messageId: job.messageId, content: formatted.content, idempotencyKey: job.publicationId + ':' + job.sourceVersion,
+        channelId: job.channelId, messageId: job.messageId, content: prepared.bytes, idempotencyKey: job.publicationId + ':' + job.sourceVersion,
         durableReceipt: true, recoverReceipt: job.interrupted }));
-      repository.finishDiscordPublication({ outboxId: job.outboxId, status: 'sent', messageId: result.messageId, sha256: formatted.contentSha256, now: utc(clock()) });
+      outcome={status:'sent',messageId:result.messageId,sha256:prepared.sha256};
     } catch (error) {
-      const status = error.retryable === false ? 'failed' : error.status === 409 || error.code === 'stale_projection_version' ? 'stale' : 'retry';
-      const errorCode = job.interrupted && status === 'retry' ? 'discord_publication_reconciliation_unavailable' : error.code || 'discord_unavailable';
-      repository.finishDiscordPublication({ outboxId: job.outboxId, status, errorCode, now: utc(clock()) });
+      // Any terminal response after a mutation attempt may hide an earlier
+      // successful attempt. Retry only via the read-only reconciliation path.
+      const status = deliveryStarted ? 'retry' : error.retryable === false ? 'failed' : error.status === 409 || error.code === 'stale_projection_version' ? 'stale' : 'retry';
+      const errorCode = (deliveryStarted || job.interrupted) ? 'discord_publication_reconciliation_unavailable' : error.code || 'discord_unavailable';
+      outcome={status,errorCode};
     }
+    repository.finishDiscordPublication({outboxId:job.outboxId,claimToken:job.claimToken,...outcome,now:utc(clock())});
     return true;
   }
   return Object.freeze({ publishOneFeed, publishOneDiscord, async publishPending({ limit = 20 } = {}) {

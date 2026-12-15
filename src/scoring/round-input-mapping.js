@@ -135,6 +135,10 @@ export function mapRoundScoringInputs({ evidence, classWeights, tierPower = 1 } 
       const result = {
         tier: effectiveTier, classWeight: effectiveWeight, submissionId: assignment.submission_id,
         recordId: assignment.record_id, selectedAt: assignment.selected_at,
+        ...(Array.isArray(assignment.physicalEvidence)?{physicalEvidence:assignment.physicalEvidence}:{}),
+        ...(typeof assignment.scoringAuthoritySha256==='string'?{scoringAuthoritySha256:assignment.scoringAuthoritySha256}:{}),
+        ...(typeof evidence.scoringPolicySha256==='string'?{scoringPolicySha256:evidence.scoringPolicySha256}:{}),
+        ...(Array.isArray(evidence.openingSnapshots)?{gameId:game.game_id,openingSnapshotSha256:evidence.openingSnapshots.find(item=>item.gameId===game.game_id)?.snapshotSha256??null}:{}),
         shipProvenance: mappedShip ? ship.provenance : null,
         scoringMetadataDefaults: mappedShip ? [] : [{ field: 'ship_metadata', effectiveTier, effectiveClassWeight: effectiveWeight, reason: 'neutral_coefficients_make_ship_metadata_non_scoring' }],
       };
