@@ -63,7 +63,27 @@ function tieValues(group, rule, records, policy) {
   });
 }
 
-export function fixtureStandings(entrantIds, rounds, policy) {
+// Check the actual counted subset before accepting a mutation, including
+// metrics not yet needed for a tie. Known values are nonnegative; an unsafe
+// known subtotal cannot be made representable by a later missing value.
+function assertCountedMetricRanges(counted, rules) {
+  for (const rule of rules) {
+    if (!FIXED_METRIC_TIEBREAKS.includes(rule)) continue;
+    let total = 0n;
+    for (const component of counted) {
+      if (component.result === 'bye') continue;
+      const value = component.metrics?.[rule];
+      if (!Number.isSafeInteger(value) || value < 0) continue;
+      total += BigInt(value);
+      if (total > BigInt(Number.MAX_SAFE_INTEGER)) {
+        throw Object.assign(new Error('Counted fixture tiebreaker exceeds the supported integer range.'),
+          {code:'fixture_metric_overflow',status:409});
+      }
+    }
+  }
+}
+
+export function fixtureStandings(entrantIds, rounds, policy, {validateMetricRanges=false}={}) {
   const records = new Map(entrantIds.map(id => [id, {
     id, points:0, wins:0, losses:0, draws:0, byes:0, components:[], tiebreaks:[],
   }]));
@@ -103,6 +123,7 @@ export function fixtureStandings(entrantIds, rounds, policy) {
     const ordered = [...row.components].sort((a,b) => b.points - a.points);
     const counted = ordered.slice(0, policy.bestN ?? ordered.length);
     for (const component of counted) component.counted = true;
+    if (validateMetricRanges) assertCountedMetricRanges(counted, policy.tiebreaks);
     row.points = sum(counted.map(component => component.points));
   }
 

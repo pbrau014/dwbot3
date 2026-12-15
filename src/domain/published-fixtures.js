@@ -79,7 +79,7 @@ export function nextFixtureRound(state) {
   const {policy,entrants,rounds,stageIndex,stageSeeds}=state;
   const stage=policy.stages[stageIndex], played=rounds.flat(), previous=rounds.at(-1)||[];
   if(previous.some(m=>!m.outcome))reject('Record the verified outcome of each open fixture first.');
-  const ranking=fixtureStandings(stageSeeds,rounds,policy);
+  const ranking=fixtureStandings(stageSeeds,rounds,policy,{validateMetricRanges:true});
   const ordered=ranking.map(r=>r.id), eligible=stageSeeds.filter(id=>!state.withdrawn.includes(id));
   if(eligible.length<2)return [];
   if(stage.format==='round_robin'){
@@ -132,6 +132,13 @@ export function nextFixtureRound(state) {
   return [...(upper.length>1?pairs(upper,'upper'):[]),...(lower.length>1?pairs(lower,'lower'):[])];
 }
 
+function checkedMetricState(state) {
+  if (FIXED_METRIC_TIEBREAKS.includes(state.policy.tiebreaks[0])) {
+    fixtureStandings(state.stageSeeds,state.rounds,state.policy,{validateMetricRanges:true});
+  }
+  return state;
+}
+
 export function recordFixtureOutcome(state, input) {
   const match = state.rounds.at(-1)?.[input.index];
   if (!match || match.bye || match.outcome) reject('Select an unresolved fixture from the current round.');
@@ -145,9 +152,9 @@ export function recordFixtureOutcome(state, input) {
       typeof input.forfeit !== 'boolean' || (input.forfeit && (individual || input.outcome === 'draw'))) {
     reject('Enter scores and a verified outcome that the published rules allow.');
   }
-  return {...state,rounds:state.rounds.map((round,index)=>index!==state.rounds.length-1?round:
+  return checkedMetricState({...state,rounds:state.rounds.map((round,index)=>index!==state.rounds.length-1?round:
     round.map((item,position)=>position!==input.index?item:{...item,pointsA:input.pointsA,pointsB:input.pointsB,
-      outcome:input.outcome,forfeit:input.forfeit}))};
+      outcome:input.outcome,forfeit:input.forfeit}))});
 }
 
 export function recordFixtureTiebreakMetrics(state, input) {
@@ -163,10 +170,10 @@ export function recordFixtureTiebreakMetrics(state, input) {
         Object.entries(values).some(([metric, value]) => !FIXED_METRIC_TIEBREAKS.includes(metric) ||
           !Number.isSafeInteger(value) || value < 0)) reject('Enter valid whole-number tiebreaker values.');
   }
-  return { ...state, rounds: state.rounds.map((round, roundIndex) => roundIndex !== input.roundIndex ? round :
+  return checkedMetricState({ ...state, rounds: state.rounds.map((round, roundIndex) => roundIndex !== input.roundIndex ? round :
     round.map((item, index) => index !== input.index ? item : {
       ...item, ...Object.fromEntries(sides.map(side => [side, input[side]])),
-    })) };
+    })) });
 }
 
 export function advanceFixtureStage(state) {
