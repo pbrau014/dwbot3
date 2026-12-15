@@ -71,11 +71,16 @@ class RibbonSlotPresenceTests(unittest.TestCase):
 
 class SyntheticDecoderTests(unittest.TestCase):
     def decoder_schema(self):
-        # Independently generated field names; not a copy of any game build.
-        # The public array is long enough to exercise the documented ribbon slots.
+        # Synthetic fields deliberately place ribbon names away from legacy raw slots.
+        fields = ['account_db_id', 'damage'] + [f'synthetic_field_{i}' for i in range(2, 550)]
+        ribbons = {'0': 'RIBBON_MAIN_CALIBER', '1': 'RIBBON_TORPEDO', '2': 'RIBBON_BOMB',
+                   '6': 'RIBBON_BURN', '8': 'RIBBON_CITADEL'}
+        for offset, name in enumerate(ribbons.values()):
+            fields[493 + offset] = name
         return {
             'VERSION': {'BUILD': 'synthetic-decoder'},
-            'CLIENT_PUBLIC_RESULTS': ['account_db_id', 'damage'] + [f'synthetic_field_{i}' for i in range(2, 541)],
+            'CLIENT_PUBLIC_RESULTS': fields,
+            'RIBBONS': ribbons,
             'PLAYER_PRIVATE_RESULTS': ['init_economics', 'common_economics', 'subtotal_economics'],
             'INIT_ECONOMICS': ['synthetic_initial'],
             'COMMON_ECONOMICS': ['synthetic_common'],
@@ -116,23 +121,49 @@ class SyntheticDecoderTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'entity key and player field disagree'):
             decode_battle_results({'playersPublicInfo': {'123456': values}, 'privateDataList': private, 'commonList': common, 'accountDBID': 123456}, schema, schema['VERSION']['BUILD'])
 
-    def test_decoder_retains_raw_ribbon_slot_states(self):
-        schema = self.decoder_schema()
+    def decode_ribbon_sample(self, schema, values):
         fields = schema["CLIENT_PUBLIC_RESULTS"]
         raw_player = [None] * len(fields)
         raw_player[fields.index("account_db_id")] = 123456
-        raw_player[481] = 0
-        raw_player[483] = 2
+        # Old positional slots are unrelated nonzero counters on the shifted build.
+        for index in (481, 482, 487, 489):
+            raw_player[index] = 91
+        for name, value in values.items():
+            raw_player[fields.index(name)] = value
         private_fields = schema["PLAYER_PRIVATE_RESULTS"]
         private = [None] * len(private_fields)
         for field, schema_key in (("init_economics", "INIT_ECONOMICS"), ("common_economics", "COMMON_ECONOMICS"), ("subtotal_economics", "SUBTOTAL_ECONOMICS")):
             private[private_fields.index(field)] = [None] * len(schema[schema_key])
         common = [None] * len(schema["COMMON_RESULTS"])
         decoded = decode_battle_results({"playersPublicInfo": {"123456": raw_player}, "privateDataList": private, "commonList": common, "accountDBID": 123456}, schema, schema["VERSION"]["BUILD"])
-        ribbons = decoded["players"][0]["ribbonCounts"]
-        self.assertEqual(ribbons["0"], 0)
-        self.assertIsNone(ribbons["1"])
-        self.assertEqual(ribbons["2"], 2)
+        return decoded["players"][0]["ribbonCounts"]
+
+    def test_exact_decoder_uses_named_ribbons_instead_of_legacy_slots(self):
+        schema = self.decoder_schema()
+        ribbons = self.decode_ribbon_sample(schema, {
+            "RIBBON_MAIN_CALIBER": 3, "RIBBON_TORPEDO": 0,
+            "RIBBON_BURN": 7, "RIBBON_CITADEL": 2,
+        })
+        self.assertEqual(ribbons["0"], 3)
+        self.assertEqual(ribbons["1"], 0)
+        self.assertIsNone(ribbons["2"])
+        self.assertEqual(ribbons["6"], 7)
+        self.assertEqual(ribbons["8"], 2)
+        self.assertIsNone(ribbons["59"])
+
+    def test_exact_decoder_without_ribbon_map_does_not_guess_positions(self):
+        schema = dict(self.decoder_schema())
+        del schema["RIBBONS"]
+        self.assertTrue(all(value is None for value in self.decode_ribbon_sample(schema, {}).values()))
+
+    def test_exact_decoder_rejects_ambiguous_alias_and_unusable_counts(self):
+        schema = dict(self.decoder_schema())
+        schema["RIBBONS"] = dict(schema["RIBBONS"], **{"7": "RIBBON_BURN"})
+        self.assertIsNone(self.decode_ribbon_sample(schema, {"RIBBON_BURN": 7})["6"])
+        schema = self.decoder_schema()
+        for value in (True, -1, 1.5, float("nan"), float("inf"), 2**53, 10**1000, "2"):
+            with self.subTest(value=value):
+                self.assertIsNone(self.decode_ribbon_sample(schema, {"RIBBON_CITADEL": value})["8"])
 
 
 class ExactBuildDecoderTests(SyntheticDecoderTests):

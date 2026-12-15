@@ -23,6 +23,26 @@ def ribbon_counts_from_raw(values):
     return output
 
 
+def ribbon_counts_from_named_fields(stats, ribbons):
+    """Use the exact-build ID/name map, never the legacy positional offset."""
+    output = {str(ribbon_id): None for ribbon_id in range(RIBBON_COUNT_TOTAL)}
+    if not isinstance(ribbons, Mapping):
+        return output
+    names = [name for name in ribbons.values() if isinstance(name, str)]
+    for ribbon_id in output:
+        name = ribbons.get(ribbon_id)
+        if not isinstance(name, str) or not name.startswith("RIBBON_") or names.count(name) != 1:
+            continue
+        value = stats.get(name)
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            continue
+        if isinstance(value, float) and (not math.isfinite(value) or not value.is_integer()):
+            continue
+        if 0 <= value <= 9007199254740991:
+            output[ribbon_id] = int(value)
+    return output
+
+
 def decode_fields(values, names, label):
     if not isinstance(names, list) or not names or any(not isinstance(n, str) or not n for n in names) or len(set(names)) != len(names):
         raise ValueError(label + " schema field names are invalid")
@@ -52,7 +72,7 @@ def decode_battle_results(raw, schema, client_build):
         # Training-room packets can include bot/synthetic entities with negative
         # IDs. Keep their rows and metrics, but never treat them as participants.
         account_db_id = entity_id if entity_id.isdigit() and int(entity_id) > 0 else None
-        players.append({"entityId": entity_id, "accountDbId": account_db_id, "stats": stats, "ribbonCounts": ribbon_counts_from_raw(values)})
+        players.append({"entityId": entity_id, "accountDbId": account_db_id, "stats": stats, "ribbonCounts": ribbon_counts_from_named_fields(stats, schema.get("RIBBONS"))})
     private = decode_fields(raw.get("privateDataList"), schema.get("PLAYER_PRIVATE_RESULTS"), "private player")
     for field, schema_key in (("init_economics", "INIT_ECONOMICS"), ("common_economics", "COMMON_ECONOMICS"), ("subtotal_economics", "SUBTOTAL_ECONOMICS")):
         private[field] = decode_fields(private.get(field), schema.get(schema_key), field)
