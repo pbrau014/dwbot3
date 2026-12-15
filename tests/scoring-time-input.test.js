@@ -16,7 +16,11 @@ import { syntheticPng } from './helpers/synthetic-images.js';
 import { METRIC_CATALOG, getDefaultMetricPolicyAnswers, createMetricCollectionPolicy } from '../src/scoring/metric-catalog.js';
 
 const time='2026-11-10T12:00:00.000Z';
-async function withSetup(run,{teamScoreStatus='optional',detailedReportStatus='optional',evidenceScope='tournament_wide',primaryMetric='damage',firstGameScoreKind='race',firstGameBattleMode='Training Room',secondParticipant=false}={}){
+const occurrenceItems=(detailStatus='required')=>[
+  {id:'personal_score',status:'optional'},{id:'team_score',status:'required'},{id:'detailed_report',status:detailStatus},
+  {id:'credits_xp',status:'optional'},{id:'replay',status:'required'},{id:'python_log',status:'required'},
+ ];
+async function withSetup(run,{teamScoreStatus='optional',detailedReportStatus='optional',evidenceScope='tournament_wide',primaryMetric='damage',firstGameScoreKind='race',firstGameBattleMode='Training Room',secondParticipant=false,firstOccurrencePolicy=null}={}){
  const dataDir=await fs.mkdtemp(path.join(os.tmpdir(),'dwbot-score-time-'));
  const opened=openDatabase({dataDir});
  try {
@@ -29,13 +33,14 @@ async function withSetup(run,{teamScoreStatus='optional',detailedReportStatus='o
    opened.db.prepare("INSERT INTO event_participants(event_id,participant_id,event_role,joined_at) VALUES('e1','p2','participant',?)").run(time);
   }
  const metricAnswers={...getDefaultMetricPolicyAnswers(),[primaryMetric]:'required'};if(primaryMetric!=='damage')metricAnswers.damage='optional';
- const artifacts={rulePackage:{scoreFieldPolicy:{requiredCoreFields:['damage']},manualMetricPolicy:{schemaVersion:1,items:[{id:'ship_xp',status:'optional'}]},metricCollectionPolicy:createMetricCollectionPolicy({defaults:metricAnswers,defaultPrimaryMetric:primaryMetric}),prizeConfiguration:{equationPoolSchedule:{choiceId:'same_each_night'}},evidenceCollectionPolicy:{scope:evidenceScope,items:[{id:'personal_score',status:'optional'},{id:'team_score',status:teamScoreStatus},{id:'detailed_report',status:detailedReportStatus},{id:'credits_xp',status:'optional'},{id:'replay',status:'optional'},{id:'python_log',status:'optional'}]},compiledScoringProfile:{ready:true,profile:{formulaProfile:SCORING_VERSION,gamesPerPlayer:7,classWeights:{Cruiser:3},damage:{pool:100,multiplier:1,tierPower:1}}}}};
+ const artifacts={rulePackage:{scoreFieldPolicy:{requiredCoreFields:['damage']},manualMetricPolicy:{schemaVersion:1,items:[{id:'ship_xp',status:'optional'}]},metricCollectionPolicy:createMetricCollectionPolicy({defaults:metricAnswers,defaultPrimaryMetric:primaryMetric}),prizeConfiguration:{equationPoolSchedule:{choiceId:'same_each_night'}},evidenceCollectionPolicy:{...(evidenceScope==='per_occurrence_override'?{schemaVersion:1,status:'host_selected_policy_occurrence_enforced'}:{}),scope:evidenceScope,items:[{id:'personal_score',status:'optional'},{id:'team_score',status:teamScoreStatus},{id:'detailed_report',status:detailedReportStatus},{id:'credits_xp',status:'optional'},{id:'replay',status:'optional'},{id:'python_log',status:'optional'}]},compiledScoringProfile:{ready:true,profile:{formulaProfile:SCORING_VERSION,gamesPerPlayer:7,classWeights:{Cruiser:3},damage:{pool:100,multiplier:1,tierPower:1}}}}};
   const hash=createHash('sha256').update(JSON.stringify(artifacts)).digest('hex');
   opened.db.prepare("INSERT INTO organizer_setup_drafts(setup_draft_id,registry_version,answers_json,status,revision,created_by,updated_by,created_at,updated_at) VALUES('d1','v1','{}','in_progress',1,'admin','admin',?,?)").run(time,time);
   opened.db.prepare("INSERT INTO organizer_setup_reviews(review_id,setup_draft_id,draft_revision,registry_version,source_rule_catalog_version,artifact_sha256,decision,reviewer_identity,reviewed_at) VALUES('r1','d1',1,'v1','v1',?,'approved_for_prerequisites','admin',?)").run(hash,time);
   opened.db.prepare("INSERT INTO organizer_setup_readiness_confirmations(confirmation_id,setup_draft_id,draft_revision,registry_version,source_rule_catalog_version,artifact_sha256,review_id,readiness_fingerprint,confirmed_by,confirmed_at) VALUES('c1','d1',1,'v1','v1',?,'r1',?,'admin',?)").run(hash,'a'.repeat(64),time);
   const config=opened.repositories.eventConfigurations.activate({eventId:'e1',confirmationId:'c1',artifacts,actor,reason:'Synthetic setup',activatedAt:time});
   const game=opened.repositories.eventGames.create({eventId:'e1',configurationId:config.event_configuration_id,roundNumber:1,gameNumber:1,scoreKind:firstGameScoreKind,startsAt:time,endsAt:'2026-11-10T13:00:00.000Z',mapName:'Synthetic map',battleMode:firstGameBattleMode,actor,reason:'Synthetic game',createdAt:time});
+  if(firstOccurrencePolicy!==null)opened.repositories.eventGames.setOccurrenceEvidencePolicy({gameId:game.gameId,items:firstOccurrencePolicy,actor,reason:'Synthetic occurrence evidence rules.',updatedAt:time});
   opened.repositories.eventGames.transition({gameId:game.gameId,nextStatus:'open',actor,reason:'Synthetic open',occurredAt:time});
   opened.db.prepare("INSERT INTO submissions(submission_id,event_id,participant_id,idempotency_key,status,received_at) VALUES('s1','e1','p1','synth-replay','completed',?)").run(time);
   opened.db.prepare("INSERT INTO reconciled_records(record_id,submission_id,record_schema_version,status,selected_at,reconciliation_method,reconciliation_version) VALUES('rr1','s1','v1','complete',?,'synthetic','v1')").run(time);
@@ -393,19 +398,18 @@ test('every score-eligible manual metric review uses evidence accepted for its e
  opened.db.prepare("UPDATE participants SET discord_user_id='12345678901234567' WHERE participant_id='p1'").run();
  opened.db.prepare("INSERT INTO participants(participant_id,discord_user_id,display_name,created_at,updated_at,deletion_state) VALUES('admin1','12345678901234568','Synthetic Admin',?,?, 'active')").run(time,time);
  opened.db.prepare("INSERT INTO event_participants(event_id,participant_id,event_role,joined_at) VALUES('e1','admin1','administrator',?)").run(time);
- opened.db.prepare("UPDATE event_games SET score_kind='damage',primary_metric='damage' WHERE game_id=?").run(game.gameId);
  opened.db.prepare("INSERT INTO reconciled_fields(record_id,field_name,selected_value_json,selected_candidate_id,review_state) VALUES('rr1','xp',NULL,NULL,'absent')").run();
  const configurationId=opened.db.prepare('SELECT event_configuration_id FROM event_games WHERE game_id=?').get(game.gameId).event_configuration_id;
  const later=opened.repositories.eventGames.create({eventId:'e1',configurationId,roundNumber:2,gameNumber:1,scoreKind:'damage',
   startsAt:'2026-11-11T14:00:00.000Z',endsAt:'2026-11-11T15:00:00.000Z',mapName:'Synthetic map',battleMode:'Training Room',
   actor:{identity:'host-admin',role:'administrator'},reason:'Synthetic alternate occurrence',createdAt:time});
+ opened.repositories.eventGames.setOccurrenceEvidencePolicy({gameId:later.gameId,items:occurrenceItems('optional'),actor:{identity:'host-admin',role:'administrator'},reason:'Synthetic occurrence evidence rules.',updatedAt:time});
  opened.repositories.eventGames.transition({gameId:later.gameId,nextStatus:'open',actor:{identity:'host-admin',role:'administrator'},reason:'Synthetic open',occurredAt:time});
- const occurrenceItems=(detailStatus='required')=>[
-  {id:'personal_score',status:'optional'},{id:'team_score',status:'required'},{id:'detailed_report',status:detailStatus},
-  {id:'credits_xp',status:'optional'},{id:'replay',status:'required'},{id:'python_log',status:'required'},
- ];
- for(const [target,items] of [[game,occurrenceItems()],[later,occurrenceItems('optional')]])
-  opened.repositories.eventGames.setOccurrenceEvidencePolicy({gameId:target.gameId,items,actor:{identity:'host-admin',role:'administrator'},reason:'Synthetic occurrence evidence rules.',updatedAt:time});
+ for(const [target,items] of [[game,occurrenceItems()],[later,occurrenceItems('optional')]]){
+  const opening=opened.db.prepare('SELECT snapshot_json,snapshot_sha256 FROM game_opening_snapshots WHERE game_id=?').get(target.gameId);
+  assert.equal(createHash('sha256').update(opening.snapshot_json).digest('hex'),opening.snapshot_sha256);
+  assert.deepEqual(JSON.parse(opening.snapshot_json).occurrencePolicy,{version:1,items});
+ }
  opened.db.prepare('UPDATE submissions SET event_metadata_json=? WHERE submission_id=?').run(JSON.stringify({replay_sha256:'a'.repeat(64),battle_log_sha256:'b'.repeat(64)}),'s1');
  opened.repositories.eventGames.associateEvidenceSubmission({submissionId:'s1',gameId:game.gameId,evidenceKind:'replay_python_log',
   evidenceCategory:'replay_python_log',actorIdentity:'p1',associationMethod:'participant_selected',reason:'Synthetic replay and log evidence.',associatedAt:time});
@@ -457,7 +461,7 @@ test('every score-eligible manual metric review uses evidence accepted for its e
  }
  assert.equal(opened.db.prepare("SELECT COUNT(*) AS n FROM evidence_occurrence_links WHERE evidence_kind='screenshot' AND game_id=?").get(game.gameId).n,2);
  assert.equal(opened.db.prepare("SELECT COUNT(*) AS n FROM evidence_occurrence_links WHERE evidence_kind='screenshot' AND game_id=?").get(later.gameId).n,0);
-},{teamScoreStatus:'required',detailedReportStatus:'required',evidenceScope:'per_occurrence_override'}));
+},{teamScoreStatus:'required',detailedReportStatus:'required',evidenceScope:'per_occurrence_override',firstGameScoreKind:'damage',firstOccurrencePolicy:occurrenceItems()}));
 
 test('every score-eligible manual metric passes seven persisted screenshot-backed claims for the full roster through review and confirmed round scoring',async()=>{
  const metrics=METRIC_CATALOG.filter(metric=>metric.sourceType==='participant_manual'&&metric.scoreEligible===true);
