@@ -408,7 +408,8 @@ test('every score-eligible manual metric review uses evidence accepted for its e
  for(const [target,items] of [[game,occurrenceItems()],[later,occurrenceItems('optional')]]){
   const opening=opened.db.prepare('SELECT snapshot_json,snapshot_sha256 FROM game_opening_snapshots WHERE game_id=?').get(target.gameId);
   assert.equal(createHash('sha256').update(opening.snapshot_json).digest('hex'),opening.snapshot_sha256);
-  assert.deepEqual(JSON.parse(opening.snapshot_json).occurrencePolicy,{version:1,items});
+  // Creation initializes defaults at version 1; each distinct planned override advances to version 2.
+  assert.deepEqual(JSON.parse(opening.snapshot_json).occurrencePolicy,{version:2,items});
  }
  opened.db.prepare('UPDATE submissions SET event_metadata_json=? WHERE submission_id=?').run(JSON.stringify({replay_sha256:'a'.repeat(64),battle_log_sha256:'b'.repeat(64)}),'s1');
  opened.repositories.eventGames.associateEvidenceSubmission({submissionId:'s1',gameId:game.gameId,evidenceKind:'replay_python_log',
