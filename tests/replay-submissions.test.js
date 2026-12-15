@@ -1108,3 +1108,85 @@ test('replay duplicate review participates in an explicitly owned transaction wi
     assert.equal(auditCount(),auditBefore);
   });
 });
+
+// These synthetic migrated-database cases are not a feature activation.
+for (const fault of ['receipt', 'artifact', 'duplicate-review']) {
+  test('replay-only intake rolls back receipt, artifact and duplicate flags: ' + fault, async () => {
+    await withSetup(async ({ opened }) => {
+      const db = opened.db;
+      const now = new Date().toISOString();
+      db.prepare('INSERT INTO participants (participant_id,discord_user_id,display_name,created_at,updated_at,deletion_state) VALUES (?,?,?,?,?,?)')
+        .run('p2','atomic-replay-p2','Synthetic second',now,now,'active');
+      db.prepare('INSERT INTO event_participants (event_id,participant_id,event_role,joined_at) VALUES (?,?,?,?)').run('e1','p2','participant',now);
+      const service = createReplaySubmissionService({ opened, parser, consentNoticeVersion:'notice-v1' });
+      const bytes = replayBytes('atomic replay');
+      await service.submitScoreCollection({eventId:'e1',participantId:'p1',idempotencyKey:'atomic-first',replay:{bytes,filename:'battle.wowsreplay'}});
+      const input = {eventId:'e1',participantId:'p2',idempotencyKey:'atomic-second',replay:{bytes,filename:'battle.wowsreplay'}};
+      const state = () => ['submissions','submission_trace_context','replay_artifacts','replay_parse_runs','replay_field_candidates','admin_audit_events'].map(table=>db.prepare('SELECT * FROM '+table+' ORDER BY rowid').all());
+      const files = async () => (await fs.readdir(path.join(opened.artifactsPath,'replays'),{recursive:true,withFileTypes:true})).filter(entry=>entry.isFile()).map(entry=>path.relative(opened.artifactsPath,path.join(entry.parentPath,entry.name))).sort();
+      const before = state();
+      const beforeFiles = await files();
+      const trigger = fault==='receipt' ? 'BEFORE INSERT ON submissions' : fault==='artifact' ? 'BEFORE INSERT ON replay_artifacts' : 'BEFORE UPDATE OF event_metadata_json ON submissions';
+      db.exec("CREATE TEMP TRIGGER synthetic_atomic_failure "+trigger+" BEGIN SELECT RAISE(ABORT,'synthetic atomic failure'); END");
+      try {
+        await assert.rejects(service.submitScoreCollection(input), /synthetic atomic failure/);
+        assert.deepEqual(state(),before);
+        assert.deepEqual(await files(),beforeFiles);
+        assert.equal(db.isTransaction,false);
+        assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(),[]);
+      } finally { db.exec('DROP TRIGGER synthetic_atomic_failure'); }
+      const recovered = await service.submitScoreCollection(input);
+      assert.equal(recovered.duplicate,false);
+      assert.equal(db.prepare('SELECT COUNT(*) AS n FROM submissions').get().n,2);
+      assert.equal(db.prepare('SELECT COUNT(*) AS n FROM replay_artifacts').get().n,2);
+      assert.equal((await files()).length,beforeFiles.length+1);
+      assert.equal(db.isTransaction,false);
+      assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(),[]);
+    });
+  });
+}
+
+// The first admission read passes; the later read under BEGIN IMMEDIATE denies.
+// The repository read is injected to deterministically model the authorization change.
+for (const change of ['participant', 'membership', 'policy']) {
+  test('staged replay intake rechecks admission before committing: ' + change, async () => {
+    await withSetup(async ({ opened }) => {
+      const db = opened.db;
+      const original = opened.repositories.submissions;
+      let transactionalRead = false;
+      const check = () => { if (db.isTransaction) transactionalRead = true; return db.isTransaction; };
+      const submissions = {
+        ...original,
+        getParticipantConsent(query) {
+          const row = original.getParticipantConsent(query);
+          return change === 'participant' && check() ? { ...row, deletionState: 'deleted' } : row;
+        },
+        getEventMembership(query) {
+          const row = original.getEventMembership(query);
+          return change === 'membership' && check() ? { ...row, eventRole: 'spectator' } : row;
+        },
+      };
+      const eventConfigurations = { getLatest() {
+        const denied = change === 'policy' && check();
+        return { configuration: { rulePackage: { evidenceCollectionPolicy: {
+          scope: 'tournament_wide', items: ['personal_score','team_score','detailed_report','credits_xp','replay','python_log']
+            .map(id => ({ id, status: denied && id === 'replay' ? 'not_collected' : 'optional' })),
+        } } } };
+      } };
+      const adapted = { ...opened, repositories: { ...opened.repositories, submissions, eventConfigurations } };
+      const service = createReplaySubmissionService({ opened: adapted, parser, consentNoticeVersion: 'notice-v1' });
+      const input = { eventId:'e1', participantId:'p1', intakeSource:'participant_viewer', idempotencyKey:'staged-admission-'+change,
+        replay:{ bytes:replayBytes('admission race'), filename:'battle.wowsreplay' } };
+      const reason = { participant:/Participant is not available/, membership:/Participant is not eligible/, policy:/does not collect replay/ }[change];
+      await assert.rejects(service.submitScoreCollection(input), reason);
+      assert.equal(transactionalRead, true);
+      for (const table of ['submissions','submission_trace_context','replay_artifacts','replay_parse_runs']) {
+        assert.equal(db.prepare('SELECT COUNT(*) AS n FROM '+table).get().n,0);
+      }
+      const entries = await fs.readdir(path.join(opened.artifactsPath,'replays'),{recursive:true,withFileTypes:true});
+      assert.equal(entries.filter(entry=>entry.isFile()).length,0);
+      assert.equal(db.isTransaction,false);
+      assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(),[]);
+    });
+  });
+}

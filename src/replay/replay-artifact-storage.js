@@ -32,25 +32,43 @@ async function writeLocalArtifact(root, storageKey, bytes) {
   }
 }
 
-export async function storeReplayArtifact({ opened, submissionId, replay } = {}) {
-  const repository = opened?.repositories?.replayArtifacts;
-  if (!repository || typeof opened?.artifactsPath !== 'string' || !replay || !Buffer.isBuffer(replay.bytes)) {
+const stagedReplayArtifacts = new WeakSet();
+
+export async function stageReplayArtifact({ opened, submissionId, replay } = {}) {
+  if (typeof opened?.artifactsPath !== 'string' || !replay || !Buffer.isBuffer(replay.bytes)) {
     throw new Error('A validated replay and DWBOT artifact store are required.');
   }
   const digest = createHash('sha256').update(replay.bytes).digest('hex');
   if (digest !== replay.sha256 || replay.byteLength !== replay.bytes.length) throw new Error('Replay bytes do not match their recorded hash or size.');
   const replayArtifactId = randomUUID();
   const storageKey = `replays/${replayArtifactId.slice(0, 2)}/${replayArtifactId}.wowsreplay`;
-  const target = await writeLocalArtifact(opened.artifactsPath, storageKey, replay.bytes);
+  const artifact = Object.freeze({
+    replayArtifactId, submissionId, storageKey, sha256: digest, byteLength: replay.byteLength,
+    filename: replay.filename, gameVersion: replay.gameVersion, battleTime: replay.battleTime,
+    mapName: null, gameMode: null, createdAt: new Date().toISOString(),
+  });
+  const filePath = await writeLocalArtifact(opened.artifactsPath, storageKey, replay.bytes);
+  const staged = Object.freeze({ artifact, filePath });
+  stagedReplayArtifacts.add(staged);
+  return staged;
+}
+
+export async function discardStagedReplayArtifact(staged) {
+  if (!stagedReplayArtifacts.has(staged)) throw new Error('Replay staging ownership is invalid.');
+  await fs.rm(staged.filePath, { force: true });
+  stagedReplayArtifacts.delete(staged);
+}
+
+export async function storeReplayArtifact({ opened, submissionId, replay } = {}) {
+  const repository = opened?.repositories?.replayArtifacts;
+  if (!repository) throw new Error('A validated replay and DWBOT artifact store are required.');
+  const staged = await stageReplayArtifact({ opened, submissionId, replay });
   try {
-    const record = repository.createArtifact({ artifact: {
-      replayArtifactId, submissionId, storageKey, sha256: digest, byteLength: replay.byteLength,
-      filename: replay.filename, gameVersion: replay.gameVersion, battleTime: replay.battleTime,
-      mapName: null, gameMode: null, createdAt: new Date().toISOString(),
-    } });
-    return Object.freeze({ ...record, filePath: target });
+    const record = repository.createArtifact({ artifact: staged.artifact });
+    return Object.freeze({ ...record, filePath: staged.filePath });
   } catch (error) {
-    await fs.rm(target, { force: true }).catch(() => {});
+    try { await discardStagedReplayArtifact(staged); }
+    catch (cleanupError) { throw new AggregateError([error, cleanupError], 'Replay artifact registration and cleanup failed.', { cause: error }); }
     throw error;
   }
 }

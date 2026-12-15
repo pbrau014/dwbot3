@@ -7,7 +7,7 @@ import { validateReplayUpload } from '../domain/replay-contract.js';
 import { validateParticipantBattleLog } from '../domain/replay-submission-package.js';
 import { createWriteQueue } from '../persistence/write-queue.js';
 import { normalizeReplayResultCandidates } from '../replay/replay-results.js';
-import { storeParticipantBattleLogArtifact, storeReplayArtifact, storeReplayResultOutput, verifyReplayResultOutput } from '../replay/replay-artifact-storage.js';
+import { storeParticipantBattleLogArtifact, storeReplayArtifact, stageReplayArtifact, discardStagedReplayArtifact, storeReplayResultOutput, verifyReplayResultOutput } from '../replay/replay-artifact-storage.js';
 import { REPLAY_SCORE_EXTRACTION_ENABLED } from '../config/runtime-feature-state.js';
 import { IMAGE_PROCESSING_HOLD, assertImageProcessingAvailable } from '../config/runtime-feature-state.js';
 
@@ -243,7 +243,7 @@ export function createReplaySubmissionService({
       }
     }
 
-    const stored = await writeQueue.run(async () => {
+    const assertCurrentAdmission = () => {
       const participant = submissionRepository.getParticipantConsent({ participantId });
       if (!participant || participant.deletionState !== 'active') throw new Error('Participant is not available for submission.');
       if (image && (participant.consentNoticeVersion !== consentNoticeVersion || !participant.consentedAt)) {
@@ -285,6 +285,10 @@ export function createReplaySubmissionService({
         if (!replay && !battleLog) throw new Error('Choose at least one allowed evidence file.');
       }
 
+    };
+
+    const stored = await writeQueue.run(async () => {
+      assertCurrentAdmission();
       const existing = submissionRepository.findByIdempotencyKey({ idempotencyKey });
       if (existing) {
         if (existing.eventId !== eventId || existing.participantId !== participantId || existing.imageSha256 !== (image?.sha256 ?? null) || existing.replaySha256 !== (replay?.sha256 ?? null) ||
@@ -309,6 +313,49 @@ export function createReplaySubmissionService({
         occurrence_game_id: gameId,
         image_consent_notice_version: image ? consentNoticeVersion : null,
       };
+      // Stage bytes before the synchronous caller-owned SQLite transaction.
+      // Legacy image/log branches remain separately gated and unchanged.
+      if (replay && !image && !battleLog) {
+        const staged = await stageReplayArtifact({ opened, submissionId, replay });
+        let ownsTransaction = false;
+        let safeToDiscard = false;
+        try {
+          if (opened.db.isTransaction) throw new Error('Unexpected active replay intake transaction.');
+          opened.db.exec('BEGIN IMMEDIATE');
+          ownsTransaction = true;
+          assertCurrentAdmission();
+          submissionRepository.createReceived({ submissionId, eventId, participantId, idempotencyKey, receivedAt, eventMetadata: metadata, insideTransaction: true });
+          const record = replayRepository.createArtifact({ artifact: staged.artifact });
+          replayRepository.flagCrossParticipantDuplicate({ replayArtifactId: record.replayArtifactId, detectedAt: receivedAt, insideTransaction: true });
+          opened.db.exec('COMMIT');
+          ownsTransaction = false;
+          return { duplicate: false, submissionId, status: 'received', receivedAt, image: null, replay: Object.freeze({ ...record, filePath: staged.filePath }), battleLog: null };
+        } catch (error) {
+          if (ownsTransaction && opened.db.isTransaction) {
+            try { opened.db.exec('ROLLBACK'); safeToDiscard = true; }
+            catch (rollbackError) { throw new AggregateError([error, rollbackError], 'Replay intake rollback failed; staged evidence retained.', { cause: error }); }
+          } else if (!ownsTransaction) {
+            safeToDiscard = true;
+          }
+          // A commit error with no active transaction has an uncertain outcome.
+          // Keep the bytes for reconciliation instead of deleting a committed artifact.
+          if (safeToDiscard) {
+            try { await discardStagedReplayArtifact(staged); }
+            catch (cleanupError) { throw new AggregateError([error, cleanupError], 'Replay intake failed and staged evidence cleanup failed.', { cause: error }); }
+          }
+          if (safeToDiscard && String(error?.message ?? '').includes('UNIQUE constraint failed: submissions.idempotency_key')) {
+            const winner = submissionRepository.findByIdempotencyKey({ idempotencyKey });
+            if (winner && winner.eventId === eventId && winner.participantId === participantId && winner.imageSha256 === null && winner.replaySha256 === replay.sha256 &&
+                (winner.eventMetadata?.battle_log_sha256 ?? null) === null &&
+                (winner.eventMetadata?.battle_log_source_path ?? null) === null &&
+                (winner.eventMetadata?.occurrence_game_id ?? null) === gameId) {
+              return { duplicate: true, submissionId: winner.submissionId, status: winner.status, image: null, replay: null, eventMetadata: winner.eventMetadata };
+            }
+          }
+          throw error;
+        }
+      }
+
       try {
         submissionRepository.createReceived({ submissionId, eventId, participantId, idempotencyKey, receivedAt, eventMetadata: metadata });
       } catch (error) {
