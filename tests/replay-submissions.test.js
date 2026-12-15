@@ -1070,3 +1070,41 @@ test('replay uniqueness-conflict recovery verifies the persisted owner before re
     assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(),[]);
   });
 });
+
+test('replay duplicate review participates in an explicitly owned transaction without committing caller writes', async () => {
+  await withSetup(async ({ opened }) => {
+    const now = new Date().toISOString();
+    opened.db.prepare('INSERT INTO participants (participant_id,discord_user_id,display_name,created_at,updated_at,deletion_state) VALUES (?,?,?,?,?,?)')
+      .run('p2','synthetic-tx-second','Synthetic Second',now,now,'active');
+    opened.db.prepare('INSERT INTO event_participants (event_id,participant_id,event_role,joined_at) VALUES (?,?,?,?)')
+      .run('e1','p2','participant',now);
+    const service = createReplaySubmissionService({ opened, parser, consentNoticeVersion: 'notice-v1' });
+    const bytes = replayBytes('transaction ownership');
+    const first = await service.submitScoreCollection({ eventId:'e1', participantId:'p1', idempotencyKey:'tx-review-first', replay:{ bytes, filename:'battle.wowsreplay' } });
+    const second = await service.submitScoreCollection({ eventId:'e1', participantId:'p2', idempotencyKey:'tx-review-second', replay:{ bytes, filename:'battle.wowsreplay' } });
+    const read = () => opened.db.prepare('SELECT submission_id,event_metadata_json FROM submissions ORDER BY submission_id').all();
+    const auditCount = () => opened.db.prepare("SELECT count(*) AS n FROM admin_audit_events WHERE action='submission.shared_replay_hash.flagged'").get().n;
+    const before = read();
+    const auditBefore = auditCount();
+    assert.equal(before.length,2);
+    assert.ok(before.every(row=>JSON.parse(row.event_metadata_json).cross_participant_duplicate_review.status==='needs_review'));
+    opened.db.exec('BEGIN IMMEDIATE');
+    try {
+      opened.db.prepare("UPDATE submissions SET event_metadata_json=json_remove(event_metadata_json,'$.cross_participant_duplicate_review') WHERE submission_id IN (?,?)").run(first.submissionId,second.submissionId);
+      assert.ok(read().every(row=>!JSON.parse(row.event_metadata_json).cross_participant_duplicate_review));
+      const review = opened.repositories.replayArtifacts.flagCrossParticipantDuplicate({ replayArtifactId:second.replayArtifactId, detectedAt:now, insideTransaction:true });
+      assert.equal(review.status,'needs_review');
+      assert.equal(opened.db.isTransaction,true);
+      assert.ok(read().every(row=>JSON.parse(row.event_metadata_json).cross_participant_duplicate_review.status==='needs_review'));
+      assert.equal(auditCount(),auditBefore+1);
+    } finally {
+      if (opened.db.isTransaction) opened.db.exec('ROLLBACK');
+    }
+    assert.deepEqual(read(),before);
+    assert.equal(auditCount(),auditBefore);
+    assert.equal(opened.db.isTransaction,false);
+    assert.throws(()=>opened.repositories.replayArtifacts.flagCrossParticipantDuplicate({ replayArtifactId:second.replayArtifactId, detectedAt:now, insideTransaction:true }),/active transaction/i);
+    assert.deepEqual(read(),before);
+    assert.equal(auditCount(),auditBefore);
+  });
+});

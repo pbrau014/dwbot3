@@ -123,15 +123,16 @@ export function createReplayArtifactsRepository(opened) {
     return Object.freeze({ status: 'needs_review', relatedCount: matches.length, relatedSubmissionIds: Object.freeze(matches.slice(0, 25).map((row) => row.submission_id)) });
   }
 
-  function flagCrossParticipantDuplicate({ replayArtifactId, detectedAt } = {}) {
+  function flagCrossParticipantDuplicate({ replayArtifactId, detectedAt, insideTransaction = false } = {}) {
     timestamp(detectedAt, 'Duplicate review time');
-    db.exec('BEGIN IMMEDIATE');
+    if (insideTransaction && !db.isTransaction) throw new Error('An active transaction is required.');
+    if (!insideTransaction) db.exec('BEGIN IMMEDIATE');
     try {
       const result = applyCrossParticipantDuplicateReview({ replayArtifactId, detectedAt });
-      db.exec('COMMIT');
+      if (!insideTransaction) db.exec('COMMIT');
       return result;
     } catch (error) {
-      db.exec('ROLLBACK');
+      if (!insideTransaction) db.exec('ROLLBACK');
       throw error;
     }
   }
