@@ -420,3 +420,43 @@ test('Discord duplicate receipt does not expose a submission belonging to a diff
     assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(),[]);
   });
 });
+
+
+test('Discord replay retry restores the originally selected occurrence exactly once', async () => {
+  await withDataDir(async (opened) => {
+    const db = opened.db;
+    const now = '2026-11-08T12:00:00.000Z';
+    const id = 'synthetic-association-recovery';
+    const submissionId = 'synthetic-association-receipt';
+    const config = JSON.stringify({rulePackage:{}});
+    const hash = 'a'.repeat(64);
+    db.prepare("INSERT INTO organizer_setup_drafts(setup_draft_id,registry_version,answers_json,status,created_by,updated_by,created_at,updated_at,completed_for_review_at) VALUES('recovery-draft','v1','{}','complete_for_host_review','synthetic-admin','synthetic-admin',?,?,?)").run(now,now,now);
+    db.prepare("INSERT INTO organizer_setup_reviews(review_id,setup_draft_id,draft_revision,registry_version,source_rule_catalog_version,artifact_sha256,decision,reviewer_identity,reviewed_at) VALUES('recovery-review','recovery-draft',1,'v1','v1',?,'approved_for_prerequisites','synthetic-admin',?)").run(hash,now);
+    db.prepare("INSERT INTO organizer_setup_readiness_confirmations(confirmation_id,setup_draft_id,draft_revision,registry_version,source_rule_catalog_version,artifact_sha256,review_id,readiness_fingerprint,confirmed_by,confirmed_at) VALUES('recovery-confirmation','recovery-draft',1,'v1','v1',?,'recovery-review',?,'synthetic-admin',?)").run(hash,hash,now);
+    db.prepare("INSERT INTO event_configuration_versions(event_configuration_id,event_id,configuration_version,setup_confirmation_id,configuration_json,configuration_sha256,activated_by,activated_at,amendment_reason) VALUES('recovery-config','e1',1,'recovery-confirmation',?,?,'synthetic-admin',?,'Synthetic recovery')").run(config,hash,now);
+    db.prepare("INSERT INTO event_games(game_id,event_id,event_configuration_id,round_number,game_number,score_kind,starts_at,ends_at,map_name,battle_mode,status,created_at,primary_metric) VALUES('recovery-game','e1','recovery-config',1,1,'damage',?,'2026-11-08T13:00:00.000Z','spaces/test','RandomBattle','open',?,'damage')").run(now,now);
+    const items = ['personal_score','team_score','detailed_report','credits_xp','replay','python_log'].map(id=>({id,status:id==='replay'?'required':'not_collected'}));
+    db.prepare("INSERT INTO event_game_evidence_policies(game_id,statuses_json,policy_version,updated_by,updated_at,reason) VALUES('recovery-game',?,1,'synthetic-admin',?,'Synthetic recovery policy')").run(JSON.stringify(items),now);
+    opened.repositories.discordInteractions.beginInteraction({interactionId:id,userId:'discord-p1',eventId:'e1',commandOrAction:'submit-score-collection',receivedAt:now});
+    opened.repositories.discordInteractions.transitionOutcome({interactionId:id,nextOutcome:'processing'});
+    opened.repositories.submissions.createReceived({submissionId,eventId:'e1',participantId:'p1',idempotencyKey:'discord:'+id,receivedAt:now,eventMetadata:{occurrence_game_id:'recovery-game',replay_sha256:hash}});
+    db.prepare("UPDATE submissions SET status='review_required' WHERE submission_id=?").run(submissionId);
+    const {handler,calls} = makeReplayHandler(opened);
+    const interaction = {id,userId:'discord-p1',eventId:'e1',gameId:'recovery-game',replayAttachment:{url:'https://cdn.discordapp.com/attachments/synthetic/replay.wowsreplay',filename:'replay.wowsreplay',contentType:'application/octet-stream',size:27}};
+    const links = ()=>db.prepare('SELECT * FROM evidence_occurrence_links WHERE evidence_submission_id=?').all(submissionId);
+    assert.equal(links().length,0);
+    await assert.rejects(handler.handleScoreCollection({...interaction,gameId:'other-game'}),/receipt occurrence conflict/i);
+    assert.equal(links().length,0);
+    assert.equal(calls.edited.length,0);
+    assert.equal((await handler.handleScoreCollection(interaction)).submissionId,submissionId);
+    const recovered=links();
+    assert.equal(recovered.length,1);
+    assert.equal(recovered[0].game_id,'recovery-game');
+    assert.equal(recovered[0].participant_id,'p1');
+    assert.equal((await handler.handleScoreCollection(interaction)).duplicate,true);
+    assert.deepEqual(links(),recovered);
+    assert.equal(calls.fetched.length,0);
+    assert.equal(db.prepare('SELECT COUNT(*) AS n FROM submissions').get().n,1);
+    assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(),[]);
+  });
+});

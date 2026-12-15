@@ -286,6 +286,22 @@ export function createDiscordScoreCollectionHandler({
       if (previous && (previous.eventId !== eventId || previous.participantId !== participant.participantId)) {
         throw new Error('Submission receipt scope conflict.');
       }
+      if (previous) {
+        const originalGameId = previous.eventMetadata?.occurrence_game_id ?? null;
+        if (originalGameId !== (interaction.gameId || null)) {
+          throw new Error('Submission receipt occurrence conflict.');
+        }
+        if (originalGameId && replayAttachment && registered.outcome !== 'rejected' &&
+            ['review_required', 'completed'].includes(previous.status)) {
+          await writeQueue.run(() => opened.repositories.eventGames.associateEvidenceSubmission({
+            submissionId: previous.submissionId,
+            gameId: originalGameId,
+            evidenceKind: 'replay_python_log',
+            evidenceCategory: 'replay_python_log',
+            actorIdentity: participant.participantId,
+          }));
+        }
+      }
       const response = Object.freeze({
         submissionId: previous?.submissionId ?? null,
         status: previous?.status ?? registered.outcome,
