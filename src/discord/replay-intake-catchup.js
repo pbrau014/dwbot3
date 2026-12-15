@@ -51,11 +51,11 @@ export function createReplayIntakeCatchup({ applicationId, guildId, opened, rest
     cursor = repository.load(identity)?.messageId || messageId;
   }
 
-  async function processMessage(message, { persist = true } = {}) {
+  async function processMessage(message, { persist = true, fromHistory = false } = {}) {
     if (message?.guild_id !== guildId || message?.channel_id !== scope.channelId || !MIN_MESSAGE_ID.test(message?.id || '')) return;
     if (cursor && BigInt(message.id) <= BigInt(cursor)) return;
     await replayIntakeHandler.handleMessageCreate(message);
-    if (persist && status !== 'blocked') await saveCursor(message.id);
+    if (persist && (fromHistory || status === 'ready')) await saveCursor(message.id);
   }
 
   async function initializeCursor(metrics) {
@@ -86,7 +86,7 @@ export function createReplayIntakeCatchup({ applicationId, guildId, opened, rest
       for (const message of ordered) {
         if (stopped) return false;
         if (BigInt(message.id) <= BigInt(cursor)) continue;
-        await processMessage(message);
+        await processMessage(message, { fromHistory: true });
         if (cursor === message.id) { advanced = true; metrics.messagesReplayed += 1; }
       }
       if (page.length < PAGE_SIZE) return false;
@@ -99,6 +99,11 @@ export function createReplayIntakeCatchup({ applicationId, guildId, opened, rest
     if (stopped || retryTimer) return;
     retryTimer = setTimeoutImpl(() => { retryTimer = null; void enqueueCatchup(); }, delay);
     retryTimer?.unref?.();
+  }
+
+  function retryAfterFailure(error) {
+    retryAttempt = Math.min(retryAttempt + 1, 6);
+    if (error?.retryable !== false && error?.status !== 403) scheduleRetry(Math.min(60_000, 1000 * (2 ** retryAttempt)));
   }
 
   async function enqueueCatchup() {
@@ -116,9 +121,8 @@ export function createReplayIntakeCatchup({ applicationId, guildId, opened, rest
         if (hasMore) scheduleRetry(1000);
       } catch (error) {
         status = 'blocked';
-        retryAttempt = Math.min(retryAttempt + 1, 6);
         try { logger('replay_catchup_failed', { code: safeErrorCode(error), ...metrics, traceId }); } catch {}
-        if (error?.retryable !== false && error?.status !== 403) scheduleRetry(Math.min(60_000, 1000 * (2 ** retryAttempt)));
+        retryAfterFailure(error);
       } finally { catchupQueued = false; }
     }));
     await result;
@@ -135,6 +139,7 @@ export function createReplayIntakeCatchup({ applicationId, guildId, opened, rest
       catch (error) {
         status = 'blocked';
         try { logger('replay_intake_failed', { code: safeErrorCode(error), traceId }); } catch {}
+        if (!catchupQueued && !retryTimer) retryAfterFailure(error);
       }
     }));
   }
