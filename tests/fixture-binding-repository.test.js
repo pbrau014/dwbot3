@@ -332,3 +332,13 @@ test('opening-bound reader requires the same transaction and rejects stale fixtu
  assert.equal(service.read('E').revision,4);
  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM admin_audit_events').get().n,1);
 });
+
+
+test('fixture service exposes only a transaction-owned accepted log preview without creating a revision',t=>{
+ const {db,service,tx}=setup(t);
+ const input={eventId:'E',fixtureKey:'a'.repeat(64),expectedRevision:2};
+ assert.throws(()=>service.previewAcceptedLogMetrics(input),{code:'transaction_required'});
+ assert.throws(()=>tx(()=>service.previewAcceptedLogMetrics(input)),{code:'fixture_games_unavailable'});
+ assert.equal(service.read('E').revision,2);
+ assert.equal(db.prepare('SELECT COUNT(*) AS n FROM published_fixture_revisions').get().n,2);
+});

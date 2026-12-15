@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { advanceFixtureStage, initialSeeds, publishedFixturePolicy, recordFixtureOutcome, recordFixtureTiebreakMetrics } from '../domain/published-fixtures.js';
-import { fixtureStandings } from '../domain/fixture-standings.js';
+import { FIXED_METRIC_TIEBREAKS, fixtureStandings } from '../domain/fixture-standings.js';
+import { readGameOpeningSnapshot } from '../persistence/game-opening-snapshot.js';
+import { createFixtureLogMetricPreview } from '../persistence/fixture-log-metric-preview.js';
 import { createFixtureBindingRepository } from '../persistence/fixture-binding-repository.js';
 import { createAcceptedFixtureResultReader } from '../persistence/accepted-fixture-result-reader.js';
 import { createAcceptedPythonLogProvenanceReader } from '../persistence/accepted-python-log-provenance.js';
@@ -51,6 +53,12 @@ export function createPublishedFixtureService({db}) {
   function verifyOpeningBoundLogMetric(input) { return logProvenance().verify(input); }
   function inspectArenaBoundLogMetric(input) { return logProvenance().inspectArenaBound(input); }
   function verifyArenaBoundLogMetric(input) { return logProvenance().verifyArenaBound(input); }
+  // Transaction-owned internal review only; never route this directly to the
+  // public standings or use it as authority for official fixture mutation.
+  const previewAcceptedLogMetrics=createFixtureLogMetricPreview({
+    db,fixedMetrics:FIXED_METRIC_TIEBREAKS,readOpeningSnapshot:readGameOpeningSnapshot,
+    inspectArenaBound:inspectArenaBoundLogMetric,
+  });
   function read(eventId) {
     const row=latest.get(eventId);
     const tournamentPolicy=approvedPolicy(eventId);
@@ -135,5 +143,5 @@ export function createPublishedFixtureService({db}) {
       return gameBinding?{...result,gameBinding,reused:false}:result;
     } catch(error) {db.exec('ROLLBACK');throw error;}
   }
-  return {read,change,resolveGameBinding,inspectAcceptedGameResult,verifyAcceptedGameResult,inspectOpeningBoundResult,verifyOpeningBoundResult,inspectOpeningBoundLogMetric,verifyOpeningBoundLogMetric,inspectArenaBoundLogMetric,verifyArenaBoundLogMetric};
+  return {read,change,resolveGameBinding,inspectAcceptedGameResult,verifyAcceptedGameResult,inspectOpeningBoundResult,verifyOpeningBoundResult,inspectOpeningBoundLogMetric,verifyOpeningBoundLogMetric,inspectArenaBoundLogMetric,verifyArenaBoundLogMetric,previewAcceptedLogMetrics};
 }
