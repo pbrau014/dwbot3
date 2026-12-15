@@ -189,8 +189,9 @@ test('interrupted Discord outbox recovers an accepted post after nonce deduplica
     if (options.method === 'GET') return Response.json(remotePosts);
     const body = JSON.parse(options.body);
     assert.equal(body.enforce_nonce, true);
-    remotePosts.push({ id: messageId, channel_id: channelId, author: { id: botId }, embeds: body.embeds });
-    return Response.json({ id: messageId });
+    const accepted={ id: messageId, channel_id: channelId, author: { id: botId }, content:body.content, embeds: body.embeds };
+    remotePosts.push(accepted);
+    return Response.json(accepted);
   } });
   let opened;
   try {
@@ -201,9 +202,12 @@ test('interrupted Discord outbox recovers an accepted post after nonce deduplica
     repository.configureDiscordPublication({ publicationId: 'post', eventId: 'night', channelId, now });
     const job = repository.claimNextDiscordPublication({ now });
     assert.ok(job);
-    const send = item => client.publishMessage({ channelId, content: 'Synthetic round is open',
+    const identity=item=>JSON.stringify({eventId:item.eventId,publicationId:item.publicationId,sourceVersion:item.sourceVersion,channelId:item.channelId,purpose:item.purpose,visibility:item.visibility});
+    const prepared=repository.preparePublicationPayload({destination:'discord',jobId:job.outboxId,claimToken:job.claimToken,identity:identity(job),now:Date.parse(now),build:()=>({bytes:'Synthetic round is open',expiresAt:null})});
+    repository.markDiscordDeliveryStarted({outboxId:job.outboxId,claimToken:job.claimToken,sha256:prepared.sha256,messageId:job.messageId});
+    const send = (item,payload) => client.publishMessage({ channelId:item.channelId,messageId:item.messageId,content:payload.bytes,
       idempotencyKey: item.publicationId + ':' + item.sourceVersion, durableReceipt: true, recoverReceipt: item.interrupted });
-    await send(job);
+    assert.equal((await send(job,prepared)).created,true);
     opened.close();
     opened = null;
 
@@ -212,14 +216,19 @@ test('interrupted Discord outbox recovers an accepted post after nonce deduplica
     assert.deepEqual(restarted.recoverInterrupted({ now }), { feed: 0, discord: 1 });
     const retry = restarted.claimNextDiscordPublication({ now });
     assert.equal(retry.outboxId, job.outboxId);
-    const result = await send(retry);
+    assert.equal(retry.interrupted,true);
+    assert.notEqual(retry.claimToken,job.claimToken);
+    const recovered=restarted.readDiscordReconciliationPayload({outboxId:retry.outboxId,claimToken:retry.claimToken,identity:identity(retry)});
+    assert.equal(recovered.bytes,prepared.bytes);
+    assert.equal(recovered.sha256,prepared.sha256);
+    const result = await send(retry,recovered);
     assert.equal(result.created, false);
     assert.equal(remotePosts.length, 1);
     await assert.rejects(client.publishMessage({ channelId, content: 'Unknown prior post', idempotencyKey: 'absent',
       durableReceipt: true, recoverReceipt: true }), { code: 'discord_publication_receipt_unconfirmed' });
     assert.equal(remotePosts.length, 1);
-    restarted.finishDiscordPublication({ outboxId: retry.outboxId, status: 'sent', messageId: result.messageId,
-      sha256: createHash('sha256').update('Synthetic round is open').digest('hex'), now });
+    assert.equal(restarted.finishDiscordPublication({outboxId:retry.outboxId,claimToken:job.claimToken,status:'sent',messageId:result.messageId,sha256:recovered.sha256,now}),false);
+    assert.equal(restarted.finishDiscordPublication({outboxId:retry.outboxId,claimToken:retry.claimToken,status:'sent',messageId:result.messageId,sha256:recovered.sha256,now}),true);
     assert.equal(restarted.claimNextDiscordPublication({ now }), null);
   } finally {
     try { opened?.close(); }
@@ -500,7 +509,7 @@ test('championship archive uses a stable game snapshot and serves four export fo
       VALUES ('archive','SYN_FINAL',?,'pilot','America/Chicago','active','rules',?,?)`).run(name, now, now);
     const artifacts = { participantViewManifest: { enabled: true, pageIds: ['event_overview', 'standings'],
       publicFieldIds: ['event_name', 'event_status', 'overall_standing', 'player_display_name', 'total_score'] }, rulePackage: { evidenceCollectionPolicy: {
-      scope: 'tournament_wide', items: ['personal_score', 'team_score', 'detailed_report', 'credits_xp', 'replay', 'python_log']
+      scope: 'tournament_wide', appealWindow:{choiceId:'no_fixed_window'}, items: ['personal_score', 'team_score', 'detailed_report', 'credits_xp', 'replay', 'python_log']
         .map(id => ({ id, status: id === 'detailed_report' ? 'required' : 'optional' })),
     }, manualMetricPolicy: { schemaVersion: 1, items: [{ id: 'spotting_damage', status: 'optional' }] } } };
     const hash = createHash('sha256').update(JSON.stringify(artifacts)).digest('hex');
@@ -658,17 +667,29 @@ test('championship archive uses a stable game snapshot and serves four export fo
     governance.apply('archive', { kind: 'disqualify', subject: 'rival', enabled: true, expectedRevision: 1,
       reason: 'Synthetic eligibility decision', publicNote: '' }, actor);
     assert.ok(governance.read('archive').decisions.some(decision => decision.kind === 'disqualify' && decision.subject === 'rival'));
-    db.prepare("UPDATE events SET status='archived',archived_at=? WHERE event_id='archive'").run(now);
+    // Exercise the synthetic close/archive lifecycle without manufacturing historical authority.
+    const configuration=opened.repositories.eventConfigurations.getLatest({eventId:'archive'});
+    const games=opened.repositories.eventGames;
+    const game=games.create({eventId:'archive',configurationId:configuration.event_configuration_id,roundNumber:1,gameNumber:1,scoreKind:'damage',startsAt:now,endsAt:now,mapName:'Synthetic final',battleMode:'Training Room',actor,reason:'Synthetic archive occurrence',createdAt:now});
+    games.transition({gameId:game.gameId,nextStatus:'open',actor,reason:'Synthetic occurrence open',occurredAt:now});
+    games.transition({gameId:game.gameId,nextStatus:'closed',actor,reason:'Synthetic occurrence complete',occurredAt:now});
     const completion = createTournamentCompletion(opened);
+    assert.throws(()=>completion.read('archive',true,'json'),{code:'archive_not_final'});
+    events.transitionStatus({eventId:'archive',nextStatus:'closed',actor,reason:'Synthetic closeout',occurredAt:now},{simulationMode:true});
+    events.transitionStatus({eventId:'archive',nextStatus:'archived',actor,reason:'Freeze synthetic championship',occurredAt:now},{simulationMode:true});
+    const frozen=db.prepare("SELECT * FROM championship_archives WHERE event_id='archive'").get();
+    assert.ok(frozen);
     const json = JSON.parse(completion.read('archive', true, 'json').content);
     assert.equal(json.event.name, name);
     assert.equal(json.archivedAt, now);
+    assert.deepEqual(json.games,[{round:1,game:1,startsAt:now,endsAt:now,closedAt:now,status:'closed',map:'Synthetic final',mode:'Training Room'}]);
     assert.equal(json.standings.find(row => row.name === '海風 ⚓').scoreMicrounits, 2000000);
     assert.ok(json.standings.every(row => row.name !== '한별'));
     assert.match(completion.read('archive', true, 'html').content, /海風 ⚓ &amp; Friends/);
     assert.match(completion.read('archive', true, 'markdown').content, /^# 海風 ⚓ & Friends standings/);
     assert.equal(completion.read('archive', true, 'csv').content.codePointAt(0), 0xfeff);
     assert.equal(opened.db.prepare('SELECT count(*) AS n FROM championship_archives').get().n, 1);
+    assert.deepEqual(db.prepare("SELECT * FROM championship_archives WHERE event_id='archive'").get(),frozen);
   } finally {
     try { opened?.close(); }
     finally { await rm(root, { recursive: true, force: true }); }
