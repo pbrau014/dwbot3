@@ -1,0 +1,63 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { DatabaseSync } from 'node:sqlite';
+import { readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { captureGameOpeningSnapshot } from '../src/persistence/game-opening-snapshot.js';
+import { readFrozenAdmissionPolicy } from '../src/persistence/frozen-admission-policy.js';
+
+const time='2026-12-15T08:00:00.000Z';
+const ids=['personal_score','team_score','detailed_report','credits_xp','replay','python_log'];
+const items=ids.map(id=>({id,status:'optional'}));
+const override=items.map(item=>item.id==='replay'?{...item,status:'required'}:item);
+const hash=value=>createHash('sha256').update(value).digest('hex');
+const ddl=name=>readFileSync(new URL('../src/persistence/migrations/'+name,import.meta.url),'utf8');
+
+// Selected real migrations and real capture; prerequisite tables are minimal.
+function setup(t,{scope='per_occurrence_override',bound=true,legacy=false,metadata=true,wrongConfirmation=false,invalidDigest=false,defaults=items}={}){
+ const db=new DatabaseSync(':memory:');t.after(()=>db.close());
+ db.exec(`PRAGMA foreign_keys=ON;
+ CREATE TABLE events(event_id TEXT PRIMARY KEY);
+ CREATE TABLE organizer_setup_readiness_confirmations(confirmation_id TEXT PRIMARY KEY,artifact_sha256 TEXT NOT NULL);
+ CREATE TABLE event_games(game_id TEXT PRIMARY KEY,event_id TEXT NOT NULL REFERENCES events(event_id),event_configuration_id TEXT NOT NULL REFERENCES event_configuration_versions(event_configuration_id),status TEXT NOT NULL,primary_metric TEXT,score_kind TEXT NOT NULL,round_number INTEGER,game_number INTEGER,scoring_night_key TEXT,tournament_phase TEXT,starts_at TEXT,ends_at TEXT,map_name TEXT,battle_mode TEXT,UNIQUE(event_id,game_id));
+ CREATE TABLE event_game_evidence_policies(game_id TEXT PRIMARY KEY REFERENCES event_games(game_id),policy_version INTEGER NOT NULL,statuses_json TEXT NOT NULL);
+ CREATE TABLE participants(participant_id TEXT PRIMARY KEY,deletion_state TEXT,discord_user_id TEXT);
+ CREATE TABLE event_participants(event_id TEXT,participant_id TEXT,event_role TEXT,team_assignment TEXT,first_eligible_round INTEGER,withdrawn_from_round INTEGER,roster_assignment TEXT);
+ CREATE TABLE current_tournament_decisions(event_id TEXT,kind TEXT,subject TEXT);
+ CREATE TABLE pilot_setup(event_id TEXT,accepted_json TEXT);`);
+ for(const name of ['0030_event_configuration_versions.sql','0085_published_fixture_revisions.sql','0098_fixture_game_bindings.sql'])db.exec(ddl(name));
+ const policy={scope,items:defaults,...(metadata?{schemaVersion:1,status:scope==='tournament_wide'?'host_selected_policy_tournament_wide':'host_selected_policy_occurrence_enforced'}:{})};
+ const json=JSON.stringify({rulePackage:{evidenceCollectionPolicy:policy}}),digest=invalidDigest?'b'.repeat(64):hash(json);
+ db.exec("INSERT INTO events VALUES('E'),('F'); INSERT INTO published_fixture_revisions VALUES('E',1,'{}'); INSERT INTO participants VALUES('P','active','synthetic'); INSERT INTO event_participants VALUES('E','P','participant','Blue',1,NULL,NULL);");
+ db.prepare('INSERT INTO organizer_setup_readiness_confirmations VALUES(?,?)').run('K',wrongConfirmation?'c'.repeat(64):digest);
+ db.prepare('INSERT INTO organizer_setup_readiness_confirmations VALUES(?,?)').run('alternate',digest);
+ db.prepare('INSERT INTO event_configuration_versions VALUES(?,?,?,?,?,?,?,?,?)').run('C','E',1,'K',json,digest,'admin',time,'synthetic');
+ db.prepare('INSERT INTO event_games VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)').run('G','E','C','planned','damage','damage',1,1,'2026-12-15','single_event',time,'2026-12-15T09:00:00.000Z','Map','training');
+ if(scope==='per_occurrence_override')db.prepare('INSERT INTO event_game_evidence_policies VALUES(?,?,?)').run('G',2,JSON.stringify(override));
+ if(bound)db.prepare('INSERT INTO fixture_game_bindings VALUES(?,?,?,?,?,?,?,?,?,?)').run('E','G','a'.repeat(64),'C',1,1,0,0,0,JSON.stringify(['team','Blue','Red','swiss',false]));
+ if(legacy)db.exec("UPDATE event_games SET status='open'");
+ db.exec(ddl('0099_game_opening_snapshots.sql'));
+ const read=()=>readFrozenAdmissionPolicy({db,eventId:'E',gameId:'G'});
+ const open=()=>{db.exec('BEGIN IMMEDIATE');try{const result=captureGameOpeningSnapshot({db,eventId:'E',gameId:'G',openedAt:time});db.exec("UPDATE event_games SET status='open'; COMMIT");return result;}catch(error){db.exec('ROLLBACK');throw error;}};
+ return {db,read,open,digest};
+}
+for(const scope of ['tournament_wide','per_occurrence_override']){
+ test(`${scope} resolves exact opening and linked confirmation with real capture`,t=>{
+  const {db,read,open,digest}=setup(t,{scope});const opening=open();const receipt=read();
+  assert.deepEqual(receipt,{scope,configurationId:'C',configurationSha256:digest,confirmationId:'K',openingSnapshotSha256:opening.snapshotSha256,occurrenceVersion:scope==='tournament_wide'?null:2,items:scope==='tournament_wide'?items:override,configuredMetric:'damage'});
+  assert.ok(Object.isFrozen(receipt)&&Object.isFrozen(receipt.items)&&receipt.items.every(Object.isFrozen));
+  db.exec("UPDATE event_games SET status='closed'; INSERT INTO published_fixture_revisions VALUES('E',2,'{}');");
+  assert.deepEqual(read(),receipt);assert.equal(db.isTransaction,false);assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(),[]);
+ });
+ test(`${scope} wrong exact confirmation cannot borrow a matching alternate`,t=>{const {read,open}=setup(t,{scope,wrongConfirmation:true});open();assert.throws(read,/Unverified/);});
+ test(`${scope} unversioned captured policy is not verified`,t=>{const {read,open}=setup(t,{scope,bound:false,metadata:false});open();assert.throws(read,/Unverified/);});
+}
+test('bound historical game without snapshot is denied',t=>{const {read}=setup(t,{legacy:true});assert.throws(read,/Unverified/);});
+test('unbound historical game without snapshot returns explicit legacy null',t=>{const {read}=setup(t,{legacy:true,bound:false});assert.equal(read(),null);});
+test('unbound captured game still requires strict authority',t=>{const {read,open}=setup(t,{bound:false});open();assert.equal(read().occurrenceVersion,2);});
+test('planned, missing, and wrong-event games deny',t=>{const {db,read}=setup(t);assert.throws(read,/Unverified/);assert.throws(()=>readFrozenAdmissionPolicy({db,eventId:'F',gameId:'G'}),/Unverified/);assert.throws(()=>readFrozenAdmissionPolicy({db,eventId:'E',gameId:'missing'}),/Unverified/);});
+test('incorrect configuration digest denies despite matching linked confirmation',t=>{const {read,open}=setup(t,{invalidDigest:true});open();assert.throws(read,/Unverified/);});
+test('duplicate defaults deny despite valid configuration digest',t=>{const {read,open}=setup(t,{defaults:[...items.slice(0,5),items[0]]});open();assert.throws(read,/Unverified/);});
+test('current occurrence revision and category drift deny without closing caller transaction',t=>{const {db,read,open}=setup(t);open();db.exec('BEGIN IMMEDIATE');assert.equal(read().occurrenceVersion,2);db.exec('UPDATE event_game_evidence_policies SET policy_version=3');assert.throws(read,/Unverified/);assert.equal(db.isTransaction,true);db.exec('ROLLBACK');assert.equal(read().occurrenceVersion,2);db.exec('BEGIN IMMEDIATE');db.prepare('UPDATE event_game_evidence_policies SET statuses_json=?').run(JSON.stringify(items));assert.throws(read,/Unverified/);assert.equal(db.isTransaction,true);db.exec('ROLLBACK');});
+test('current formula and metric drift deny',t=>{const {db,read,open}=setup(t);open();db.exec("UPDATE event_games SET primary_metric='kills',score_kind='kills'");assert.throws(read,/Unverified/);assert.equal(db.isTransaction,false);});
+test('unexpected tournament-wide override denies',t=>{const {db,read,open}=setup(t,{scope:'tournament_wide'});open();db.prepare('INSERT INTO event_game_evidence_policies VALUES(?,?,?)').run('G',1,JSON.stringify(items));assert.throws(read,/Unverified/);});

@@ -216,3 +216,34 @@ test('confirmed occurrence policy is versioned before opening and frozen across 
     assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(),[]);
   });
 });
+
+
+test('shared frozen admission resolver reads actual migrated opening and rejects later policy drift',async()=>{
+  const {readFrozenAdmissionPolicy}=await import('../src/persistence/frozen-admission-policy.js');
+  await withScreenshotFixture(async({opened})=>{
+    occurrenceFixture(opened,{planned:true});
+    const db=opened.db,games=opened.repositories.eventGames,actor={role:'administrator',identity:'synthetic-admin'};
+    const read=()=>readFrozenAdmissionPolicy({db,eventId:'e1',gameId:'game1'});
+    assert.throws(read,/Unverified/);
+    const changed=eventEvidenceItems.map(item=>item.id==='credits_xp'?{...item,status:'optional'}:item);
+    assert.equal(games.setOccurrenceEvidencePolicy({gameId:'game1',items:changed,actor,reason:'Synthetic policy amendment',updatedAt:now}).policyVersion,2);
+    games.transition({gameId:'game1',nextStatus:'open',actor,reason:'Synthetic transition',occurredAt:now});
+    const receipt=read();
+    assert.equal(receipt.scope,'per_occurrence_override');
+    assert.equal(receipt.configurationId,'shot-config');
+    assert.equal(receipt.confirmationId,'shot-confirmation');
+    assert.equal(receipt.occurrenceVersion,2);
+    assert.deepEqual(receipt.items,changed);
+    assert.equal(receipt.openingSnapshotSha256,db.prepare("SELECT snapshot_sha256 FROM game_opening_snapshots WHERE game_id='game1'").get().snapshot_sha256);
+    games.transition({gameId:'game1',nextStatus:'closed',actor,reason:'Synthetic transition',occurredAt:now});
+    assert.deepEqual(read(),receipt);
+    db.exec('BEGIN IMMEDIATE');
+    try{
+      db.exec("UPDATE event_game_evidence_policies SET policy_version=3 WHERE game_id='game1'");
+      assert.throws(read,/Unverified/);
+      assert.equal(db.isTransaction,true);
+    }finally{db.exec('ROLLBACK');}
+    assert.deepEqual(read(),receipt);
+    assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(),[]);
+  });
+});
