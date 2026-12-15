@@ -56,33 +56,37 @@ export function createParticipantScreenshotEvidenceService({ opened, maxBytes = 
         if (prior.eventCode !== eventCode || prior.participantId !== participantId || prior.screenshotKind !== screenshotKind || prior.requestSha256 !== requestHash || (prior.gameId||null)!==(gameId||null) || (prior.relatedSubmissionId||null) !== (relatedSubmissionId||null)) {
           throw Object.assign(new Error('Screenshot upload ID was already used for different data.'), { code: 'screenshot_idempotency_conflict' });
         }
-        return Object.freeze({ ...prior, status: 'review_required', duplicate: true });
-      }
-      const event = events.findActiveEventByCode({ eventCode });
-      if (!event) throw Object.assign(new Error('The event is not accepting screenshot evidence.'), { code: 'event_not_active' });
-      const membership = submissions.getEventMembership({ eventId: event.eventId, participantId });
-      if (!membership || membership.status !== 'active' || !['participant', 'captain'].includes(membership.eventRole)) {
-        throw Object.assign(new Error('The participant is not eligible to submit screenshot evidence.'), { code: 'participant_not_eligible' });
-      }
-      const related = relatedSubmissionId ? evidence.findSubmissionOwner({ submissionId: relatedSubmissionId }) : null;
-      if (relatedSubmissionId && (!related || related.participantId !== participantId || related.eventId !== event.eventId || !['queued','processing','review_required','completed'].includes(related.status))) {
-        throw Object.assign(new Error('The screenshot reference must be a replay submission belonging to this participant and event.'), { code: 'related_submission_not_authorized' });
-      }
-      const effectivePolicy=checkPolicy(event.eventId, screenshotKind, gameId);
-      if (effectivePolicy.gameId) {
-        const replayOccurrence = opened.repositories.eventGames?.getEvidenceOccurrenceLink({ submissionId: relatedSubmissionId });
-        if (!replayOccurrence || replayOccurrence.eventId !== event.eventId || replayOccurrence.participantId !== participantId || replayOccurrence.gameId !== effectivePolicy.gameId || replayOccurrence.evidenceKind !== 'replay_python_log') {
-          throw Object.assign(new Error('The screenshot occurrence must match the referenced replay submission.'), { code: 'related_submission_occurrence_mismatch' });
+        const { submissionStatus, ...receipt } = prior;
+        if (submissionStatus !== 'review_required' && submissionStatus !== 'completed') {
+          throw Object.assign(new Error('Screenshot upload has no completed receipt.'), { code: 'screenshot_upload_unconfirmed' });
         }
+        return Object.freeze({ ...receipt, status: 'review_required', duplicate: true });
       }
+      const validateAdmission = () => {
+        const event = events.findActiveEventByCode({ eventCode });
+        if (!event) throw Object.assign(new Error('The event is not accepting screenshot evidence.'), { code: 'event_not_active' });
+        const membership = submissions.getEventMembership({ eventId: event.eventId, participantId });
+        if (!membership || membership.status !== 'active' || !['participant', 'captain'].includes(membership.eventRole)) {
+          throw Object.assign(new Error('The participant is not eligible to submit screenshot evidence.'), { code: 'participant_not_eligible' });
+        }
+        const related = relatedSubmissionId ? evidence.findSubmissionOwner({ submissionId: relatedSubmissionId }) : null;
+        if (relatedSubmissionId && (!related || related.participantId !== participantId || related.eventId !== event.eventId || !['queued','processing','review_required','completed'].includes(related.status))) {
+          throw Object.assign(new Error('The screenshot reference must be a replay submission belonging to this participant and event.'), { code: 'related_submission_not_authorized' });
+        }
+        const effectivePolicy=checkPolicy(event.eventId, screenshotKind, gameId);
+        if (effectivePolicy.gameId) {
+          const replayOccurrence = opened.repositories.eventGames?.getEvidenceOccurrenceLink({ submissionId: relatedSubmissionId });
+          if (!replayOccurrence || replayOccurrence.eventId !== event.eventId || replayOccurrence.participantId !== participantId || replayOccurrence.gameId !== effectivePolicy.gameId || replayOccurrence.evidenceKind !== 'replay_python_log') {
+            throw Object.assign(new Error('The screenshot occurrence must match the referenced replay submission.'), { code: 'related_submission_occurrence_mismatch' });
+          }
+        }
+        return { event, effectivePolicy };
+      };
+      validateAdmission();
 
       const submissionId = randomUUID();
       const receivedAt = now().toISOString();
-      let submissionStatus = 'received';
-      submissions.createReceived({ submissionId, eventId: event.eventId, participantId,
-        idempotencyKey: 'participant-screenshot:' + uploadId, receivedAt,
-        eventMetadata: { intake_source: 'participant_viewer_screenshot', source_types: ['participant_screenshot_evidence'],
-          screenshot_kind: screenshotKind, evidence_only: true, image_recognition_performed: false } });
+
 
       const artifactId = randomUUID();
       const evidenceId = randomUUID();
@@ -90,13 +94,24 @@ export function createParticipantScreenshotEvidenceService({ opened, maxBytes = 
       const target = path.join(opened.artifactsPath, ...storageKey.split('/'));
       const temporary = target + '.partial';
       let moved = false;
-      let metadataStored = false;
+      let committed = false;
+      let transaction = false;
+      let effectivePolicy;
       try {
         await fs.mkdir(path.dirname(target), { recursive: true, mode: 0o700 });
         const handle = await fs.open(temporary, 'wx', 0o600);
         try { await handle.writeFile(image.bytes); await handle.sync(); } finally { await handle.close(); }
         await fs.rename(temporary, target); moved = true;
+        opened.db.exec('BEGIN IMMEDIATE'); transaction = true;
+        const admission = validateAdmission();
+        effectivePolicy = admission.effectivePolicy;
+        const event = admission.event;
+        submissions.createReceived({ submissionId, eventId: event.eventId, participantId,
+          idempotencyKey: 'participant-screenshot:' + uploadId, receivedAt, insideTransaction: true,
+          eventMetadata: { intake_source: 'participant_viewer_screenshot', source_types: ['participant_screenshot_evidence'],
+            screenshot_kind: screenshotKind, evidence_only: true, image_recognition_performed: false } });
         artifacts.insertParticipantScreenshotEvidence({
+          insideTransaction: true,
           artifact: { artifactId, submissionId, storageKey, sha256: image.sha256, mediaType: image.mediaType,
             byteLength: image.byteLength, width: image.width, height: image.height, createdAt: receivedAt, sourceFilename: image.filename },
           evidence: { evidenceId, submissionId, providerRequestId: null, storageKey, contentSha256: image.sha256,
@@ -107,14 +122,14 @@ export function createParticipantScreenshotEvidenceService({ opened, maxBytes = 
         });
         if(gameId)opened.repositories.eventGames.associateEvidenceSubmission({submissionId,gameId,evidenceKind:'screenshot',evidenceCategory:screenshotKind,
           actorIdentity:participantId,associationMethod:'participant_selected',reason:'Participant attached this screenshot to the selected event occurrence.',associatedAt:receivedAt});
-        metadataStored = true;
-        if (submissions.updateStatus({ submissionId, expectedStatus: submissionStatus, nextStatus: 'queued' })) submissionStatus = 'queued';
-        if (submissions.updateStatus({ submissionId, expectedStatus: submissionStatus, nextStatus: 'processing' })) submissionStatus = 'processing';
-        if (submissions.updateStatus({ submissionId, expectedStatus: submissionStatus, nextStatus: 'review_required' })) submissionStatus = 'review_required';
+        for (const [expectedStatus, nextStatus] of [['received', 'queued'], ['queued', 'processing'], ['processing', 'review_required']]) {
+          if (!submissions.updateStatus({ submissionId, expectedStatus, nextStatus })) throw new Error('Screenshot submission status transition failed.');
+        }
+        opened.db.exec('COMMIT'); transaction = false; committed = true;
       } catch (error) {
+        if (transaction) opened.db.exec('ROLLBACK');
         await fs.rm(temporary, { force: true }).catch(() => {});
-        if (moved && !metadataStored) await fs.rm(target, { force: true }).catch(() => {});
-        submissions.updateStatus({ submissionId, expectedStatus: submissionStatus, nextStatus: 'failed' });
+        if (moved && !committed) await fs.rm(target, { force: true }).catch(() => {});
         throw error;
       }
       return Object.freeze({ uploadId, submissionId, artifactId, evidenceId, screenshotKind, filename: image.filename,

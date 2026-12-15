@@ -149,7 +149,7 @@ export function createImageArtifactsRepository(opened) {
     inTransaction(opened.db, () => insertArtifact(opened.db, normalized));
   }
 
-  function insertParticipantScreenshotEvidence({ artifact, evidence, screenshot } = {}) {
+  function insertParticipantScreenshotEvidence({ artifact, evidence, screenshot, insideTransaction = false } = {}) {
     if (!artifact || !screenshot || typeof screenshot !== 'object') throw new Error('Participant screenshot evidence is invalid.');
     const normalized = {
       artifactId: validId(artifact.artifactId, 'Screenshot artifact ID'),
@@ -176,13 +176,17 @@ export function createImageArtifactsRepository(opened) {
     if (!['personal_score', 'team_score', 'detailed_report', 'credits_xp'].includes(kind) || requestHash !== normalized.sha256) {
       throw new Error('Participant screenshot request metadata is invalid.');
     }
-    inTransaction(opened.db, () => {
+    const persist = () => {
       insertArtifact(opened.db, normalized);
       insertEvidence(opened.db, evidenceRow);
       opened.db.prepare('INSERT INTO participant_screenshot_evidence (upload_id, submission_id, artifact_id, evidence_id, screenshot_kind, request_sha256, received_at, related_submission_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
         .run(uploadId, normalized.submissionId, normalized.artifactId, evidenceRow.evidenceId, kind, requestHash, receivedAt,
           screenshot.relatedSubmissionId == null ? null : validId(screenshot.relatedSubmissionId, 'Related replay submission ID'));
-    });
+    };
+    if (insideTransaction) {
+      if (!opened.db.isTransaction) throw new Error('An active transaction is required.');
+      persist();
+    } else inTransaction(opened.db, persist);
     return Object.freeze({ uploadId, submissionId: normalized.submissionId, artifactId: normalized.artifactId, evidenceId: evidenceRow.evidenceId, sha256: normalized.sha256, receivedAt });
   }
 

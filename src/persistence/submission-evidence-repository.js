@@ -90,11 +90,11 @@ export function createSubmissionEvidenceRepository(opened) {
 
   function findScreenshotUpload({ uploadId } = {}) {
     if (typeof uploadId !== 'string' || !IDENTIFIER.test(uploadId)) return null;
-    const row = db.prepare('SELECT p.upload_id,p.submission_id,p.related_submission_id,p.screenshot_kind,p.request_sha256,p.received_at,p.review_state,p.reviewed_by,p.reviewed_at,p.review_reason,a.sha256,a.source_filename,s.event_id,s.participant_id,e.event_code,l.game_id FROM participant_screenshot_evidence p JOIN image_artifacts a ON a.artifact_id=p.artifact_id JOIN submissions s ON s.submission_id=p.submission_id JOIN events e ON e.event_id=s.event_id LEFT JOIN evidence_occurrence_links l ON l.evidence_submission_id=s.submission_id WHERE p.upload_id=?').get(uploadId);
+    const row = db.prepare('SELECT p.upload_id,p.submission_id,p.related_submission_id,p.screenshot_kind,p.request_sha256,p.received_at,p.review_state,p.reviewed_by,p.reviewed_at,p.review_reason,a.sha256,a.source_filename,s.status AS submission_status,s.event_id,s.participant_id,e.event_code,l.game_id FROM participant_screenshot_evidence p JOIN image_artifacts a ON a.artifact_id=p.artifact_id JOIN submissions s ON s.submission_id=p.submission_id JOIN events e ON e.event_id=s.event_id LEFT JOIN evidence_occurrence_links l ON l.evidence_submission_id=s.submission_id WHERE p.upload_id=?').get(uploadId);
     return row ? Object.freeze({ uploadId: row.upload_id, submissionId: row.submission_id, screenshotKind: row.screenshot_kind,
       requestSha256: row.request_sha256, sha256: row.sha256, sourceFilename: row.source_filename, receivedAt: row.received_at,
       reviewState: row.review_state, reviewedBy: row.reviewed_by, reviewedAt: row.reviewed_at, reviewReason: row.review_reason,
-      eventId: row.event_id, eventCode: row.event_code, participantId: row.participant_id, gameId: row.game_id, relatedSubmissionId: row.related_submission_id }) : null;
+      submissionStatus: row.submission_status, eventId: row.event_id, eventCode: row.event_code, participantId: row.participant_id, gameId: row.game_id, relatedSubmissionId: row.related_submission_id }) : null;
   }
 
   function listScreenshotEvidence({ reviewState = 'pending_review', limit = 50 } = {}) {

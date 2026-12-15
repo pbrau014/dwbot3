@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { createHash } from 'node:crypto';
 import { openDatabase } from '../src/persistence/database.js';
 import { createParticipantScreenshotEvidenceService } from '../src/application/participant-screenshot-evidence.js';
 import { syntheticPng } from './helpers/synthetic-images.js';
@@ -101,5 +102,95 @@ test('per-occurrence screenshot upload requires an active occurrence and a match
       filename:'credits.png',bytes:syntheticPng(640,480),declaredMediaType:'image/png',privacyAcknowledged:true,gameId:'game1',relatedSubmissionId:'replay1'});
     assert.equal(accepted.gameId,'game1');
     assert.equal(accepted.evidenceStatus,'required');
+  });
+});
+
+
+function screenshotCounts(db) {
+  return ['submissions','image_artifacts','evidence_records','participant_screenshot_evidence','evidence_occurrence_links'].map(table =>
+    db.prepare('SELECT COUNT(*) AS n FROM '+table).get().n);
+}
+
+async function screenshotFiles(opened) {
+  return (await fs.readdir(opened.artifactsPath,{recursive:true,withFileTypes:true})).filter(entry=>entry.isFile()).length;
+}
+
+function atomicInput(uploadId) {
+  return {eventCode:'SYN1',participantId:'p1',uploadId,screenshotKind:'credits_xp',
+    filename:'credits.png',bytes:syntheticPng(640,480),declaredMediaType:'image/png',
+    privacyAcknowledged:true,relatedSubmissionId:'replay1'};
+}
+
+function occurrenceFixture(opened) {
+  const db=opened.db;
+  const config=JSON.stringify({rulePackage:{evidenceCollectionPolicy:{schemaVersion:1,scope:'per_occurrence_override',status:'host_selected_policy_occurrence_enforced',items:eventEvidenceItems}}});
+  const hash=createHash('sha256').update(config).digest('hex');
+  db.prepare("INSERT INTO organizer_setup_drafts(setup_draft_id,registry_version,answers_json,status,created_by,updated_by,created_at,updated_at,completed_for_review_at) VALUES('shot-draft','v1','{}','complete_for_host_review','synthetic-admin','synthetic-admin',?,?,?)").run(now,now,now);
+  db.prepare("INSERT INTO organizer_setup_reviews(review_id,setup_draft_id,draft_revision,registry_version,source_rule_catalog_version,artifact_sha256,decision,reviewer_identity,reviewed_at) VALUES('shot-review','shot-draft',1,'v1','v1',?,'approved_for_prerequisites','synthetic-admin',?)").run(hash,now);
+  db.prepare("INSERT INTO organizer_setup_readiness_confirmations(confirmation_id,setup_draft_id,draft_revision,registry_version,source_rule_catalog_version,artifact_sha256,review_id,readiness_fingerprint,confirmed_by,confirmed_at) VALUES('shot-confirmation','shot-draft',1,'v1','v1',?,'shot-review',?,'synthetic-admin',?)").run(hash,hash,now);
+  db.prepare("INSERT INTO event_configuration_versions(event_configuration_id,event_id,configuration_version,setup_confirmation_id,configuration_json,configuration_sha256,activated_by,activated_at,amendment_reason) VALUES('shot-config','e1',1,'shot-confirmation',?,?,'synthetic-admin',?,'Synthetic configuration')").run(config,hash,now);
+  db.prepare("INSERT INTO event_games(game_id,event_id,event_configuration_id,round_number,game_number,score_kind,starts_at,ends_at,map_name,battle_mode,status,created_at,primary_metric) VALUES('game1','e1','shot-config',1,1,'damage',?,?,'Synthetic map','training','open',?,'damage')").run(now,'2026-11-12T13:00:00.000Z',now);
+  db.prepare("INSERT INTO event_game_evidence_policies(game_id,statuses_json,policy_version,updated_by,updated_at,reason) VALUES('game1',?,1,'synthetic-admin',?,'Synthetic occurrence policy')").run(JSON.stringify(eventEvidenceItems),now);
+  db.prepare("INSERT INTO evidence_occurrence_links(evidence_submission_id,event_id,participant_id,game_id,evidence_kind,evidence_category,association_method,associated_by,associated_at,reason) VALUES('replay1','e1','p1','game1','replay_python_log','replay_python_log','participant_selected','p1',?,'Synthetic prior replay link')").run(now);
+}
+
+test('screenshot late association failure rolls back actual migrated persistence and permits same-ID retry',async()=>{
+  await withScreenshotFixture(async({opened})=>{
+    occurrenceFixture(opened);
+    const games=opened.repositories.eventGames;
+    let injectFailure=true;
+    const service=createParticipantScreenshotEvidenceService({opened:{...opened,repositories:{...opened.repositories,
+      eventGames:{...games,associateEvidenceSubmission:input=>{
+        const link=games.associateEvidenceSubmission(input);
+        if(injectFailure)throw Error('Synthetic late association failure');
+        return link;
+      }},
+    }},now:()=>new Date(now)});
+    const input={...atomicInput('upload-atomic-0001'),gameId:'game1'};
+    const before=screenshotCounts(opened.db),files=await screenshotFiles(opened);
+    await assert.rejects(service.submit(input),/Synthetic late association failure/);
+    assert.deepEqual(screenshotCounts(opened.db),before);
+    assert.equal(await screenshotFiles(opened),files);
+    assert.equal(opened.db.isTransaction,false);
+    assert.equal(opened.repositories.submissionEvidence.findScreenshotUpload({uploadId:input.uploadId}),null);
+    injectFailure=false;
+    const receipt=await service.submit(input);
+    assert.equal(receipt.duplicate,false);
+    assert.equal(games.getEvidenceOccurrenceLink({submissionId:receipt.submissionId}).gameId,'game1');
+    assert.equal((await service.submit(input)).duplicate,true);
+    assert.deepEqual(screenshotCounts(opened.db),before.map(n=>n+1));
+    assert.equal(await screenshotFiles(opened),files+1);
+    assert.deepEqual(opened.db.prepare('PRAGMA foreign_key_check').all(),[]);
+  });
+});
+
+test('failed screenshot status transition cannot commit evidence or issue a receipt',async()=>{
+  await withScreenshotFixture(async({opened})=>{
+    const submissions=opened.repositories.submissions;
+    const service=createParticipantScreenshotEvidenceService({opened:{...opened,repositories:{...opened.repositories,
+      eventConfigurations:{getLatest:()=>({configuration:{rulePackage:{evidenceCollectionPolicy:{scope:'tournament_wide',items:eventEvidenceItems}}}})},
+      submissions:{...submissions,updateStatus:input=>input.nextStatus==='review_required'?false:submissions.updateStatus(input)},
+    }},now:()=>new Date(now)});
+    const before=screenshotCounts(opened.db),files=await screenshotFiles(opened);
+    await assert.rejects(service.submit(atomicInput('upload-atomic-0002')),/status transition failed/);
+    assert.deepEqual(screenshotCounts(opened.db),before);
+    assert.equal(await screenshotFiles(opened),files);
+    assert.equal(opened.db.isTransaction,false);
+    assert.deepEqual(opened.db.prepare('PRAGMA foreign_key_check').all(),[]);
+  });
+});
+
+test('historical failed screenshot metadata cannot be returned as a successful duplicate',async()=>{
+  await withScreenshotFixture(async({opened,service})=>{
+    const input=atomicInput('upload-atomic-0003');
+    const receipt=await service.submit(input);
+    const row=opened.db.prepare('SELECT storage_key FROM image_artifacts WHERE artifact_id=?').get(receipt.artifactId);
+    opened.db.prepare("UPDATE submissions SET status='failed' WHERE submission_id=?").run(receipt.submissionId);
+    await fs.rm(path.join(opened.artifactsPath,...row.storage_key.split('/')));
+    const before=screenshotCounts(opened.db);
+    await assert.rejects(service.submit(input),{code:'screenshot_upload_unconfirmed'});
+    assert.deepEqual(screenshotCounts(opened.db),before);
+    assert.equal(opened.db.prepare('SELECT status FROM submissions WHERE submission_id=?').get(receipt.submissionId).status,'failed');
+    assert.equal(opened.db.isTransaction,false);
   });
 });
