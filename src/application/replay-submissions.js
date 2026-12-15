@@ -287,7 +287,7 @@ export function createReplaySubmissionService({
 
       const existing = submissionRepository.findByIdempotencyKey({ idempotencyKey });
       if (existing) {
-        if (existing.imageSha256 !== (image?.sha256 ?? null) || existing.replaySha256 !== (replay?.sha256 ?? null) ||
+        if (existing.eventId !== eventId || existing.participantId !== participantId || existing.imageSha256 !== (image?.sha256 ?? null) || existing.replaySha256 !== (replay?.sha256 ?? null) ||
             (existing.eventMetadata?.battle_log_sha256 ?? null) !== (battleLog?.sha256 ?? null) ||
             (existing.eventMetadata?.battle_log_source_path ?? null) !== (battleLog?.sourcePath ?? null) ||
             (existing.eventMetadata?.occurrence_game_id ?? null) !== gameId) {
@@ -314,7 +314,7 @@ export function createReplaySubmissionService({
       } catch (error) {
         if (String(error?.message ?? '').includes('UNIQUE constraint failed: submissions.idempotency_key')) {
           const winner = submissionRepository.findByIdempotencyKey({ idempotencyKey });
-          if (winner && winner.imageSha256 === (image?.sha256 ?? null) && winner.replaySha256 === (replay?.sha256 ?? null) &&
+          if (winner && winner.eventId === eventId && winner.participantId === participantId && winner.imageSha256 === (image?.sha256 ?? null) && winner.replaySha256 === (replay?.sha256 ?? null) &&
               (winner.eventMetadata?.battle_log_sha256 ?? null) === (battleLog?.sha256 ?? null) &&
               (winner.eventMetadata?.battle_log_source_path ?? null) === (battleLog?.sourcePath ?? null) &&
               (winner.eventMetadata?.occurrence_game_id ?? null) === gameId) {

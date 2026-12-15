@@ -389,3 +389,34 @@ test('production-default combined replay and screenshot handling is held before 
     assert.equal(opened.db.prepare('SELECT COUNT(*) AS count FROM submissions').get().count, 0);
   });
 });
+
+
+// Append to tests/discord-submissions.test.js after the existing fixture definitions.
+test('Discord duplicate receipt does not expose a submission belonging to a different scope', async () => {
+  await withDataDir(async (opened) => {
+    const db = opened.db;
+    const now = '2026-11-08T12:00:00.000Z';
+    db.prepare('INSERT INTO participants (participant_id,discord_user_id,display_name,created_at,updated_at,deletion_state) VALUES (?,?,?,?,?,?)')
+      .run('p2','discord-scope-p2','Synthetic scope participant',now,now,'active');
+    db.prepare("INSERT INTO events (event_id,event_code,name,format,timezone,status,rules_version,scoring_rule_set_id,created_at,updated_at) VALUES ('e2','SYN2','Synthetic scope event','pilot','UTC','active','pending','r1',?,?)").run(now,now);
+    for (const [eventId,participantId] of [['e1','p2'],['e2','p1']]) {
+      db.prepare('INSERT INTO event_participants (event_id,participant_id,event_role,joined_at) VALUES (?,?,?,?)').run(eventId,participantId,'participant',now);
+    }
+    const {handler,calls} = makeReplayHandler(opened);
+    for (const [index,[eventId,participantId]] of [['e1','p2'],['e2','p1']].entries()) {
+      const id = 'synthetic-scope-interaction-'+index;
+      const submissionId = 'synthetic-foreign-scope-'+index;
+      opened.repositories.discordInteractions.beginInteraction({interactionId:id,userId:'discord-p1',eventId:'e1',commandOrAction:'submit-score-collection',receivedAt:now});
+      opened.repositories.discordInteractions.transitionOutcome({interactionId:id,nextOutcome:'failed',completedAt:now});
+      opened.repositories.submissions.createReceived({submissionId,eventId,participantId,idempotencyKey:'discord:'+id,receivedAt:now,eventMetadata:{}});
+      const before = JSON.stringify(db.prepare('SELECT * FROM submissions ORDER BY submission_id').all());
+      const interaction = {id,userId:'discord-p1',eventId:'e1',replayAttachment:{url:'https://cdn.discordapp.com/attachments/synthetic/replay.wowsreplay',filename:'replay.wowsreplay',contentType:'application/octet-stream',size:27}};
+      await assert.rejects(handler.handleScoreCollection(interaction), /receipt scope conflict/i);
+      assert.equal(calls.fetched.length,0);
+      assert.equal(calls.edited.some(entry=>JSON.stringify(entry.result).includes(submissionId)),false);
+      assert.equal(JSON.stringify(db.prepare('SELECT * FROM submissions ORDER BY submission_id').all()),before);
+      assert.equal(db.prepare('SELECT outcome FROM discord_interactions WHERE interaction_id=?').get(id).outcome,'failed');
+    }
+    assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(),[]);
+  });
+});

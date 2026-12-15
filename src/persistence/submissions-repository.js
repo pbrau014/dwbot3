@@ -77,7 +77,7 @@ export function createSubmissionsRepository(opened) {
     'WHERE s.idempotency_key = ?',
   );
   const collectionIdempotencyStatement = db.prepare(
-    "SELECT s.submission_id, s.status, s.received_at, s.event_metadata_json, (SELECT a.sha256 FROM image_artifacts a WHERE a.submission_id = s.submission_id AND a.artifact_kind = 'original_image' LIMIT 1) AS image_sha256, (SELECT r.sha256 FROM replay_artifacts r WHERE r.submission_id = s.submission_id LIMIT 1) AS replay_sha256 FROM submissions s WHERE s.idempotency_key = ?",
+    "SELECT s.event_id, s.participant_id, s.submission_id, s.status, s.received_at, s.event_metadata_json, (SELECT a.sha256 FROM image_artifacts a WHERE a.submission_id = s.submission_id AND a.artifact_kind = 'original_image' LIMIT 1) AS image_sha256, (SELECT r.sha256 FROM replay_artifacts r WHERE r.submission_id = s.submission_id LIMIT 1) AS replay_sha256 FROM submissions s WHERE s.idempotency_key = ?",
   );
   const insertStatement = db.prepare(
     'INSERT INTO submissions (submission_id, event_id, participant_id, idempotency_key, status, received_at, event_metadata_json) ' +
@@ -158,7 +158,7 @@ export function createSubmissionsRepository(opened) {
   function findByIdempotencyKey({ idempotencyKey } = {}) {
     const row = collectionIdempotencyStatement.get(requiredIdempotencyKey(idempotencyKey));
     return row ? Object.freeze({
-      submissionId: row.submission_id, status: row.status,
+      eventId: row.event_id, participantId: row.participant_id, submissionId: row.submission_id, status: row.status,
       imageSha256: row.image_sha256 ?? null, replaySha256: row.replay_sha256 ?? null,
       receivedAt: row.received_at,
       eventMetadata: JSON.parse(row.event_metadata_json),

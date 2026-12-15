@@ -1006,3 +1006,67 @@ test('migrated database: historical arena-bound log lineage survives account rep
     assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(),[]);
   });
 });
+
+
+// Append to tests/replay-submissions.test.js after the existing fixture definitions.
+test('replay receipt remains bound to its persisted event and participant on duplicate key', async () => {
+  await withSetup(async ({ opened }) => {
+    const db = opened.db;
+    const now = new Date().toISOString();
+    db.prepare('INSERT INTO participants (participant_id,discord_user_id,display_name,created_at,updated_at,deletion_state) VALUES (?,?,?,?,?,?)')
+      .run('p2','synthetic-scope-p2','Synthetic scope participant',now,now,'active');
+    db.prepare("INSERT INTO events (event_id,event_code,name,format,timezone,status,rules_version,scoring_rule_set_id,created_at,updated_at) VALUES ('e2','SYN2','Synthetic scope event','pilot','UTC','active','pending','r1',?,?)").run(now,now);
+    for (const [eventId,participantId] of [['e1','p2'],['e2','p1'],['e2','p2']]) {
+      db.prepare('INSERT INTO event_participants (event_id,participant_id,event_role,joined_at) VALUES (?,?,?,?)').run(eventId,participantId,'participant',now);
+    }
+    const service = createReplaySubmissionService({ opened, parser, consentNoticeVersion: 'notice-v1' });
+    const input = {eventId:'e1',participantId:'p1',idempotencyKey:'scope-regression',replay:{bytes:replayBytes(),filename:'battle.wowsreplay'}};
+    const first = await service.submitScoreCollection(input);
+    const state = () => JSON.stringify(['submissions','submission_trace_context','replay_artifacts','replay_parse_runs','replay_field_candidates'].map(table=>db.prepare('SELECT * FROM '+table+' ORDER BY rowid').all()));
+    const before = state();
+    for (const [eventId,participantId] of [['e1','p2'],['e2','p1'],['e2','p2']]) {
+      await assert.rejects(service.submitScoreCollection({...input,eventId,participantId}), /idempotency/i);
+      assert.equal(state(),before);
+    }
+    const duplicate = await service.submitScoreCollection(input);
+    assert.equal(duplicate.submissionId,first.submissionId);
+    assert.equal(duplicate.duplicate,true);
+    assert.equal('eventId' in duplicate,false);
+    assert.equal('participantId' in duplicate,false);
+    assert.equal(state(),before);
+    assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(),[]);
+  });
+});
+
+test('replay uniqueness-conflict recovery verifies the persisted owner before reuse', async () => {
+  await withSetup(async ({ opened }) => {
+    const db = opened.db;
+    const now = new Date().toISOString();
+    db.prepare('INSERT INTO participants (participant_id,discord_user_id,display_name,created_at,updated_at,deletion_state) VALUES (?,?,?,?,?,?)')
+      .run('p2','synthetic-race-p2','Synthetic race participant',now,now,'active');
+    db.prepare('INSERT INTO event_participants (event_id,participant_id,event_role,joined_at) VALUES (?,?,?,?)').run('e1','p2','participant',now);
+    const input = {eventId:'e1',participantId:'p1',idempotencyKey:'scope-winner',replay:{bytes:replayBytes(),filename:'battle.wowsreplay'}};
+    const first = await createReplaySubmissionService({ opened, parser, consentNoticeVersion:'notice-v1' }).submitScoreCollection(input);
+    const repository = opened.repositories.submissions;
+    const state = () => JSON.stringify(['submissions','submission_trace_context','replay_artifacts','replay_parse_runs','replay_field_candidates'].map(table=>db.prepare('SELECT * FROM '+table+' ORDER BY rowid').all()));
+    const before = state();
+    // Deterministically enter the real SQLite uniqueness-error recovery path.
+    // Only the initial read is hidden; all inserts and subsequent reads are real.
+    for (const participantId of ['p1','p2']) {
+      let reads = 0;
+      const adapted = {...opened,repositories:{...opened.repositories,submissions:{...repository,findByIdempotencyKey:query=>++reads===1?null:repository.findByIdempotencyKey(query)}}};
+      const service = createReplaySubmissionService({opened:adapted,parser,consentNoticeVersion:'notice-v1'});
+      if (participantId === 'p1') {
+        const receipt = await service.submitScoreCollection({...input,participantId});
+        assert.equal(receipt.duplicate,true);
+        assert.equal(receipt.submissionId,first.submissionId);
+      } else {
+        await assert.rejects(service.submitScoreCollection({...input,participantId}),/UNIQUE constraint failed: submissions\.idempotency_key/i);
+      }
+      assert.equal(reads,2);
+      assert.equal(state(),before);
+      assert.equal(db.isTransaction,false);
+    }
+    assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(),[]);
+  });
+});

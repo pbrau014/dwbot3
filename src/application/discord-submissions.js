@@ -283,6 +283,9 @@ export function createDiscordScoreCollectionHandler({
     if (registered.duplicate) {
       await deferEphemeral(interactionId);
       const previous = submissionRepository.findByIdempotencyKey({ idempotencyKey: 'discord:' + interactionId });
+      if (previous && (previous.eventId !== eventId || previous.participantId !== participant.participantId)) {
+        throw new Error('Submission receipt scope conflict.');
+      }
       const response = Object.freeze({
         submissionId: previous?.submissionId ?? null,
         status: previous?.status ?? registered.outcome,
