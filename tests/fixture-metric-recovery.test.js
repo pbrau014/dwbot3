@@ -83,3 +83,62 @@ test('normal metric correction still rejects new overflow',t=>{
   const c=setup(t,{second:0});assert.equal(c.service.read('E').revision,1);
   assert.throws(()=>c.service.change('E',request({damage:1}),actor),{code:'fixture_metric_overflow',status:409});unchanged(c);
 });
+
+// Strict fixture locators must never be coerced into array property keys.
+const invalidLocators = ['0','1',[0],[1],null,undefined,true,false,{},-1,0.5,Number.MAX_SAFE_INTEGER+1,2,'constructor','__proto__'];
+for (const field of ['roundIndex','index']) {
+  test(`metric correction rejects malformed ${field} without a revision or audit`,t=>{
+    const c=setup(t,{second:0});
+    for(const value of invalidLocators) {
+      assert.throws(()=>c.service.change('E',request({damage:0,kills:7},{[field]:value}),actor),{status:409},`${field}: ${String(value)}`);
+      unchanged(c);
+    }
+  });
+}
+test('malformed locator cannot repair a historical overflow or append an audit',t=>{
+  const c=setup(t);
+  assert.throws(()=>c.service.change('E',request({damage:0},{index:'0'}),actor),/Choose a completed fixture/);
+  unchanged(c);
+});
+test('numeric metric locators including zero and nonzero update only the selected fixture',t=>{
+  const c=setup(t,{second:0});const before=c.service.read('E');
+  const first=c.service.change('E',request({damage:M,kills:7},{roundIndex:0,index:0}),actor);
+  assert.deepEqual(first.state.rounds[0][0].metricsA,{damage:M,kills:7});
+  assert.deepEqual(first.state.rounds[0][1],before.state.rounds[0][1]);
+  assert.deepEqual(first.state.rounds[1],before.state.rounds[1]);
+  const second=c.service.change('E',request({damage:0,kills:5},{revision:2,index:1}),actor);
+  assert.deepEqual(second.state.rounds[1][1].metricsA,{damage:0,kills:5});
+  assert.deepEqual(second.state.rounds[1][0],first.state.rounds[1][0]);
+  assert.deepEqual(second.state.rounds[0],first.state.rounds[0]);
+  assert.equal(second.revision,3);
+  assert.equal(c.db.prepare('SELECT count(*) AS n FROM admin_audit_events').get().n,2);
+});
+function withOpenRound(t) {
+  const c=setup(t,{second:0});const state=JSON.parse(c.prior);
+  state.rounds.push(['A','B'].map(a=>({a,b:null,lane:'individual',bye:false,outcome:null,pointsA:null,pointsB:null})));
+  c.db.prepare('INSERT INTO published_fixture_revisions VALUES(?,?,?)').run('E',2,JSON.stringify(state));
+  return c;
+}
+function outcomeRequest(index,revision=2) {
+  return {action:'result',revision,index,outcome:'a',pointsA:1,pointsB:null,forfeit:false,reason:'Reviewed outcome'};
+}
+test('outcome mutation rejects malformed locators without changing the open round or audit',t=>{
+  const c=withOpenRound(t);const prior=revisions(c.db);
+  for(const index of invalidLocators) {
+    assert.throws(()=>c.service.change('E',outcomeRequest(index),actor),{status:409},String(index));
+    assert.deepEqual(revisions(c.db),prior);
+    assert.equal(c.db.prepare('SELECT count(*) AS n FROM admin_audit_events').get().n,0);
+    assert.equal(c.db.isTransaction,false);
+  }
+});
+test('numeric outcome locators update the intended fixture and preserve prior history',t=>{
+  const c=withOpenRound(t);const before=c.service.read('E');const prior=revisions(c.db);
+  const first=c.service.change('E',outcomeRequest(0),actor);
+  assert.equal(first.state.rounds[2][0].outcome,'a');
+  assert.deepEqual(first.state.rounds[2][1],before.state.rounds[2][1]);
+  const second=c.service.change('E',outcomeRequest(1,3),actor);
+  assert.equal(second.state.rounds[2][1].outcome,'a');
+  assert.deepEqual(second.state.rounds[2][0],first.state.rounds[2][0]);
+  assert.deepEqual(revisions(c.db).slice(0,2),prior);
+  assert.equal(c.db.prepare('SELECT count(*) AS n FROM admin_audit_events').get().n,2);
+});

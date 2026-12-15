@@ -140,7 +140,9 @@ function checkedMetricState(state) {
 }
 
 export function recordFixtureOutcome(state, input) {
-  const match = state.rounds.at(-1)?.[input.index];
+  const round = state.rounds.at(-1);
+  if (!integer(input?.index,0,(round?.length??0)-1)) reject('Select an unresolved fixture from the current round.');
+  const match = round[input.index];
   if (!match || match.bye || match.outcome) reject('Select an unresolved fixture from the current round.');
   const stage = state.policy.stages[state.stageIndex];
   const elimination = stage.format.endsWith('_elimination');
@@ -158,7 +160,10 @@ export function recordFixtureOutcome(state, input) {
 }
 
 export function recordFixtureTiebreakMetrics(state, input) {
-  const match = state.rounds[input.roundIndex]?.[input.index];
+  if (!integer(input?.roundIndex,0,state.rounds.length-1)) reject('Choose a completed fixture that uses the fixed tiebreaker order.');
+  const round = state.rounds[input.roundIndex];
+  if (!integer(input.index,0,(round?.length??0)-1)) reject('Choose a completed fixture that uses the fixed tiebreaker order.');
+  const match = round[input.index];
   if (!match?.outcome || match.bye || !FIXED_METRIC_TIEBREAKS.includes(state.policy.tiebreaks[0])) {
     reject('Choose a completed fixture that uses the fixed tiebreaker order.');
   }
