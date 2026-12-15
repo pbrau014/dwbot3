@@ -125,7 +125,7 @@ export function createParticipantManualMetricClaimsRepository({ db, adminAudit =
     if (!localReview && (role?.event_role !== 'administrator' || admin?.discord_user_id !== actor.identity)) throw Object.assign(new Error('A verified event administrator is required.'), { code: 'not_authorized' });
     db.exec('BEGIN IMMEDIATE');
     try {
-      const prior = db.prepare('SELECT review_state,reviewer_identity,reviewed_at,reason FROM participant_manual_metric_claim_reviews WHERE claim_id=?').get(claimId);
+      const prior = db.prepare('SELECT review_state,reviewer_identity,reviewed_at,reason,source_comparison_reviewed FROM participant_manual_metric_claim_reviews WHERE claim_id=?').get(claimId);
       if (prior) {
         const same = prior.review_state === decision && prior.reviewer_identity === actor.identity && prior.reason === reason.trim() && Boolean(prior.source_comparison_reviewed) === sourceComparisonReviewed;
         if (!same) throw Object.assign(new Error('This claim already has a review decision.'), { code: 'claim_already_reviewed' });

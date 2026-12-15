@@ -254,3 +254,31 @@ test('manual metric claims reject values outside the host allowlist and malforme
     assert.equal(opened.db.prepare('SELECT COUNT(*) AS count FROM participant_manual_metric_claims').get().count, 0);
   });
 });
+
+for (const verified of [true, false]) {
+  test('manual claim review preserves exact source comparison flag on retry: ' + verified, async () => {
+    await withDatabase(async (opened) => {
+      const claims = opened.repositories.participantManualMetricClaims;
+      claims.recordClaims({ eventId: 'event', participantId: 'pilot', submissionId: 'sub1',
+        values: { damage: 0 }, requiredMetrics: ['damage'], allowedMetrics: ['damage'],
+        actorIdentity: '12345678901234567', reason: 'Synthetic score claim.',
+        requestId: 'act_0123456789abcdef0123456789abcdef', idempotencyKey: 'synthetic-review-retry-01',
+        requestHash: 'd'.repeat(64), enteredAt: now });
+      const [claim] = claims.listReviewQueue({ eventId: 'event' });
+      const request = { claimId: claim.claimId, decision: 'accepted_for_score',
+        actor: { role: 'administrator', identity: '12345678901234568', participantId: 'admin' },
+        reason: 'Synthetic source comparison decision.', reviewedAt: now, sourceComparisonReviewed: verified };
+      const first = claims.reviewClaim(request);
+      assert.equal(first.reused, false);
+      assert.equal(first.sourceComparisonReviewed, verified);
+      assert.deepEqual(claims.reviewClaim(request), { ...first, reused: true });
+      assert.throws(() => claims.reviewClaim({ ...request, sourceComparisonReviewed: !verified }), { code: 'claim_already_reviewed' });
+      assert.throws(() => claims.reviewClaim({ ...request, actor: { ...request.actor, identity: '12345678901234569' } }), { code: 'not_authorized' });
+      const row = opened.db.prepare('SELECT source_comparison_reviewed FROM participant_manual_metric_claim_reviews WHERE claim_id=?').get(claim.claimId);
+      assert.equal(row.source_comparison_reviewed, verified ? 1 : 0);
+      assert.equal(claims.listReviewQueue({ eventId: 'event' })[0].sourceComparisonReviewed, verified);
+      assert.equal(opened.db.prepare("SELECT count(*) AS n FROM admin_audit_events WHERE action='participant.manual_metric_claim.review' AND target_id=?").get(claim.claimId).n, 1);
+      assert.equal(opened.db.isTransaction, false);
+    });
+  });
+}
