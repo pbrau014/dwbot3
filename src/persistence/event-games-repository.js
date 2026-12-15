@@ -1,9 +1,9 @@
 import { matchesCurrentRoundEvidence, commonRoundEvidence, computeRoundAssignmentSha256, readRoundPolicySha256 } from './round-evidence-receipt.js';
 import { fourNightScoringRosterPredicate } from './scoring-roster.js';
 import { inspectRequiredReplay, inspectRequiredScreenshot, inspectRetainedPythonLog } from './physical-evidence-integrity.js';
-import { captureGameOpeningSnapshot } from './game-opening-snapshot.js';
+import { captureGameOpeningSnapshot, readGameOpeningSnapshot } from './game-opening-snapshot.js';
 import { resolveRoundOpeningAuthority, readClosedRoundOpeningAuthority, matchesRoundOpeningInputs } from './round-opening-authority.js';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { validateScoringGovernance } from '../scoring/governance.js';
 import { logScoreSourcePath, resolveMetricCollectionPolicyForNight, scoringFormulaKindForMetric } from '../scoring/metric-catalog.js';
 const ID=/^[A-Za-z0-9_-]{1,80}$/;
@@ -80,14 +80,35 @@ export function createEventGamesRepository({db,adminAudit,artifactsPath}) {
  }
  function setOccurrenceEvidencePolicy({gameId,items,actor,reason,updatedAt=new Date().toISOString()}) {
   const ids=['personal_score','team_score','detailed_report','credits_xp','replay','python_log'];
-  if(actor?.role!=='administrator'||!ID.test(gameId||'')||!utc(updatedAt)||typeof reason!=='string'||!reason.trim()||reason.length>500||!Array.isArray(items)||items.length!==ids.length)throw new Error('Invalid occurrence evidence policy.');
+  if(actor?.role!=='administrator'||typeof actor.identity!=='string'||!actor.identity.trim()||actor.identity.length>100||!ID.test(gameId||'')||!utc(updatedAt)||typeof reason!=='string'||!reason.trim()||reason.length>500||!Array.isArray(items)||items.length!==ids.length)throw new Error('Invalid occurrence evidence policy.');
   const map=new Map(items.map(item=>[item?.id,item?.status]));
   if(map.size!==ids.length||ids.some(id=>!['required','optional','not_collected'].includes(map.get(id))))throw new Error('Occurrence evidence policy must define all six evidence items.');
   const normalized=ids.map(id=>({id,status:map.get(id)}));
   db.exec('BEGIN IMMEDIATE');
   try{
-   const game=db.prepare('SELECT game_id,event_id FROM event_games WHERE game_id=?').get(gameId);if(!game)throw new Error('Occurrence not found.');
-   const before=getOccurrenceEvidencePolicy({gameId});const version=(before?.policyVersion||0)+1;
+   const game=db.prepare(`SELECT g.game_id,g.event_id,g.status,g.event_configuration_id,c.configuration_json,c.configuration_sha256,k.artifact_sha256
+    FROM event_games g JOIN event_configuration_versions c ON c.event_configuration_id=g.event_configuration_id AND c.event_id=g.event_id
+    LEFT JOIN organizer_setup_readiness_confirmations k ON k.confirmation_id=c.setup_confirmation_id WHERE g.game_id=?`).get(gameId);
+   if(!game||typeof game.configuration_json!=='string'||!/^[a-f0-9]{64}$/.test(game.configuration_sha256||'')||
+      createHash('sha256').update(game.configuration_json).digest('hex')!==game.configuration_sha256||game.artifact_sha256!==game.configuration_sha256)throw new Error('Occurrence requires a verified confirmed configuration.');
+   const policy=JSON.parse(game.configuration_json)?.rulePackage?.evidenceCollectionPolicy;
+   const validItems=value=>Array.isArray(value)&&value.length===ids.length&&new Set(value.map(item=>item?.id)).size===ids.length&&
+     value.every(item=>ids.includes(item?.id)&&['required','optional','not_collected'].includes(item.status));
+   if(policy?.schemaVersion!==1||policy.scope!=='per_occurrence_override'||policy.status!=='host_selected_policy_occurrence_enforced'||!validItems(policy.items))throw new Error('Occurrence override requires a complete confirmed per-occurrence policy.');
+   const before=getOccurrenceEvidencePolicy({gameId});
+   if(before.policyVersion!==null&&(!Number.isSafeInteger(before.policyVersion)||before.policyVersion<1||!validItems(before.items)))throw new Error('Stored occurrence policy is invalid.');
+   const opening=readGameOpeningSnapshot({db,eventId:game.event_id,gameId});
+   const identical=before.policyVersion!==null&&JSON.stringify(before.items)===JSON.stringify(normalized);
+   if(game.status==='planned'){
+    if(opening)throw new Error('Occurrence already has an opening snapshot.');
+   }else if(['open','closed'].includes(game.status)){
+    const snapshot=opening?.snapshot;
+    if(!snapshot||snapshot.configurationId!==game.event_configuration_id||snapshot.configurationSha256!==game.configuration_sha256||
+       !identical||JSON.stringify(snapshot.occurrencePolicy)!==JSON.stringify({version:before.policyVersion,items:before.items}))throw new Error('Occurrence evidence policy is frozen or unverified.');
+   }else throw new Error('Occurrence evidence policy cannot be changed.');
+   if(identical){db.exec('COMMIT');return Object.freeze({gameId,policyVersion:before.policyVersion,items:Object.freeze(normalized.map(Object.freeze)),reused:true});}
+   const version=(before.policyVersion||0)+1;
+   if(!Number.isSafeInteger(version))throw new Error('Occurrence policy version is invalid.');
    db.prepare('INSERT INTO event_game_evidence_policies(game_id,statuses_json,policy_version,updated_by,updated_at,reason) VALUES(?,?,?,?,?,?) ON CONFLICT(game_id) DO UPDATE SET statuses_json=excluded.statuses_json,policy_version=excluded.policy_version,updated_by=excluded.updated_by,updated_at=excluded.updated_at,reason=excluded.reason')
     .run(gameId,JSON.stringify(normalized),version,actor.identity,updatedAt,reason.trim());
    adminAudit.insertInTransaction({actor,action:'event.game.evidence_policy',targetType:'event_game',targetId:gameId,occurredAt:updatedAt,before:before?{items:before.items,policyVersion:before.policyVersion}:null,after:{items:normalized,policyVersion:version,reason:reason.trim()}});

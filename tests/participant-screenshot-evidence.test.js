@@ -121,7 +121,7 @@ function atomicInput(uploadId) {
     privacyAcknowledged:true,relatedSubmissionId:'replay1'};
 }
 
-function occurrenceFixture(opened) {
+function occurrenceFixture(opened,{planned=false}={}) {
   const db=opened.db;
   const config=JSON.stringify({rulePackage:{evidenceCollectionPolicy:{schemaVersion:1,scope:'per_occurrence_override',status:'host_selected_policy_occurrence_enforced',items:eventEvidenceItems}}});
   const hash=createHash('sha256').update(config).digest('hex');
@@ -129,9 +129,9 @@ function occurrenceFixture(opened) {
   db.prepare("INSERT INTO organizer_setup_reviews(review_id,setup_draft_id,draft_revision,registry_version,source_rule_catalog_version,artifact_sha256,decision,reviewer_identity,reviewed_at) VALUES('shot-review','shot-draft',1,'v1','v1',?,'approved_for_prerequisites','synthetic-admin',?)").run(hash,now);
   db.prepare("INSERT INTO organizer_setup_readiness_confirmations(confirmation_id,setup_draft_id,draft_revision,registry_version,source_rule_catalog_version,artifact_sha256,review_id,readiness_fingerprint,confirmed_by,confirmed_at) VALUES('shot-confirmation','shot-draft',1,'v1','v1',?,'shot-review',?,'synthetic-admin',?)").run(hash,hash,now);
   db.prepare("INSERT INTO event_configuration_versions(event_configuration_id,event_id,configuration_version,setup_confirmation_id,configuration_json,configuration_sha256,activated_by,activated_at,amendment_reason) VALUES('shot-config','e1',1,'shot-confirmation',?,?,'synthetic-admin',?,'Synthetic configuration')").run(config,hash,now);
-  db.prepare("INSERT INTO event_games(game_id,event_id,event_configuration_id,round_number,game_number,score_kind,starts_at,ends_at,map_name,battle_mode,status,created_at,primary_metric) VALUES('game1','e1','shot-config',1,1,'damage',?,?,'Synthetic map','training','open',?,'damage')").run(now,'2026-11-12T13:00:00.000Z',now);
+  db.prepare("INSERT INTO event_games(game_id,event_id,event_configuration_id,round_number,game_number,score_kind,starts_at,ends_at,map_name,battle_mode,status,created_at,primary_metric) VALUES('game1','e1','shot-config',1,1,'damage',?,?,'Synthetic map','training',?,?,'damage')").run(now,'2026-11-12T13:00:00.000Z',planned?'planned':'open',now);
   db.prepare("INSERT INTO event_game_evidence_policies(game_id,statuses_json,policy_version,updated_by,updated_at,reason) VALUES('game1',?,1,'synthetic-admin',?,'Synthetic occurrence policy')").run(JSON.stringify(eventEvidenceItems),now);
-  db.prepare("INSERT INTO evidence_occurrence_links(evidence_submission_id,event_id,participant_id,game_id,evidence_kind,evidence_category,association_method,associated_by,associated_at,reason) VALUES('replay1','e1','p1','game1','replay_python_log','replay_python_log','participant_selected','p1',?,'Synthetic prior replay link')").run(now);
+  if(!planned)db.prepare("INSERT INTO evidence_occurrence_links(evidence_submission_id,event_id,participant_id,game_id,evidence_kind,evidence_category,association_method,associated_by,associated_at,reason) VALUES('replay1','e1','p1','game1','replay_python_log','replay_python_log','participant_selected','p1',?,'Synthetic prior replay link')").run(now);
 }
 
 test('screenshot late association failure rolls back actual migrated persistence and permits same-ID retry',async()=>{
@@ -192,5 +192,27 @@ test('historical failed screenshot metadata cannot be returned as a successful d
     assert.deepEqual(screenshotCounts(opened.db),before);
     assert.equal(opened.db.prepare('SELECT status FROM submissions WHERE submission_id=?').get(receipt.submissionId).status,'failed');
     assert.equal(opened.db.isTransaction,false);
+  });
+});
+
+
+test('confirmed occurrence policy is versioned before opening and frozen across actual migrated opening and closing',async()=>{
+  await withScreenshotFixture(async({opened})=>{
+    occurrenceFixture(opened,{planned:true});
+    const db=opened.db,games=opened.repositories.eventGames,actor={role:'administrator',identity:'synthetic-admin'};
+    const changed=eventEvidenceItems.map(item=>item.id==='credits_xp'?{...item,status:'optional'}:item);
+    const save=items=>games.setOccurrenceEvidencePolicy({gameId:'game1',items,actor,reason:'Synthetic policy amendment',updatedAt:now});
+    const auditCount=()=>db.prepare("SELECT COUNT(*) AS n FROM admin_audit_events WHERE action='event.game.evidence_policy'").get().n;
+    const state=()=>JSON.stringify([db.prepare('SELECT * FROM event_game_evidence_policies').all(),db.prepare('SELECT * FROM game_opening_snapshots').all(),auditCount()]);
+    assert.equal(save(changed).policyVersion,2);
+    const before=state();assert.equal(save([...changed].reverse()).reused,true);assert.equal(state(),before);assert.equal(auditCount(),1);
+    for(const status of ['open','closed']){
+      games.transition({gameId:'game1',nextStatus:status,actor,reason:'Synthetic transition',occurredAt:now});
+      const frozen=state();assert.equal(save(changed).policyVersion,2);assert.equal(save(changed).reused,true);assert.equal(state(),frozen);
+      assert.throws(()=>save(eventEvidenceItems),/frozen or unverified/);assert.equal(state(),frozen);assert.equal(db.isTransaction,false);
+    }
+    const snapshot=JSON.parse(db.prepare("SELECT snapshot_json FROM game_opening_snapshots WHERE game_id='game1'").get().snapshot_json);
+    assert.deepEqual(snapshot.occurrencePolicy,{version:2,items:changed});
+    assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(),[]);
   });
 });
