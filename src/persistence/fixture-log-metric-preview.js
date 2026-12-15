@@ -7,10 +7,10 @@ const validHash = value => typeof value === 'string' && HASH.test(value);
 const same = (a,b) => JSON.stringify(a) === JSON.stringify(b);
 
 // Internal read-only candidate preview. All identities/rosters come from the
-// database and current arena-bound reader, not caller-supplied metric values.
-// It does not verify physical files, satisfy evidence policies, authorize a
-// team scoreboard, or modify official fixture revisions or manual corrections.
-export function createFixtureLogMetricPreview({db,fixedMetrics,readOpeningSnapshot,inspectArenaBound}) {
+// database and trusted policy-bound reader, not caller-supplied metric values.
+// Each selected contribution requires physical and frozen policy authority.
+// This does not authorize a team scoreboard or modify official fixture revisions.
+export function createFixtureLogMetricPreview({db,fixedMetrics,readOpeningSnapshot,inspectPolicyBound}) {
   return function preview({eventId,fixtureKey,expectedRevision}={}) {
     if (!db.isTransaction) fail('transaction_required');
     if (!validId(eventId) || !validHash(fixtureKey) || !Number.isSafeInteger(expectedRevision) || expectedRevision<1) fail('invalid_fixture_identity');
@@ -60,14 +60,16 @@ export function createFixtureLogMetricPreview({db,fixedMetrics,readOpeningSnapsh
           const selected=fields.all(record.recordId,metric);
           if (selected.length>1) fail('ambiguous_metric_selection');
           if (!selected[0]?.candidateId) continue;
-          const result=inspectArenaBound({eventId,gameId:g.gameId,fixtureKey,expectedRevision,submissionId,recordId:record.recordId,metric});
+          if (typeof inspectPolicyBound!=='function') fail('fixture_policy_authority_unavailable');
+          const result=inspectPolicyBound({eventId,gameId:g.gameId,fixtureKey,expectedRevision,submissionId,recordId:record.recordId,metric});
           if (!result || result.eventId!==eventId || result.gameId!==g.gameId || result.fixtureKey!==fixtureKey || result.currentRevision!==expectedRevision || result.configurationId!==g.configurationId || result.openingSnapshotSha256!==opening.snapshotSha256 || result.participantId!==member.participantId || result.side!==member.side || result.measurementScope!=='participant' || result.submissionId!==submissionId || result.recordId!==record.recordId || result.selectedAt!==record.selectedAt || result.candidateId!==selected[0].candidateId || result.metric!==metric) fail('fixture_metric_scope_conflict');
           if (!Number.isSafeInteger(result.value) || result.value<0 || !validHash(result.arenaBoundRevision) || typeof result.arenaUniqueId!=='string' || !/^\d{1,40}$/.test(result.arenaUniqueId) || /^0+$/.test(result.arenaUniqueId)) fail('invalid_fixture_metric');
+          if (!validHash(result.physicalArenaBoundRevision) || !validHash(result.policyBoundRevision)) fail('fixture_policy_authority_unavailable');
           const canonicalArena=result.arenaUniqueId.replace(/^0+/,'');
           if (arena!==null && arena!==canonicalArena || arenaOwners.has(canonicalArena) && arenaOwners.get(canonicalArena)!==g.gameId) fail('fixture_arena_conflict');
           arena=canonicalArena;arenaOwners.set(arena,g.gameId);
           contribution.values.set(metric,result.value);
-          receipts.push(Object.freeze({gameId:g.gameId,participantId:member.participantId,submissionId,recordId:record.recordId,metric,value:result.value,selectedAt:record.selectedAt,candidateId:result.candidateId,arenaUniqueId:canonicalArena,arenaBoundRevision:result.arenaBoundRevision}));
+          receipts.push(Object.freeze({gameId:g.gameId,participantId:member.participantId,submissionId,recordId:record.recordId,metric,value:result.value,selectedAt:record.selectedAt,candidateId:result.candidateId,arenaUniqueId:canonicalArena,arenaBoundRevision:result.arenaBoundRevision,physicalArenaBoundRevision:result.physicalArenaBoundRevision,policyBoundRevision:result.policyBoundRevision}));
         }
       }
     }
@@ -83,8 +85,11 @@ export function createFixtureLogMetricPreview({db,fixedMetrics,readOpeningSnapsh
       }
       sideTotals[side]=Object.freeze(totals);
     }
+    const expectedReceipts=[...expected.values()].reduce((count,contributions)=>count+contributions.length*LOG_METRICS.length,0);
+    // Completeness here is limited to expected contributions from bound games.
+    const completeEvidence=expectedReceipts>0 && receipts.length===expectedReceipts;
     return Object.freeze({eventId,fixtureKey,revision:expectedRevision,status:'review_required',official:false,
       sideTotals:Object.freeze(sideTotals),receipts:Object.freeze(receipts),unqualifiedMetrics:Object.freeze(fixedMetrics.filter(m=>!LOG_METRICS.includes(m))),
-      blockers:Object.freeze(['physical_evidence_not_revalidated','evidence_policy_not_approved','actual_playing_roster_not_verified','complete_fixture_schedule_not_verified','manual_and_team_authority_not_reconciled'])});
+      blockers:Object.freeze([...(completeEvidence?[]:['physical_evidence_not_revalidated','evidence_policy_not_approved']),'actual_playing_roster_not_verified','complete_fixture_schedule_not_verified','manual_and_team_authority_not_reconciled'])});
   };
 }

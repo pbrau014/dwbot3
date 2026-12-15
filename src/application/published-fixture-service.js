@@ -3,12 +3,13 @@ import { advanceFixtureStage, initialSeeds, publishedFixturePolicy, recordFixtur
 import { FIXED_METRIC_TIEBREAKS, fixtureStandings } from '../domain/fixture-standings.js';
 import { readGameOpeningSnapshot } from '../persistence/game-opening-snapshot.js';
 import { createFixtureLogMetricPreview } from '../persistence/fixture-log-metric-preview.js';
+import { createFixtureLogPolicyAuthority } from '../persistence/fixture-log-policy-authority.js';
 import { createFixtureBindingRepository } from '../persistence/fixture-binding-repository.js';
 import { createAcceptedFixtureResultReader } from '../persistence/accepted-fixture-result-reader.js';
 import { createAcceptedPythonLogProvenanceReader } from '../persistence/accepted-python-log-provenance.js';
 import { fourNightScoringRosterPredicate } from '../persistence/scoring-roster.js';
 
-export function createPublishedFixtureService({db}) {
+export function createPublishedFixtureService({db,artifactsPath}) {
   const latest=db.prepare('SELECT revision,state_json FROM published_fixture_revisions WHERE event_id=? ORDER BY revision DESC LIMIT 1');
   const published=db.prepare(`SELECT configuration_json FROM event_configuration_versions
     WHERE event_id=? ORDER BY configuration_version DESC,event_configuration_id DESC LIMIT 1`);
@@ -46,18 +47,24 @@ export function createPublishedFixtureService({db}) {
   function verifyOpeningBoundResult(input) { return acceptedResults().verifyOpeningBound(input); }
   let logProvenanceReader;
   function logProvenance() {
-    logProvenanceReader ??= createAcceptedPythonLogProvenanceReader({db,inspectOpeningBound:inspectOpeningBoundResult});
+    logProvenanceReader ??= createAcceptedPythonLogProvenanceReader({db,artifactsPath,inspectOpeningBound:inspectOpeningBoundResult});
     return logProvenanceReader;
   }
   function inspectOpeningBoundLogMetric(input) { return logProvenance().inspect(input); }
   function verifyOpeningBoundLogMetric(input) { return logProvenance().verify(input); }
   function inspectArenaBoundLogMetric(input) { return logProvenance().inspectArenaBound(input); }
   function verifyArenaBoundLogMetric(input) { return logProvenance().verifyArenaBound(input); }
+  let policyAuthorityReader;
+  function inspectPolicyBoundLogMetric(input) {
+    policyAuthorityReader ??= createFixtureLogPolicyAuthority({db,artifactsPath,
+      inspectPhysicalArenaBound:request=>logProvenance().inspectPhysicalArenaBound(request)});
+    return policyAuthorityReader.inspect(input);
+  }
   // Transaction-owned internal review only; never route this directly to the
   // public standings or use it as authority for official fixture mutation.
   const previewAcceptedLogMetrics=createFixtureLogMetricPreview({
     db,fixedMetrics:FIXED_METRIC_TIEBREAKS,readOpeningSnapshot:readGameOpeningSnapshot,
-    inspectArenaBound:inspectArenaBoundLogMetric,
+    inspectPolicyBound:inspectPolicyBoundLogMetric,
   });
   function loadRevision(eventId) {
     const row=latest.get(eventId);

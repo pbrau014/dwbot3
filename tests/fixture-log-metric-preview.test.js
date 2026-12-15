@@ -29,11 +29,11 @@ function setup(t) {
       db.prepare('INSERT INTO reconciled_records VALUES(?,?,?)').run(recordId,submissionId,'2026-12-14T00:00:00.000Z');
       for (const metric of ['damage','kills']) {
         db.prepare('INSERT INTO reconciled_fields VALUES(?,?,?)').run(recordId,metric,'L'+recordId+metric);
-        receipts.set(recordId+metric,{eventId:'E',fixtureKey:key,gameId,configurationId:'C',currentRevision:3,openingSnapshotSha256:hash,participantId,submissionId,recordId,selectedAt:'2026-12-14T00:00:00.000Z',candidateId:'L'+recordId+metric,metric,side:j===2?'b':'a',measurementScope:'participant',arenaUniqueId:String(i+1),arenaBoundRevision:hash,value:metric==='kills'?0:(i+1)*10+j});
+        receipts.set(recordId+metric,{eventId:'E',fixtureKey:key,gameId,configurationId:'C',currentRevision:3,openingSnapshotSha256:hash,participantId,submissionId,recordId,selectedAt:'2026-12-14T00:00:00.000Z',candidateId:'L'+recordId+metric,metric,side:j===2?'b':'a',measurementScope:'participant',arenaUniqueId:String(i+1),arenaBoundRevision:hash,physicalArenaBoundRevision:hash,policyBoundRevision:hash,value:metric==='kills'?0:(i+1)*10+j});
       }
     }
   }
-  const preview = createFixtureLogMetricPreview({db,fixedMetrics:fixed,readOpeningSnapshot:({gameId})=>({snapshot:{eventId:'E',gameId,configurationId:'C',fixtureKeys:[key],roster},snapshotSha256:hash}),inspectArenaBound:({recordId,metric})=>receipts.get(recordId+metric)});
+  const preview = createFixtureLogMetricPreview({db,fixedMetrics:fixed,readOpeningSnapshot:({gameId})=>({snapshot:{eventId:'E',gameId,configurationId:'C',fixtureKeys:[key],roster},snapshotSha256:hash}),inspectPolicyBound:({recordId,metric})=>receipts.get(recordId+metric)});
   const request = {eventId:'E',fixtureKey:key,expectedRevision:3};
   return {db,preview,request,receipts,roster,state};
 }

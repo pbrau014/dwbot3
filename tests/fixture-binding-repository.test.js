@@ -1,7 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
-import { readFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
 import { captureGameOpeningSnapshot } from '../src/persistence/game-opening-snapshot.js';
 import { createFixtureBindingRepository } from '../src/persistence/fixture-binding-repository.js';
 import { createPublishedFixtureService } from '../src/application/published-fixture-service.js';
@@ -341,4 +344,66 @@ test('fixture service exposes only a transaction-owned accepted log preview with
  assert.throws(()=>tx(()=>service.previewAcceptedLogMetrics(input)),{code:'fixture_games_unavailable'});
  assert.equal(service.read('E').revision,2);
  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM published_fixture_revisions').get().n,2);
+});
+
+test('fixture service preview requires the trusted physical store and frozen policy for selected metrics',t=>{
+ const {db,tx,input,add,match}=acceptedSetup(t);
+ const root=mkdtempSync(join(tmpdir(),'dwbot-fixture-preview-'));
+ t.after(()=>rmSync(root,{recursive:true,force:true}));
+ const digest=value=>createHash('sha256').update(value).digest('hex');
+ const put=(key,value)=>{
+   const file=join(root,key);mkdirSync(dirname(file),{recursive:true});writeFileSync(file,value);
+   return {file,key,sha256:digest(value),length:Buffer.byteLength(value)};
+ };
+ const log=put('participant-logs/S/selected.log','synthetic selected log');
+ const replay=put('replays/AA/AA1.wowsreplay','synthetic replay');
+ const items=['personal_score','team_score','detailed_report','credits_xp','replay','python_log'].map(id=>({id,status:'optional'}));
+ const configuration=JSON.parse(db.prepare("SELECT configuration_json FROM event_configuration_versions WHERE event_configuration_id='C'").get().configuration_json);
+ configuration.rulePackage.evidenceCollectionPolicy={schemaVersion:1,scope:'per_occurrence_override',status:'host_selected_policy_occurrence_enforced',items};
+ const configJson=JSON.stringify(configuration),configHash=digest(configJson);
+ // Establish the actual frozen opening with the approved configuration in this
+ // minimal schema fixture, before any selected contribution is reviewed.
+ db.exec(`ALTER TABLE event_configuration_versions ADD COLUMN setup_confirmation_id TEXT;
+ CREATE TABLE organizer_setup_readiness_confirmations(confirmation_id TEXT PRIMARY KEY,artifact_sha256 TEXT);
+ CREATE TABLE python_log_field_candidates(candidate_id TEXT,submission_id TEXT,field_code TEXT,normalized_value_json TEXT,raw_value_json TEXT,unit TEXT,source_path TEXT,source_line_number INTEGER,candidate_status TEXT,parser_version TEXT,mapping_version TEXT,arena_unique_id TEXT,evidence_id TEXT,evidence_sha256 TEXT,event_configuration_id TEXT,event_configuration_version INTEGER,event_configuration_sha256 TEXT,client_build TEXT,client_build_status TEXT);
+ CREATE TABLE evidence_records(evidence_id TEXT,submission_id TEXT,evidence_type TEXT,content_sha256 TEXT,deletion_state TEXT,storage_key TEXT,byte_length INTEGER);
+ CREATE TABLE evidence_occurrence_links(evidence_submission_id TEXT,event_id TEXT,participant_id TEXT,game_id TEXT,evidence_kind TEXT,evidence_category TEXT,association_method TEXT,associated_at TEXT);
+ CREATE TABLE replay_artifacts(replay_artifact_id TEXT,submission_id TEXT,sha256 TEXT,deletion_state TEXT,storage_key TEXT,byte_length INTEGER);
+ CREATE TABLE replay_parse_runs(replay_run_id TEXT,replay_artifact_id TEXT,metadata_json TEXT,output_sha256 TEXT,output_byte_length INTEGER);
+ CREATE TABLE replay_identity_reviews(identity_review_id TEXT,replay_run_id TEXT,participant_id TEXT,verification_status TEXT,verification_method TEXT,game_account_link_id TEXT,replay_account_db_id TEXT,verified_at TEXT);
+ CREATE TABLE participant_game_accounts(game_account_link_id TEXT,participant_id TEXT,account_db_id TEXT,realm TEXT,revoked_at TEXT,verified_at TEXT);
+ UPDATE event_games SET status='planned' WHERE game_id='G';
+ UPDATE reconciled_fields SET selected_replay_candidate_id=NULL,selected_python_log_candidate_id='L' WHERE record_id='R1';
+ INSERT INTO evidence_occurrence_links VALUES('S','E','P','G','replay_python_log','replay_python_log','participant_selected','2026-12-14T19:00:00.000Z');
+ INSERT INTO replay_identity_reviews VALUES('I','run-1','P','confirmed','automatic_roster_match','AC','123','2026-12-14T19:00:00.000Z');
+ INSERT INTO participant_game_accounts VALUES('AC','P','123','NA',NULL,'2026-12-14T18:00:00.000Z');`);
+ db.prepare("UPDATE event_configuration_versions SET configuration_json=?,configuration_sha256=?,setup_confirmation_id='CONF' WHERE event_configuration_id='C'").run(configJson,configHash);
+ db.prepare("INSERT INTO organizer_setup_readiness_confirmations VALUES('CONF',?)").run(configHash);
+ db.prepare("UPDATE event_game_evidence_policies SET statuses_json=? WHERE game_id='G'").run(JSON.stringify(items));
+ tx(()=>{captureGameOpeningSnapshot({db,eventId:'E',gameId:'G',openedAt:'2026-12-14T19:00:00.000Z'});db.exec("UPDATE event_games SET status='open' WHERE game_id='G'");});
+ db.exec("UPDATE event_games SET status='closed' WHERE game_id='G'");
+ add(4,[[{...match,outcome:'a'}]]);
+ db.prepare("INSERT INTO evidence_records VALUES('EV','S','participant_python_log',?,'present',?,?)").run(log.sha256,log.key,log.length);
+ db.prepare("INSERT INTO replay_artifacts VALUES('AA1','S',?,'present',?,?)").run(replay.sha256,replay.key,replay.length);
+ db.prepare("INSERT INTO python_log_field_candidates VALUES('L','S','damage','0','0','damage','data.damage',1,'mapped','1','python-log-crosswalk-2026-11-12.v1','42','EV',?,'C',1,?,NULL,'unavailable')").run(log.sha256,configHash);
+ const metadata={arenaUniqueId:'42',eventConfigurationId:'C',eventConfigurationVersion:1,eventConfigurationSha256:configHash,
+   scheduledGameAssessment:{matches:true,matchingGameCount:1,matchedGameId:'G'},replayIdentity:{realm:'NA',accountDbId:'123'},
+   participantPythonLogCorrelation:{status:'matched',matchCount:1,expectedArenaUniqueId:'42',mappingVersion:'python-log-crosswalk-2026-11-12.v1',
+     parser:{name:'dwbot-python-log-structural',version:'1'},source:{sha256:log.sha256},candidatePaths:['data.damage'],
+     replayMetadataAnchor:{method:'arena-id-only',parser:{name:'wows-replay-parser',version:'0.1.4'}}}};
+ db.prepare("INSERT INTO replay_parse_runs VALUES('run-1','AA1',?,?,10)").run(JSON.stringify(metadata),digest('synthetic output'));
+ const request={eventId:'E',fixtureKey:input.fixtureKey,expectedRevision:4};
+ const service=createPublishedFixtureService({db,artifactsPath:root});
+ const withoutStore=createPublishedFixtureService({db});
+ assert.throws(()=>tx(()=>withoutStore.previewAcceptedLogMetrics(request)),{code:'selected_log_physical_evidence_unavailable'});
+ const result=tx(()=>service.previewAcceptedLogMetrics(request));
+ assert.deepEqual(result.sideTotals,{a:{damage:0},b:{}});
+ assert.equal(result.official,false);assert.equal(result.receipts.length,1);
+ assert.match(result.receipts[0].policyBoundRevision,/^[a-f0-9]{64}$/);
+ assert.match(result.receipts[0].physicalArenaBoundRevision,/^[a-f0-9]{64}$/);
+ assert.ok(result.blockers.includes('complete_fixture_schedule_not_verified'));
+ writeFileSync(log.file,'x'.repeat(log.length));
+ assert.throws(()=>tx(()=>service.previewAcceptedLogMetrics(request)),{code:'selected_log_physical_evidence_unavailable'});
+ assert.equal(db.prepare('SELECT count(*) n FROM published_fixture_revisions').get().n,4);
+ assert.equal(db.prepare('SELECT count(*) n FROM admin_audit_events').get().n,1);
 });
