@@ -1,13 +1,15 @@
 import { createHash } from 'node:crypto';
+import { inspectRetainedPythonLog, inspectRequiredReplay } from './physical-evidence-integrity.js';
 
 const fail=code=>{throw Object.assign(new Error(code),{code,status:409});};
 const HASH=/^[a-f0-9]{64}$/;
 const canonicalTime=value=>typeof value==='string' && Number.isFinite(Date.parse(value)) && new Date(value).toISOString()===value;
 const fields=Object.freeze({damage:{path:'data.damage',unit:'damage'},kills:{path:'data.shipsKilled',unit:'ships'}});
 
-// Identity/provenance only, not source-file revalidation, policy satisfaction,
-// physical evidence revalidation, team aggregation or approval to write official scores.
-export function createAcceptedPythonLogProvenanceReader({db,inspectOpeningBound}) {
+// Existing identity/provenance readers do not revalidate physical files. The
+// separate physical reader below verifies selected bytes, not policy, team
+// aggregation, decoded output bytes or approval to write official scores.
+export function createAcceptedPythonLogProvenanceReader({db,inspectOpeningBound,artifactsPath}) {
   const selected=db.prepare(`SELECT f.selected_value_json,f.review_state,f.selected_candidate_id,
     f.selected_replay_candidate_id,f.selected_correction_id,
     c.candidate_id,c.submission_id,c.field_code,c.normalized_value_json,c.raw_value_json,c.unit,
@@ -60,7 +62,7 @@ export function createAcceptedPythonLogProvenanceReader({db,inspectOpeningBound}
   }
   // A separate, stricter gate: a retained replay alone cannot prove that the
   // selected log field belongs to the same arena or accepted participant.
-  function inspectArenaBound(input={}) {
+  function readArenaBound(input={}, physical=false) {
     const result=inspect(input);
     const runs=db.prepare(`SELECT r.replay_run_id,r.metadata_json,r.output_sha256,r.output_byte_length,
       a.replay_artifact_id,a.sha256,i.identity_review_id,i.game_account_link_id,i.replay_account_db_id,
@@ -106,7 +108,27 @@ export function createAcceptedPythonLogProvenanceReader({db,inspectOpeningBound}
     const arenaBoundRevision=createHash('sha256').update(JSON.stringify([
       'dwbot3-opening-bound-log-arena-v2',result.provenanceRevision,historicalRun,
     ])).digest('hex');
-    return Object.freeze({...result,replayRunId:run.replay_run_id,arenaBoundRevision});
+    const bound=Object.freeze({...result,replayRunId:run.replay_run_id,arenaBoundRevision});
+    if(!physical)return bound;
+    // Use the verified selected candidate and assigned parse run, never a
+    // caller-supplied hash or a different log satisfying collection policy.
+    const log=inspectRetainedPythonLog({db,artifactsPath,submissionId:result.submissionId,expectedSha256:run.evidence_sha256});
+    if(!log||log.evidenceId!==result.evidenceId||log.sha256!==run.evidence_sha256)fail('selected_log_physical_evidence_unavailable');
+    const replayReceipt=inspectRequiredReplay({db,artifactsPath,submissionId:result.submissionId});
+    if(!replayReceipt||replayReceipt.artifactId!==run.replay_artifact_id||replayReceipt.sha256!==run.sha256)fail('assigned_replay_physical_evidence_unavailable');
+    const physicalEvidence=Object.freeze([log,replayReceipt]);
+    const physicalArenaBoundRevision=createHash('sha256').update(JSON.stringify([
+      'dwbot3-physical-log-arena-v1',arenaBoundRevision,physicalEvidence,
+    ])).digest('hex');
+    return Object.freeze({...bound,physicalEvidence,physicalArenaBoundRevision});
+  }
+  function inspectArenaBound(input={}) { return readArenaBound(input); }
+  function inspectPhysicalArenaBound(input={}) { return readArenaBound(input,true); }
+  function verifyPhysicalArenaBound(input={}) {
+    if(typeof input.expectedPhysicalArenaBoundRevision!=='string'||!HASH.test(input.expectedPhysicalArenaBoundRevision))fail('physical_arena_bound_revision_required');
+    const result=inspectPhysicalArenaBound(input);
+    if(result.physicalArenaBoundRevision!==input.expectedPhysicalArenaBoundRevision)fail('stale_physical_arena_bound_revision');
+    return result;
   }
   function verifyArenaBound(input={}) {
     if(typeof input.expectedArenaBoundRevision!=='string'||!HASH.test(input.expectedArenaBoundRevision))fail('arena_bound_revision_required');
@@ -114,5 +136,5 @@ export function createAcceptedPythonLogProvenanceReader({db,inspectOpeningBound}
     if(result.arenaBoundRevision!==input.expectedArenaBoundRevision)fail('stale_arena_bound_revision');
     return result;
   }
-  return Object.freeze({inspect,verify,inspectArenaBound,verifyArenaBound});
+  return Object.freeze({inspect,verify,inspectArenaBound,verifyArenaBound,inspectPhysicalArenaBound,verifyPhysicalArenaBound});
 }
