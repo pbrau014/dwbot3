@@ -59,12 +59,15 @@ export function createPublishedFixtureService({db}) {
     db,fixedMetrics:FIXED_METRIC_TIEBREAKS,readOpeningSnapshot:readGameOpeningSnapshot,
     inspectArenaBound:inspectArenaBoundLogMetric,
   });
-  function read(eventId) {
+  function loadRevision(eventId) {
     const row=latest.get(eventId);
+    return row ? {revision:row.revision,state:JSON.parse(row.state_json)} : {revision:0,state:null};
+  }
+  function read(eventId) {
+    const {revision,state}=loadRevision(eventId);
     const tournamentPolicy=approvedPolicy(eventId);
-    if (!row) return {revision:0,state:null,standings:[],tournamentPolicy};
-    const state=JSON.parse(row.state_json);
-    return {revision:row.revision,state,standings:fixtureStandings(state.stageSeeds,state.rounds,state.policy),tournamentPolicy};
+    if (revision===0) return {revision,state,standings:[],tournamentPolicy};
+    return {revision,state,standings:fixtureStandings(state.stageSeeds,state.rounds,state.policy),tournamentPolicy};
   }
   function reject(message) { throw Object.assign(new Error(message),{status:409}); }
   function change(eventId,input,actor) {
@@ -72,7 +75,13 @@ export function createPublishedFixtureService({db}) {
     try {
       const event=db.prepare('SELECT format,status FROM events WHERE event_id=?').get(eventId);
       if(!event || ['closed','archived'].includes(event.status))reject('Choose an open tournament.');
-      const {revision,state:prior}=read(eventId);
+      // A reviewed metric correction can repair a historical overflow that
+      // makes the previous standings unreadable. Load the exact prior revision
+      // without ranking only for this administrator action. The domain range
+      // guard and final read still validate the prospective state before commit.
+      const metricCorrection=input?.action==='tiebreak_metrics';
+      if(metricCorrection && actor?.role!=='administrator')reject('Only an administrator may correct fixture metrics.');
+      const {revision,state:prior}=metricCorrection?loadRevision(eventId):read(eventId);
       if(input?.revision!==revision)reject('Reload these fixtures before making another change.');
       let state, gameBinding;
       if(input.action==='configure'){
