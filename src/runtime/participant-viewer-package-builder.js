@@ -4,9 +4,10 @@ import { lstat, mkdir, readFile, realpath, rm, writeFile } from 'node:fs/promise
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { existsSync } from 'node:fs';
+import { MAX_PARTICIPANT_PACKAGE_BYTES } from '../domain/participant-package-limits.js';
 
 const execFile = promisify(execFileCallback);
-const MAX_PACKAGE_BYTES = 100 * 1024 * 1024;
+
 
 function within(parent, child) {
   const relative = path.relative(parent, child);
@@ -55,7 +56,7 @@ export function createParticipantViewerPackageBuilder({ projectRoot, dataDir, ru
         if (!within(outputRoot, resolved) || path.dirname(resolved) !== outputRoot) throw new Error('Package build output escaped its owner data directory.');
       }
       const info = await lstat(archivePath);
-      if (!info.isFile() || info.isSymbolicLink() || info.size < 1 || info.size > MAX_PACKAGE_BYTES) throw new Error('The generated participant package is missing or exceeds its size limit.');
+      if (!info.isFile() || info.isSymbolicLink() || info.size < 1 || info.size > MAX_PARTICIPANT_PACKAGE_BYTES) throw new Error('The generated participant package is missing or exceeds its size limit.');
       const bytes = await readFile(archivePath);
       const sha256 = createHash('sha256').update(bytes).digest('hex');
       const sidecar = await readFile(sidecarPath, 'utf8');

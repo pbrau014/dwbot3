@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { createHash, generateKeyPairSync } from 'node:crypto';
 import { createSignedPublicSnapshot } from '../src/feed/signed-public-snapshot.js';
 import { createParticipantViewerPackageBuilder } from '../src/runtime/participant-viewer-package-builder.js';
+import { MAX_PARTICIPANT_PACKAGE_BYTES } from '../src/domain/participant-package-limits.js';
 
 const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -44,7 +45,8 @@ test('Windows package export runs the reviewed builder and removes its temporary
     { privateKey: keys.privateKey, keyId: snapshotKeyId });
     const result = await build({ gatewayUrl: null, eventCode: 'S1', snapshotPublicKeyPem, snapshotKeyId, initialSnapshotEnvelope });
     assert.match(result.fileName, /^participant-viewer-S1-[a-f0-9-]{36}\.zip$/);
-    assert.ok(Buffer.isBuffer(result.bytes) && result.bytes.length > 1000);
+    assert.ok(Buffer.isBuffer(result.bytes) && result.bytes.length > 100 * 1024 * 1024, 'expanded real package exceeds the previous limit');
+    assert.ok(result.bytes.length <= MAX_PARTICIPANT_PACKAGE_BYTES);
     assert.equal(result.sha256.length, 64);
     assert.ok(result.fileCount > 0);
     assert.deepEqual(await readdir(path.join(dataDir, 'exports', 'participant-viewer')), []);

@@ -7,7 +7,7 @@ import { spawnSync } from 'node:child_process';
 import { readdir } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 
-test('owner resource refresh: report byte-level SHA-256 and ZIP inventory on hosted runners', async (t) => {
+test('owner resource refresh: independently verify byte-level SHA-256 and ZIP inventory', async (t) => {
   const directory = new URL('../src/participant-viewer/resources/', import.meta.url);
   for (const entry of (await readdir(directory)).sort()) {
     const bytes = await readFile(new URL(entry, directory));
@@ -28,16 +28,30 @@ test('owner resource refresh: report byte-level SHA-256 and ZIP inventory on hos
     '        if i.is_dir(): continue',
     '        with z.open(i) as stream: digest = hashlib.file_digest(stream, "sha256").hexdigest()',
     '        print(json.dumps({"zipMember": i.filename, "bytes": i.file_size, "sha256": digest}))',
+    '    original = z.read("yoloNovella/Three-Class-Playbook.html")',
+    '    normalized = original.replace(b"\\r\\n", b"\\n")',
+    '    if normalized != (root / "Three-Class-Playbook.html").read_bytes(): raise ValueError("Standalone playbook differs from the original beyond line endings")',
+    '    print(json.dumps({"playbookOriginalBytes": len(original), "sha256": hashlib.sha256(original).hexdigest(), "normalizedSha256": hashlib.sha256(normalized).hexdigest()}))',
   ].join('\n'), fileURLToPath(directory)], { encoding: 'utf8', maxBuffer: 2 * 1024 * 1024, timeout: 180000 });
   assert.ifError(audit.error);
-  for (const line of audit.stdout.trim().split(/\r?\n/)) t.diagnostic(line);
   assert.equal(audit.status, 0, audit.stderr);
-  const grep = spawnSync('git', ['grep', '-l', '-I', '-e', 'YOLO_Decision_Architecture.html', '-e', 'ExcelScoreCalculator.xlsm', '-e', 'yolo-decision-architecture', '--', '.', ':(exclude)archive/**'], {
+  const verified = audit.stdout.trim().split(/\r?\n/).map((line) => JSON.parse(line));
+  const manifest = JSON.parse(await readFile(new URL('manifest.json', directory), 'utf8'));
+  const archive = manifest.participantMaterialsArchive;
+  for (const record of [...manifest.resources, archive]) {
+    const actual = verified.find((entry) => entry.independentFile === record.file);
+    assert.deepEqual(actual, { independentFile: record.file, bytes: record.bytes, sha256: record.sha256 });
+  }
+  assert.deepEqual(verified.filter((entry) => entry.zipMember).map(({zipMember, ...entry}) => ({file: zipMember, ...entry})), archive.members);
+  assert.deepEqual(archive.members.map((entry) => entry.file), archive.contents);
+  const playbook = manifest.resources.find((item) => item.id === 'three-class-playbook');
+  assert.deepEqual(verified.find((entry) => entry.playbookOriginalBytes), { playbookOriginalBytes: playbook.sourceBytes, sha256: playbook.sourceSha256, normalizedSha256: playbook.sha256 });
+  for (const line of verified) t.diagnostic(JSON.stringify(line));
+  const grep = spawnSync('git', ['grep', '-l', '-I', '-e', 'YOLO_Decision_Architecture.html', '-e', 'YOLO_Scoring_Scenario.xlsm', '-e', 'yolo-decision-architecture', '--', 'src', 'scripts', 'tests', 'packaging', ':(exclude)src/participant-viewer/resources/**', ':(exclude)tests/participant-reader-materials.test.js'], {
     cwd: fileURLToPath(new URL('../', import.meta.url)), encoding: 'utf8', maxBuffer: 2 * 1024 * 1024, timeout: 60000
   });
   assert.ifError(grep.error);
-  assert.ok(grep.status === 0 || grep.status === 1, grep.stderr);
-  for (const line of grep.stdout.trim().split(/\r?\n/).filter(Boolean)) t.diagnostic('legacy reference: ' + line);
+  assert.equal(grep.status, 1, `Unexpected active legacy references or git error: ${grep.stdout}\n${grep.stderr}`);
 });
 
 
@@ -108,7 +122,7 @@ test('participant reader prepares only fixed slideshow and material downloads wi
     ['/resources/yolo-slideshow', 'text/html', 'There_Is_No_Team_It_Is_A_YOLO_Slideshow_7s_Rules_and_Tactics_Controls_Fixed'],
     ['/resources/three-class-playbook.html', 'text/html', 'Three-Class-Playbook.html'],
     ['/resources/yolo-novella.pdf', 'application/pdf', 'The_YOLO_Novella.pdf'],
-    ['/resources/yolo-scenario-workbook.xlsm', 'application/vnd.ms-excel.sheet.macroEnabled.12', 'YOLO_Scoring_Scenario.xlsm'],
+    ['/resources/yolo-scenario-workbook.xlsm', 'application/vnd.ms-excel.sheet.macroEnabled.12', 'ExcelScoreCalculator.xlsm'],
     ['/resources/participant-materials.zip', 'application/zip', 'YOLO_Participant_Reading_Materials.zip'],
   ];
   for (const [route, mime, downloadName] of cases) {

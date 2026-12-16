@@ -1,6 +1,9 @@
 dwbotSource.zip filter=lfs diff=lfs merge=lfs -text
 AdmiraltyGoes2Space.zip filter=lfs diff=lfs merge=lfs -text
 src/participant-viewer/resources/*.html text eol=lf
+# Preserve the owner-supplied README byte-for-byte and the generated manifest across checkouts.
+/src/participant-viewer/resources/README.txt -text
+/src/participant-viewer/resources/manifest.json text eol=lf
 Admiralty_Series_Complete_Collection.zip filter=lfs diff=lfs merge=lfs -text
 Admiralty_Books_4_5_Alternate.zip filter=lfs diff=lfs merge=lfs -text
 

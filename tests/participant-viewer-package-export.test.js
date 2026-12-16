@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash, generateKeyPairSync } from 'node:crypto';
 import { createParticipantViewerPackageExportService } from '../src/application/participant-viewer-package-export.js';
+import { MAX_PARTICIPANT_PACKAGE_BYTES } from '../src/domain/participant-package-limits.js';
 
 function signerFixture() {
   const pair = generateKeyPairSync('ed25519');
@@ -119,3 +120,18 @@ test('signed package export embeds an event-matched initial snapshot and audits 
   assert.equal(JSON.stringify(audit).includes('Synthetic Event'), false);
 });
 
+
+test('expanded participant package is accepted while oversized archives are rejected without audit', async () => {
+  const bytes = Buffer.alloc(101 * 1024 * 1024);
+  const sha256 = createHash('sha256').update(bytes).digest('hex');
+  const actor = { identity: 'owner', role: 'administrator' };
+  const accepted = fixture({ buildPackage: async () => ({ fileName: 'participant-viewer-PILOT_1.zip', bytes, sha256, fileCount: 27 }) });
+  const result = await accepted.service.exportPackage({ actor, eventId: 'event-1' });
+  assert.equal(result.bytes, bytes);
+  assert.equal(accepted.audit[0].after.byteLength, bytes.length);
+  const oversizedBytes = Buffer.alloc(MAX_PARTICIPANT_PACKAGE_BYTES + 1);
+  const oversizedSha = createHash('sha256').update(oversizedBytes).digest('hex');
+  const tooLarge = fixture({ buildPackage: async () => ({ fileName: 'participant-viewer-PILOT_1.zip', bytes: oversizedBytes, sha256: oversizedSha, fileCount: 27 }) });
+  await assert.rejects(tooLarge.service.exportPackage({ actor, eventId: 'event-1' }), /invalid package archive/);
+  assert.equal(tooLarge.audit.length, 0);
+});
