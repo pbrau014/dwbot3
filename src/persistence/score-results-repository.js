@@ -1,6 +1,7 @@
 import { readClosedRoundOpeningAuthority, matchesRoundOpeningInputs } from './round-opening-authority.js';
 import { matchesCurrentRoundEvidence, commonRoundEvidence } from './round-evidence-receipt.js';
 import { randomUUID } from 'node:crypto';
+import { classifyLegacyStandardReceiptTransition } from '../scoring/legacy-standard-receipt.js';
 const IDENTIFIER = /^[A-Za-z0-9_-]{1,80}$/;
 const SHA256 = /^[a-f0-9]{64}$/;
 
@@ -122,6 +123,22 @@ export function createScoreResultsRepository(opened) {
       for(const row of rows){
         const prior=db.prepare('SELECT score_result_id,structured_result_json FROM score_results WHERE event_id=? AND participant_id=? AND round_number=? AND event_configuration_id=? AND calculation_version=? AND inputs_sha256=?').get(eventId,row.participantId,roundNumber,configurationId,version,calculation.inputsHash);
         if(prior){if(prior.structured_result_json!==row.json) throw new Error('Identical round inputs produced different evidence.');results.push({scoreResultId:prior.score_result_id,reused:true});continue;}
+        // A historical standard receipt can differ solely because an older
+        // mapper recorded a non-scoring Grand timing default. Never silently
+        // create a new score revision for that format transition.
+        if(['damage','kills'].includes(calculation.kind)&&Array.isArray(calculation.scoreInputDefaults)&&
+           !calculation.scoreInputDefaults.some(item=>item?.field==='grand_elapsed_seconds')){
+          const historicalRows=db.prepare('SELECT inputs_sha256,structured_result_json FROM score_results WHERE event_id=? AND participant_id=? AND round_number=? AND event_configuration_id=? AND rule_set_id=? AND calculation_version=? AND inputs_sha256<>?')
+            .iterate(eventId,row.participantId,roundNumber,configurationId,ruleSetId,version,calculation.inputsHash);
+          const current=JSON.parse(row.json);
+          for(const candidate of historicalRows){
+            let historical;
+            try{historical=JSON.parse(candidate.structured_result_json);}catch{continue;}
+            if(historical?.calculation?.inputsHash!==candidate.inputs_sha256)continue;
+            const compatibility=classifyLegacyStandardReceiptTransition({historical,current});
+            if(compatibility.compatible)throw Object.assign(new Error('Historical score receipt format differs; explicit compatibility reconciliation is required.'),{code:'historical_score_receipt_compatibility_required'});
+          }
+        }
         const scoreResultId=randomUUID();
         db.prepare('INSERT INTO score_results (score_result_id,event_id,participant_id,round_number,event_configuration_id,rule_set_id,calculation_version,inputs_sha256,structured_result_json,score_total_microunits,calculated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)').run(scoreResultId,eventId,row.participantId,roundNumber,configurationId,ruleSetId,version,calculation.inputsHash,row.json,row.microunits,calculatedAt);
         results.push({scoreResultId,reused:false});

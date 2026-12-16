@@ -133,5 +133,21 @@ test('round score persistence retains selected field source lineage in structure
   assert.deepEqual(snapshot(),before);
   assert.equal(db.isTransaction,false);
 
+  // Use the actual scorer and exact persisted evidence for a legacy receipt
+  // and the corresponding corrected standard receipt. No silent revision.
+  const {scoreDWBOTEvent}=await import('../src/scoring/workbook-scorer.js');
+  const settings={pool:100,multiplier:1,tierPower:1};
+  const legacyDefault={field:'grand_elapsed_seconds',observedValue:null,effectiveValue:1,reason:'missing_score_input_projected_to_one',evidenceStatePreserved:'missing',policyId:'DWBOT-SCORE-INPUT-ONE-001'};
+  const corrected={...inputEvidence,scoringCoefficientProfile:{settings},players:[{id:'p1',games:[{...inputEvidence.players[0].games[0],tier:5,classWeight:1,scoreInputDefaults:[]}]}]};
+  const historical={...corrected,players:[{id:'p1',games:[{...corrected.players[0].games[0],scoreInputDefaults:[legacyDefault]}]}]};
+  const score=receipt=>scoreDWBOTEvent({kind:'damage',metricCode:'damage',players:receipt.players,settings,gamesPerPlayer:1});
+  const request={eventId:'e1',roundNumber:1,configurationId:configuration.event_configuration_id,ruleSetId:activeRuleSetId,calculatedAt:'2026-11-08T12:03:00.000Z',actor:{identity:'owner',role:'administrator'}};
+  repository.saveRoundCalculation({...request,calculation:score(historical),inputEvidence:historical});
+  const historicalState=snapshot();
+  assert.notEqual(score(historical).inputsHash,score(corrected).inputsHash);
+  assert.deepEqual(score(historical).results,score(corrected).results);
+  assert.throws(()=>repository.saveRoundCalculation({...request,calculation:score(corrected),inputEvidence:corrected}),error=>error.code==='historical_score_receipt_compatibility_required');
+  assert.deepEqual(snapshot(),historicalState);
+  assert.equal(db.isTransaction,false);
  });
 });
