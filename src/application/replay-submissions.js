@@ -13,6 +13,7 @@ import { IMAGE_PROCESSING_HOLD, assertImageProcessingAvailable } from '../config
 
 import { FIELD_NAMES } from '../domain/field-candidate-parser.js';
 import { createMetricCollectionPolicy } from '../scoring/metric-catalog.js';
+import { readFrozenReplayIntakeAdmission } from '../persistence/frozen-admission-policy.js';
 
 const DWBOT_FIELDS = FIELD_NAMES;
 const LOG_CANDIDATE_PATHS = new Set([
@@ -205,37 +206,6 @@ export function createReplaySubmissionService({
     const battleLog = input.battleLog == null ? null : validateParticipantBattleLog(input.battleLog);
     const gameId = input.gameId == null ? null : String(input.gameId);
     if (gameId !== null && !/^[A-Za-z0-9_-]{1,80}$/.test(gameId)) throw new Error('Event occurrence identity is invalid.');
-    if (['participant_viewer', 'discord'].includes(intakeSource)) {
-      const active = opened.repositories.eventConfigurations?.getLatest({ eventId });
-      const evidencePolicy = active?.configuration?.rulePackage?.evidenceCollectionPolicy;
-      if (!evidencePolicy || !['tournament_wide', 'per_occurrence_override'].includes(evidencePolicy.scope) || !Array.isArray(evidencePolicy.items)) {
-        throw new Error('The participant upload requires a complete supported event evidence policy.');
-      }
-      let policyItems = evidencePolicy.items;
-      if (evidencePolicy.scope === 'per_occurrence_override') {
-        if (!gameId) throw new Error('Select the scheduled game occurrence for this evidence upload.');
-        const occurrence = opened.repositories.eventGames?.getOccurrenceEvidencePolicy({ gameId });
-        if (!occurrence || occurrence.eventId !== eventId || !['open', 'closed'].includes(occurrence.gameStatus) || !Array.isArray(occurrence.items)) {
-          throw new Error('The selected event occurrence has no active evidence policy.');
-        }
-        policyItems = occurrence.items;
-      } else if (gameId !== null) {
-        const game = opened.repositories.eventGames?.list({ eventId })?.find(item => item.game_id === gameId);
-        if (!game || !['open', 'closed'].includes(game.status)) throw new Error('The selected game is not available in this event.');
-      }
-      const expectedEvidence = new Set(['personal_score', 'team_score', 'detailed_report', 'credits_xp', 'replay', 'python_log']);
-      const statuses = new Map(policyItems.map((item) => [item?.id, item?.status]));
-      if (statuses.size !== expectedEvidence.size || [...expectedEvidence].some((id) => !['required', 'optional', 'not_collected'].includes(statuses.get(id)))) {
-        throw new Error('The participant upload requires a complete supported event evidence policy.');
-      }
-      const provided = { replay: Boolean(replay), python_log: Boolean(battleLog) };
-      for (const id of ['replay', 'python_log']) {
-        const status = statuses.get(id);
-        if (id === 'replay' && status === 'required' && !provided[id]) throw new Error('The selected event checklist requires a replay.');
-        if (status === 'not_collected' && provided[id]) throw new Error(`The selected event checklist does not collect ${id === 'replay' ? 'replay files' : 'python.log'}.`);
-      }
-      if (!replay && !battleLog) throw new Error('Choose at least one allowed evidence file.');
-    }
 
     if (image) {
       if (!consentNoticeVersion || input.consentNoticeVersion !== consentNoticeVersion) {
@@ -254,7 +224,12 @@ export function createReplaySubmissionService({
         throw new Error('Participant is not eligible to submit to this active event.');
       }
 
-      if (['participant_viewer', 'discord'].includes(intakeSource)) {
+      // A selected captured game uses its frozen authority, regardless of
+      // intake channel. Legacy unbound games retain the prior policy path.
+      const frozen = gameId === null ? null : readFrozenReplayIntakeAdmission({
+        db: opened.db, eventId, gameId, participantId, hasReplay: Boolean(replay), hasBattleLog: Boolean(battleLog),
+      });
+      if (frozen === null && ['participant_viewer', 'discord'].includes(intakeSource)) {
         const active = opened.repositories.eventConfigurations?.getLatest({ eventId });
         const evidencePolicy = active?.configuration?.rulePackage?.evidenceCollectionPolicy;
         if (!evidencePolicy || !['tournament_wide', 'per_occurrence_override'].includes(evidencePolicy.scope) || !Array.isArray(evidencePolicy.items)) {

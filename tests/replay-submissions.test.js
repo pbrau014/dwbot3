@@ -1222,3 +1222,36 @@ for (const change of ['participant', 'membership', 'policy']) {
     });
   });
 }
+
+test('selected replay game uses captured evidence policy for each intake channel, not latest configuration', async () => {
+  for (const intakeSource of ['local_browser','participant_viewer','discord']) {
+    await withSetup(async ({ opened }) => {
+      const db=opened.db;
+      const at='2026-11-08T11:00:00.000Z';
+      const ids=['personal_score','team_score','detailed_report','credits_xp','replay','python_log'];
+      const policy=status=>({schemaVersion:1,scope:'tournament_wide',status:'host_selected_policy_tournament_wide',
+        items:ids.map(id=>({id,status:id==='replay'?status:'optional'}))});
+      for (const [i,status] of [[1,'not_collected'],[2,'optional']]) {
+        const config=JSON.stringify({rulePackage:{evidenceCollectionPolicy:policy(status)}});
+        const digest=createHash('sha256').update(config).digest('hex');
+        const draft='frozen-draft-'+i, review='frozen-review-'+i, confirmation='frozen-confirmation-'+i, configuration='frozen-config-'+i;
+        db.prepare("INSERT INTO organizer_setup_drafts(setup_draft_id,registry_version,answers_json,status,created_by,updated_by,created_at,updated_at,completed_for_review_at) VALUES(?,'v1','{}','complete_for_host_review','admin','admin',?,?,?)").run(draft,at,at,at);
+        db.prepare("INSERT INTO organizer_setup_reviews(review_id,setup_draft_id,draft_revision,registry_version,source_rule_catalog_version,artifact_sha256,decision,reviewer_identity,reviewed_at) VALUES(?,?,1,'v1','v1',?,'approved_for_prerequisites','admin',?)").run(review,draft,digest,at);
+        db.prepare("INSERT INTO organizer_setup_readiness_confirmations(confirmation_id,setup_draft_id,draft_revision,registry_version,source_rule_catalog_version,artifact_sha256,review_id,readiness_fingerprint,confirmed_by,confirmed_at) VALUES(?,?,1,'v1','v1',?,?,?,'admin',?)").run(confirmation,draft,digest,review,digest,at);
+        db.prepare("INSERT INTO event_configuration_versions(event_configuration_id,event_id,configuration_version,setup_confirmation_id,configuration_json,configuration_sha256,activated_by,activated_at,amendment_reason) VALUES(?,'e1',?,?,?,?,'admin',?,'Synthetic frozen policy')").run(configuration,i,confirmation,config,digest,at);
+      }
+      db.prepare("INSERT INTO event_games(game_id,event_id,event_configuration_id,round_number,game_number,score_kind,starts_at,ends_at,map_name,battle_mode,status,created_at,primary_metric) VALUES('frozen-game','e1','frozen-config-1',1,1,'damage',?,'2026-11-08T13:00:00.000Z','spaces/test','RandomBattle','planned',?,'damage')").run(at,at);
+      db.exec('BEGIN IMMEDIATE');
+      try {
+        captureGameOpeningSnapshot({db,eventId:'e1',gameId:'frozen-game',openedAt:at});
+        db.exec("UPDATE event_games SET status='open' WHERE game_id='frozen-game'; COMMIT");
+      } catch(error) { db.exec('ROLLBACK'); throw error; }
+      const service=createReplaySubmissionService({opened,parser});
+      await assert.rejects(service.submitScoreCollection({eventId:'e1',gameId:'frozen-game',participantId:'p1',intakeSource,idempotencyKey:'frozen-'+intakeSource,
+        replay:{bytes:replayBytes(),filename:'synthetic.wowsreplay'}}),/does not collect replay/);
+      for(const table of ['submissions','submission_trace_context','replay_artifacts','replay_parse_runs'])assert.equal(db.prepare('SELECT COUNT(*) AS n FROM '+table).get().n,0);
+      assert.equal(db.isTransaction,false);
+      assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(),[]);
+    });
+  }
+});
