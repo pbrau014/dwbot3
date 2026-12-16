@@ -1,55 +1,163 @@
 {
   "schemaVersion": 1,
   "packageKind": "participant-reading-materials",
-  "createdAt": "2026-11-30",
+  "createdAt": "2026-12-15",
   "resources": [
+    {
+      "id": "participant-readme",
+      "file": "README.txt",
+      "mediaType": "text/plain; charset=utf-8",
+      "bytes": 33032,
+      "sha256": "a5ae0442b657d6b84c82f2da698f91c1f4604bf9bcd1c773ac6442afbb9c97d1",
+      "relationship": "Owner-supplied participant reading guide; not the authoritative runtime specification."
+    },
     {
       "id": "yolo-novella",
       "file": "The_YOLO_Novella.pdf",
       "mediaType": "application/pdf",
-      "bytes": 318121,
-      "sha256": "18180e5a51817d6836bd354ced05b1b33d18349f661305da3994d520aa8b3813",
-      "sourceModifiedAt": "2026-11-12T23:21:41-05:00",
-      "relationship": "Byte-for-byte copy of the organizer-supplied revised PDF; presented as The YOLO Novella."
+      "bytes": 2019476,
+      "sha256": "6d179c00285928accf1398c260e80715f2336031639ac31ab26f359f47626b47",
+      "relationship": "Owner-supplied revised PDF, distributed byte-for-byte."
     },
     {
       "id": "yolo-rules-slideshow",
       "file": "There_Is_No_Team_It_Is_A_YOLO_Slideshow_7s_Rules_and_Tactics_Controls_Fixed.html",
       "mediaType": "text/html; charset=utf-8",
-      "bytes": 44639,
-      "sha256": "a235c3ad65be43838b08caffb6da1536e883b7624979b6c192f6dcd913f65c5d",
-      "sourceModifiedAt": "2026-11-12T23:20:12-05:00",
-      "relationship": "Editorially and accessibility-reviewed distribution copy of the organizer-supplied slideshow; original external image references are preserved."
+      "bytes": 44755,
+      "sha256": "a6b41a5786d68f6a38a470f851568615b888895f4ea211217707b27b19d2b0f7",
+      "relationship": "Owner-supplied revised slideshow, distributed byte-for-byte."
     },
     {
-      "id": "yolo-decision-architecture",
-      "file": "YOLO_Decision_Architecture.html",
+      "id": "three-class-playbook",
+      "file": "Three-Class-Playbook.html",
       "mediaType": "text/html; charset=utf-8",
-      "bytes": 3998070,
-      "sha256": "0b4fd522739f4dc05a8b677a82a6aa1aa972cce73d1bbdd6ac2b04c725b20869",
-      "sourceModifiedAt": "2026-11-12T23:24:45.9697537-05:00",
-      "relationship": "Editorially corrected distribution copy of the organizer-supplied decision architecture. It is informational and does not execute or modify DWBOT rules."
+      "bytes": 21251681,
+      "sha256": "0f255057c2720f5cea481a4b34a0c21c8df94ab861b26aa3bc4681dc3b218c5e",
+      "relationship": "Owner-supplied interactive HTML companion guide; download attachment only. Standalone Git copy differs from the upload only by 16 CRLF-to-LF conversions.",
+      "sourceBytes": 21251697,
+      "sourceSha256": "ce186d7bff1db228712661e52062b59055abcd308c279e1a23a3079d87f76d7c",
+      "lineEndingPolicy": "LF (repository .gitattributes); original bytes preserved inside the owner archive"
     },
     {
       "id": "yolo-scoring-scenario-workbook",
-      "file": "YOLO_Scoring_Scenario.xlsm",
+      "file": "ExcelScoreCalculator.xlsm",
       "mediaType": "application/vnd.ms-excel.sheet.macroEnabled.12",
       "bytes": 1054797,
       "sha256": "d3322510600d0fceeda28172eb54a56702e9ae437706a2da2930a4f5b518ec70",
       "sourceModifiedAt": "2026-11-09T11:32:36-05:00",
-      "relationship": "Byte-for-byte copy of the race-corrected scenario workbook; not the production scoring authority. VBA is not runtime-verified and known defects are disclosed in README.txt."
+      "relationship": "Byte-for-byte unchanged race-corrected scenario workbook, renamed by owner; not the production scoring authority. VBA is not runtime-verified."
     }
   ],
   "participantMaterialsArchive": {
     "file": "YOLO_Participant_Reading_Materials.zip",
+    "bytes": 100721224,
+    "sha256": "2e8610bf71adfe8bcf98203ec62727a005a2172a45b3b993ab0f183d7119da4c",
     "contents": [
-      "README.txt",
-      "manifest.json",
-      "The_YOLO_Novella.pdf",
-      "There_Is_No_Team_It_Is_A_YOLO_Slideshow_7s_Rules_and_Tactics_Controls_Fixed.html",
-      "YOLO_Scoring_Scenario.xlsm"
+      "yoloNovella/downloadablePdfs/Admiralty-Interactive-Government-and-First-Election-Handbook.pdf",
+      "yoloNovella/downloadablePdfs/Decision_Architecture-Dossier.pdf",
+      "yoloNovella/downloadablePdfs/Tactical_Strategy-Dossier.pdf",
+      "yoloNovella/downloadablePdfs/There_Is_No_Team_It_Is_A_YOLO_Consolidated_Decision_Architecture.pdf",
+      "yoloNovella/downloadablePdfs/Tournament-Administration-and-Integrity-Dossier.pdf",
+      "yoloNovella/downloadablePdfs/YOLO_Chronicle-Dossier.pdf",
+      "yoloNovella/downloadablePdfs/YOLO_Rules_Tactics-Dossier.pdf",
+      "yoloNovella/There_Is_No_Team_It_Is_A_YOLO_Slideshow_7s_Rules_and_Tactics_Controls_Fixed.html",
+      "yoloNovella/Three-Class-Playbook.html",
+      "yoloNovella/yoloNovellaGraphic/Admiralty_Graphic_Novella_Books_1_to_3.html",
+      "yoloNovella/yoloNovellaGraphic/Admiralty_Graphic_Novella_Books_4_to_5.html",
+      "yoloNovella/yoloNovellaGraphic/Admiralty_Graphic_Novella_Books_6_to_7.html",
+      "yoloNovella/yoloNovellaGraphic/Admiralty_Graphic_Novella_Books_8.html",
+      "yoloNovella/yoloNovellaGraphic/Admiralty_Series_Portal.html",
+      "yoloNovella/yoloNovellaWritten/01_The_Admiralty.html",
+      "yoloNovella/yoloNovellaWritten/02_The_YOLO_Tournament.html",
+      "yoloNovella/yoloNovellaWritten/03_Naval_Strategy_and_Tactics.html"
     ],
-    "bytes": 1253214,
-    "sha256": "06705efc65a3c1aabf710ae3302b2396dd98dd4048bf40489fa8f5f08d8d7c36"
-  }
+    "members": [
+      {
+        "file": "yoloNovella/downloadablePdfs/Admiralty-Interactive-Government-and-First-Election-Handbook.pdf",
+        "bytes": 13034504,
+        "sha256": "2e545a2420c20af3b04f4d3fa72ea251292eb9a8ded9437dfdae46d0d454be35"
+      },
+      {
+        "file": "yoloNovella/downloadablePdfs/Decision_Architecture-Dossier.pdf",
+        "bytes": 82608,
+        "sha256": "4f6d9937eb32ab3f44ccae9ba7bf379a46b30953b90e750c99a3b57cf8276a01"
+      },
+      {
+        "file": "yoloNovella/downloadablePdfs/Tactical_Strategy-Dossier.pdf",
+        "bytes": 109471,
+        "sha256": "09a16408cd06b2dcff53339b8c4f65e5a94df9d03e8747e1ca30ef9679b93df7"
+      },
+      {
+        "file": "yoloNovella/downloadablePdfs/There_Is_No_Team_It_Is_A_YOLO_Consolidated_Decision_Architecture.pdf",
+        "bytes": 2171536,
+        "sha256": "5d7eac4d84d797fecf1480d9fac26ef48882b48bb0f7fd4b18476af36967c75b"
+      },
+      {
+        "file": "yoloNovella/downloadablePdfs/Tournament-Administration-and-Integrity-Dossier.pdf",
+        "bytes": 61915,
+        "sha256": "3e6ec229e6d3579a4d24ae5fe0b3ebc8ef6376182fe70888f1ef93814792d586"
+      },
+      {
+        "file": "yoloNovella/downloadablePdfs/YOLO_Chronicle-Dossier.pdf",
+        "bytes": 231645,
+        "sha256": "5815d0f421c08a5b062774ccc118dadc2c60b7ad4b0357b57be28ccc2e5a8422"
+      },
+      {
+        "file": "yoloNovella/downloadablePdfs/YOLO_Rules_Tactics-Dossier.pdf",
+        "bytes": 70003,
+        "sha256": "8fa7080953a7ce9d8f1fc063efbcc4cc4d37b0e39abd786be1723d46843ee443"
+      },
+      {
+        "file": "yoloNovella/There_Is_No_Team_It_Is_A_YOLO_Slideshow_7s_Rules_and_Tactics_Controls_Fixed.html",
+        "bytes": 44755,
+        "sha256": "a6b41a5786d68f6a38a470f851568615b888895f4ea211217707b27b19d2b0f7"
+      },
+      {
+        "file": "yoloNovella/Three-Class-Playbook.html",
+        "bytes": 21251697,
+        "sha256": "ce186d7bff1db228712661e52062b59055abcd308c279e1a23a3079d87f76d7c"
+      },
+      {
+        "file": "yoloNovella/yoloNovellaGraphic/Admiralty_Graphic_Novella_Books_1_to_3.html",
+        "bytes": 53923240,
+        "sha256": "f1f0c471c2622579fce4b5738ebedac020cb715f9ad4b9548bfdbf893351d841"
+      },
+      {
+        "file": "yoloNovella/yoloNovellaGraphic/Admiralty_Graphic_Novella_Books_4_to_5.html",
+        "bytes": 43820849,
+        "sha256": "bcd0666c0403f55608163f158e9bbe35e1d08a766dbb8e817e1135cebe37866f"
+      },
+      {
+        "file": "yoloNovella/yoloNovellaGraphic/Admiralty_Graphic_Novella_Books_6_to_7.html",
+        "bytes": 11695333,
+        "sha256": "207a8e930f127cf6ae579e8d81cb48bf734835ea052818cf39545e055df3578a"
+      },
+      {
+        "file": "yoloNovella/yoloNovellaGraphic/Admiralty_Graphic_Novella_Books_8.html",
+        "bytes": 5738665,
+        "sha256": "1e40a10956a278af5394f66cf55d91fae87fc67a4ec007de60816048cb4179b1"
+      },
+      {
+        "file": "yoloNovella/yoloNovellaGraphic/Admiralty_Series_Portal.html",
+        "bytes": 645345,
+        "sha256": "160df77cbf4bf1e5cd90884904fe558882b6240068dacd17180812933416126c"
+      },
+      {
+        "file": "yoloNovella/yoloNovellaWritten/01_The_Admiralty.html",
+        "bytes": 2909004,
+        "sha256": "bf330d83849154d089bbe0f49646f6f9604d0983002356ddb4b49b0d2bac7bed"
+      },
+      {
+        "file": "yoloNovella/yoloNovellaWritten/02_The_YOLO_Tournament.html",
+        "bytes": 553923,
+        "sha256": "7125b4ee309cabb7836d0c3b81375714d0720938f81083dd8124b45a596d884f"
+      },
+      {
+        "file": "yoloNovella/yoloNovellaWritten/03_Naval_Strategy_and_Tactics.html",
+        "bytes": 3231734,
+        "sha256": "636c759fae73b8fb43f1e7d49e6acd83a3d0af069b66dce4332d16138b2bb596"
+      }
+    ]
+  },
+  "sourceArchiveSha256": "77265a072075a51f405e6625b4a16e761f9a0d87bcfd72a01a83a0b3c7a9c10e"
 }

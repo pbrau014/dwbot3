@@ -32,9 +32,9 @@ const ASSETS = new Map([
 const SLIDESHOW_CSP = "default-src 'none'; img-src 'self' data: https://wowsp-wows-eu.wgcdn.co https://wows-wowsp-global.gcdn.co https://wows-web-static.wgcdn.co https://shared.fastly.steamstatic.com https://www.4gamer.net; style-src 'unsafe-inline'; script-src 'unsafe-inline'; font-src 'self' data:; connect-src 'none'; object-src 'none'; base-uri 'none'; frame-ancestors 'self'; form-action 'none'";
 const PARTICIPANT_RESOURCES = new Map([
   ['/resources/yolo-slideshow', { file: 'There_Is_No_Team_It_Is_A_YOLO_Slideshow_7s_Rules_and_Tactics_Controls_Fixed.html', contentType: 'text/html; charset=utf-8', contentSecurityPolicy: SLIDESHOW_CSP, frameOptions: 'SAMEORIGIN' }],
-  ['/resources/yolo-decision-architecture', { file: 'YOLO_Decision_Architecture.html', contentType: 'text/html; charset=utf-8', contentSecurityPolicy: "default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'none'; connect-src 'none'; font-src data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'" }],
+  ['/resources/three-class-playbook.html', { file: 'Three-Class-Playbook.html', contentType: 'text/html; charset=utf-8', contentDisposition: 'attachment; filename="Three-Class-Playbook.html"', contentSecurityPolicy: "default-src 'none'; script-src 'none'; connect-src 'none'; sandbox; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'" }],
   ['/resources/yolo-novella.pdf', { file: 'The_YOLO_Novella.pdf', contentType: 'application/pdf', contentDisposition: 'attachment; filename="The_YOLO_Novella.pdf"', contentSecurityPolicy: "default-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'" }],
-  ['/resources/yolo-scenario-workbook.xlsm', { file: 'YOLO_Scoring_Scenario.xlsm', contentType: 'application/vnd.ms-excel.sheet.macroEnabled.12', contentDisposition: 'attachment; filename="YOLO_Scoring_Scenario.xlsm"', contentSecurityPolicy: "default-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'" }],
+  ['/resources/yolo-scenario-workbook.xlsm', { file: 'ExcelScoreCalculator.xlsm', contentType: 'application/vnd.ms-excel.sheet.macroEnabled.12', contentDisposition: 'attachment; filename="ExcelScoreCalculator.xlsm"', contentSecurityPolicy: "default-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'" }],
   ['/resources/participant-materials.zip', { file: 'YOLO_Participant_Reading_Materials.zip', contentType: 'application/zip', contentDisposition: 'attachment; filename="YOLO_Participant_Reading_Materials.zip"', contentSecurityPolicy: "default-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'" }],
 ]);
 
@@ -61,7 +61,7 @@ export async function loadParticipantResource(route) {
   if (resource.file.endsWith('.xlsm') || resource.file.endsWith('.pdf') || resource.file.endsWith('.zip') || resource.file.endsWith('.html')) {
     const manifest = JSON.parse(await readFile(path.join(directory, 'resources', 'manifest.json'), 'utf8'));
     const record = resource.file.endsWith('.zip') ? manifest.participantMaterialsArchive : manifest.resources.find((item) => item.file === resource.file);
-    if (!record || record.bytes !== bytes.byteLength || record.sha256.toLowerCase() !== createHash('sha256').update(bytes).digest('hex')) {
+    if (!record || typeof record.sha256 !== 'string' || !/^[a-f0-9]{64}$/i.test(record.sha256) || record.bytes !== bytes.byteLength || record.sha256.toLowerCase() !== createHash('sha256').update(bytes).digest('hex')) {
       throw new Error('Participant resource failed its integrity check.');
     }
   }

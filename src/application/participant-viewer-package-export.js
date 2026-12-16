@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { MAX_PARTICIPANT_PACKAGE_BYTES } from '../domain/participant-package-limits.js';
 
 const ID = /^[A-Za-z0-9_-]{1,80}$/;
 const EVENT_CODE = /^[A-Z0-9][A-Z0-9_-]{0,39}$/;
@@ -40,7 +41,7 @@ export function createParticipantViewerPackageExportService({ eventsRepository, 
       (archive.fileName === `participant-viewer-${details.event.eventCode}.zip` ||
         new RegExp(`^participant-viewer-${details.event.eventCode}-[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}\\.zip$`).test(archive.fileName));
     if (!archiveNameValid ||
-        !Buffer.isBuffer(archive.bytes) || archive.bytes.length < 1 || archive.bytes.length > 100 * 1024 * 1024 ||
+        !Buffer.isBuffer(archive.bytes) || archive.bytes.length < 1 || archive.bytes.length > MAX_PARTICIPANT_PACKAGE_BYTES ||
         !Number.isSafeInteger(archive.fileCount) || archive.fileCount < 1 ||
         typeof archive.sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(archive.sha256) ||
         createHash('sha256').update(archive.bytes).digest('hex') !== archive.sha256) {
