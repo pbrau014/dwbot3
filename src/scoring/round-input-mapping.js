@@ -62,8 +62,8 @@ export function mapRoundScoringInputs({ evidence, classWeights, tierPower = 1 } 
         return { fieldName, sourceKind: field.review_state === 'human_reviewed' ? 'human_reviewed_unlinked' : 'manual_or_unattributed' };
       };
       const scoreInputs = Array.isArray(assignment.scoreInputs) ? assignment.scoreInputs : [];
-      const elapsedMetric = cohort.scoreKind === 'race' ? 'race_elapsed_seconds' : 'grand_elapsed_seconds';
-      const elapsedMatches = scoreInputs.filter(input => input.metricCode === elapsedMetric);
+      const elapsedMetric = cohort.scoreKind === 'race' ? 'race_elapsed_seconds' : cohort.scoreKind === 'grand' ? 'grand_elapsed_seconds' : null;
+      const elapsedMatches = elapsedMetric === null ? [] : scoreInputs.filter(input => input.metricCode === elapsedMetric);
       const elapsed = elapsedMatches.length === 1 && elapsedMatches[0].unit === 'seconds' && elapsedMatches[0].sourceKind === 'administrator_entry' && (elapsedMatches[0].value == null || (typeof elapsedMatches[0].value === 'number' && Number.isFinite(elapsedMatches[0].value) && elapsedMatches[0].value >= 0)) ? elapsedMatches[0] : null;
       const elapsedEvidence = elapsed ? {
         metricCode: elapsed.metricCode, unit: elapsed.unit, sourceKind: elapsed.sourceKind,
@@ -130,8 +130,9 @@ export function mapRoundScoringInputs({ evidence, classWeights, tierPower = 1 } 
         if (cohort.scoreKind === 'race') return raceTimeScoreInput(input.value, input.value === 0 ? 'observed_zero' : input.value == null ? 'missing' : 'observed');
         return project(elapsedMetric, input.value, input.value === 0 ? 'observed_zero' : input.value == null ? 'missing' : 'observed');
       };
-      const effectiveElapsed = readElapsed();
-      if (effectiveElapsed === null || effectiveElapsed.valid === false) blockers.push({ code: 'required_elapsed_seconds_invalid_or_ambiguous', submissionId: assignment.submission_id });
+      // Timing evidence belongs exclusively to the two timing formula families.
+      const effectiveElapsed = elapsedMetric === null ? null : readElapsed();
+      if (elapsedMetric !== null && (effectiveElapsed === null || effectiveElapsed.valid === false)) blockers.push({ code: 'required_elapsed_seconds_invalid_or_ambiguous', submissionId: assignment.submission_id });
       const result = {
         tier: effectiveTier, classWeight: effectiveWeight, submissionId: assignment.submission_id,
         recordId: assignment.record_id, selectedAt: assignment.selected_at,

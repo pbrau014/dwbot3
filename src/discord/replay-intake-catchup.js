@@ -80,7 +80,12 @@ export function createReplayIntakeCatchup({ applicationId, guildId, opened, rest
       const page = await restClient.listChannelMessages({ channelId: scope.channelId, after: cursor, limit: PAGE_SIZE });
       if (stopped) return false;
       if (!Array.isArray(page)) throw Object.assign(new Error('Replay history response is invalid.'), { code: 'discord_invalid_response', retryable: false });
-      const ordered = page.filter(message => message?.channel_id === scope.channelId && message?.guild_id === guildId && MIN_MESSAGE_ID.test(message?.id || ''))
+      if (page.some(message => message?.channel_id !== scope.channelId || !MIN_MESSAGE_ID.test(message?.id || '') || (message.guild_id != null && message.guild_id !== guildId))) {
+        throw Object.assign(new Error('Replay history scope is invalid.'), { code: 'discord_invalid_response', retryable: false });
+      }
+      // REST history messages may omit guild_id; the channel was already resolved
+      // to this configured guild. Explicitly conflicting guilds remain rejected.
+      const ordered = page.map(message => ({ ...message, guild_id: guildId }))
         .sort((a,b) => BigInt(a.id) < BigInt(b.id) ? -1 : BigInt(a.id) > BigInt(b.id) ? 1 : 0);
       let advanced = false;
       for (const message of ordered) {

@@ -4,7 +4,8 @@ import { DatabaseSync } from 'node:sqlite';
 import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { captureGameOpeningSnapshot } from '../src/persistence/game-opening-snapshot.js';
-import { readFrozenAdmissionPolicy } from '../src/persistence/frozen-admission-policy.js';
+import * as policyModule from '../src/persistence/frozen-admission-policy.js';
+const { readFrozenAdmissionPolicy, readFrozenReplayIntakeAdmission } = policyModule;
 
 const time='2026-12-15T08:00:00.000Z';
 const ids=['personal_score','team_score','detailed_report','credits_xp','replay','python_log'];
@@ -61,3 +62,39 @@ test('duplicate defaults deny despite valid configuration digest',t=>{const {rea
 test('current occurrence revision and category drift deny without closing caller transaction',t=>{const {db,read,open}=setup(t);open();db.exec('BEGIN IMMEDIATE');assert.equal(read().occurrenceVersion,2);db.exec('UPDATE event_game_evidence_policies SET policy_version=3');assert.throws(read,/Unverified/);assert.equal(db.isTransaction,true);db.exec('ROLLBACK');assert.equal(read().occurrenceVersion,2);db.exec('BEGIN IMMEDIATE');db.prepare('UPDATE event_game_evidence_policies SET statuses_json=?').run(JSON.stringify(items));assert.throws(read,/Unverified/);assert.equal(db.isTransaction,true);db.exec('ROLLBACK');});
 test('current formula and metric drift deny',t=>{const {db,read,open}=setup(t);open();db.exec("UPDATE event_games SET primary_metric='kills',score_kind='kills'");assert.throws(read,/Unverified/);assert.equal(db.isTransaction,false);});
 test('unexpected tournament-wide override denies',t=>{const {db,read,open}=setup(t,{scope:'tournament_wide'});open();db.prepare('INSERT INTO event_game_evidence_policies VALUES(?,?,?)').run('G',1,JSON.stringify(items));assert.throws(read,/Unverified/);});
+
+test('frozen replay intake uses the captured policy and roster, not a later configuration',t=>{
+ const defaults=items.map(item=>item.id==='replay'?{...item,status:'not_collected'}:item);
+ const {db,open}=setup(t,{scope:'tournament_wide',defaults});open();
+ const json=JSON.stringify({rulePackage:{evidenceCollectionPolicy:{scope:'tournament_wide',items}}});
+ const digest=hash(json);
+ db.prepare('INSERT INTO organizer_setup_readiness_confirmations VALUES(?,?)').run('new-confirmation',digest);
+ db.prepare('INSERT INTO event_configuration_versions VALUES(?,?,?,?,?,?,?,?,?)').run('C2','E',2,'new-confirmation',json,digest,'admin',time,'new policy');
+ assert.throws(()=>readFrozenReplayIntakeAdmission({db,eventId:'E',gameId:'G',participantId:'P',hasReplay:true}),/does not collect replay/);
+ assert.equal(db.isTransaction,false);
+});
+test('frozen replay receipt rejects a participant outside opening roster despite later membership',t=>{
+ const {db,open}=setup(t);open();
+ db.exec("INSERT INTO participants VALUES('Q','active','synthetic-q'); INSERT INTO event_participants VALUES('E','Q','participant','Blue',1,NULL,NULL);");
+ const args={db,eventId:'E',gameId:'G',participantId:'P',hasReplay:true};
+ assert.equal(readFrozenReplayIntakeAdmission(args).occurrenceVersion,2);
+ assert.throws(()=>readFrozenReplayIntakeAdmission({...args,participantId:'Q'}),/opening roster/);
+ assert.throws(()=>readFrozenReplayIntakeAdmission({...args,hasReplay:false}),/requires a replay/);
+ assert.equal(db.isTransaction,false);
+});
+test('replay intake rechecks frozen authority inside caller transaction and preserves its ownership',t=>{
+ const {db,open}=setup(t);open();
+ const args={db,eventId:'E',gameId:'G',participantId:'P',hasReplay:true};
+ assert.equal(readFrozenReplayIntakeAdmission(args).occurrenceVersion,2);
+ db.exec('BEGIN IMMEDIATE');
+ db.exec('UPDATE event_game_evidence_policies SET policy_version=3');
+ assert.throws(()=>readFrozenReplayIntakeAdmission(args),/Unverified/);
+ assert.equal(db.isTransaction,true);
+ db.exec('ROLLBACK');
+ assert.equal(readFrozenReplayIntakeAdmission(args).occurrenceVersion,2);
+});
+test('only explicitly unbound legacy games return null for existing caller policy fallback',t=>{
+ const {db}=setup(t,{legacy:true,bound:false});
+ assert.equal(readFrozenReplayIntakeAdmission({db,eventId:'E',gameId:'G',participantId:'P',hasReplay:true}),null);
+ assert.throws(()=>readFrozenReplayIntakeAdmission({db,eventId:'F',gameId:'G',participantId:'P',hasReplay:true}),/Unverified/);
+});

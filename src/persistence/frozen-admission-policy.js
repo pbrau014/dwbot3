@@ -47,3 +47,27 @@ export function readFrozenAdmissionPolicy({db,eventId,gameId}){
   return Object.freeze({scope:policy.scope,configurationId:game.event_configuration_id,configurationSha256:game.configuration_sha256,confirmationId:game.setup_confirmation_id,openingSnapshotSha256:snapshotSha256,occurrenceVersion:current?.version??null,items:effective,configuredMetric:game.primary_metric||game.score_kind});
  }
 }
+
+// Scope-bound replay intake using the policy and roster captured at opening.
+// The caller still checks current participant consent and active membership.
+// Own a read transaction only for standalone preflight; the intake writer's
+// BEGIN IMMEDIATE remains caller-owned and is reused for the commit-time check.
+export function readFrozenReplayIntakeAdmission({db,eventId,gameId,participantId,hasReplay,hasBattleLog=false}){
+ const ownsTransaction=!db.isTransaction;
+ if(ownsTransaction)db.exec('BEGIN');
+ try{
+  const receipt=readFrozenAdmissionPolicy({db,eventId,gameId});
+  if(receipt!==null){
+   const opening=readGameOpeningSnapshot({db,eventId,gameId});
+   if(!opening||opening.snapshotSha256!==receipt.openingSnapshotSha256||!Array.isArray(opening.snapshot.roster))deny();
+   const members=opening.snapshot.roster.filter(member=>member?.participantId===participantId);
+   if(members.length!==1||!['participant','captain'].includes(members[0].eventRole))throw Error('Participant is not eligible in the opening roster.');
+   const statuses=new Map(receipt.items.map(item=>[item.id,item.status]));
+   if(statuses.get('replay')==='required'&&!hasReplay)throw Error('The selected event checklist requires a replay.');
+   if(statuses.get('replay')==='not_collected'&&hasReplay)throw Error('The selected event checklist does not collect replay files.');
+   if(statuses.get('python_log')==='not_collected'&&hasBattleLog)throw Error('The selected event checklist does not collect python.log.');
+  }
+  if(ownsTransaction)db.exec('COMMIT');
+  return receipt;
+ }catch(error){if(ownsTransaction&&db.isTransaction)db.exec('ROLLBACK');throw error;}
+}
