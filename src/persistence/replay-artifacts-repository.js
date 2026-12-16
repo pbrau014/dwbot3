@@ -1,6 +1,30 @@
 import { createReconciliationsRepository } from './reconciliations-repository.js';
 import { evaluateReplayEventGameMatch, evaluateReplayEventWindow } from '../replay/replay-event-match.js';
 import { FIELD_NAMES } from '../domain/field-candidate-parser.js';
+import { verifyPhysicalEvidence } from './physical-evidence-integrity.js';
+
+// Validate the exact original and parser result before accepting a run. The
+// caller owns the acceptance transaction; historical replay keys are retained.
+function verifyAcceptanceFiles({db, artifactsPath, run}) {
+  if (!db.isTransaction) throw new Error('Acceptance transaction required.');
+  const rows = db.prepare('SELECT replay_artifact_id,storage_key,sha256,byte_length,deletion_state FROM replay_artifacts WHERE submission_id=?').all(run.submission_id);
+  const original = rows[0];
+  if (rows.length !== 1 || original.replay_artifact_id !== run.replay_artifact_id || !/^replays\/[A-Za-z0-9_-]+(?:\/[A-Za-z0-9_-]+)*\.wowsreplay$/.test(original.storage_key) || !verifyPhysicalEvidence({artifactsPath,storageKey:original.storage_key,sha256:original.sha256,byteLength:original.byte_length,deletionState:original.deletion_state})) throw new Error('Replay source artifact failed integrity verification.');
+  if (!/^replay-results\/[a-z0-9_-]+\/[a-f0-9-]+\.json$/i.test(run.output_storage_key || '') || run.output_byte_length < 2 || !verifyPhysicalEvidence({artifactsPath,storageKey:run.output_storage_key,sha256:run.output_sha256,byteLength:run.output_byte_length,deletionState:'present',maxBytes:8*1024*1024})) throw new Error('Replay parser output artifact failed integrity verification.');
+}
+
+function selectPendingIdentity({db, run, identity, link}) {
+  if (!db.isTransaction) throw new Error('Acceptance transaction required.');
+  const reviews=db.prepare('SELECT identity_review_id,participant_id,replay_account_db_id,verification_status FROM replay_identity_reviews WHERE replay_run_id=?').all(run.replay_run_id);
+  if (reviews.length!==1 || reviews[0].participant_id!==run.participant_id || reviews[0].replay_account_db_id!==identity?.accountDbId || reviews[0].verification_status!=='pending' || link.participant_id!==run.participant_id || link.account_db_id!==identity?.accountDbId || link.realm!==identity?.realm || link.revoked_at!==null) throw new Error('Replay identity review is missing, ambiguous or mismatched.');
+  return reviews[0].identity_review_id;
+}
+
+function confirmPendingIdentity({db,run,identity,link,reviewId,acceptedAt}) {
+  if (!db.isTransaction) throw new Error('Acceptance transaction required.');
+  const changed=db.prepare("UPDATE replay_identity_reviews SET verification_status='confirmed',verification_method='automatic_roster_match',verified_by='dwbot:automatic_roster_match',verified_at=?,game_account_link_id=?,reason='Matched active verified roster account and confirmed event configuration' WHERE identity_review_id=? AND replay_run_id=? AND participant_id=? AND replay_account_db_id=? AND verification_status='pending'").run(acceptedAt,link.game_account_link_id,reviewId,run.replay_run_id,run.participant_id,identity.accountDbId);
+  if (changed.changes!==1) throw new Error('Replay identity confirmation changed before acceptance.');
+}
 
 const ID = /^[A-Za-z0-9_-]{1,80}$/;
 const SHA256 = /^[a-f0-9]{64}$/;
@@ -309,6 +333,7 @@ export function createReplayArtifactsRepository(opened) {
       if (!run.output_storage_key || !run.output_sha256 || !Number.isSafeInteger(run.output_byte_length) || run.output_byte_length <= 0) {
         throw new Error('Replay parser output artifact is not preserved.');
       }
+      verifyAcceptanceFiles({db, artifactsPath:opened.artifactsPath, run});
       const metadata = JSON.parse(run.metadata_json);
       if (metadata.eligibilityAssessment?.eligible !== true || !metadata.eventConfigurationId || !Array.isArray(metadata.requiredFields)) throw new Error('Replay is not eligible for automatic acceptance.');
       const currentConfig = db.prepare('SELECT event_configuration_id FROM event_configuration_versions WHERE event_id=? ORDER BY configuration_version DESC LIMIT 1').get(run.event_id);
@@ -366,10 +391,11 @@ export function createReplayArtifactsRepository(opened) {
       if (priorAssignment) {
         return recordAcceptanceFailure('participant_game_already_assigned',1);
       }
+      const reviewId = selectPendingIdentity({db,run,identity,link});
       const candidates = db.prepare('SELECT * FROM replay_field_candidates WHERE replay_run_id=?').all(replayRunId);
       const fields = candidates.map(candidate => ({fieldName:candidate.field_name,selectedValue:candidate.candidate_status==='candidate'?JSON.parse(candidate.normalized_value_json):null,selectedCandidateId:null,selectedReplayCandidateId:candidate.candidate_status==='candidate'?candidate.replay_candidate_id:null,reviewState:candidate.candidate_status==='candidate'?'populated':candidate.candidate_status==='invalid'?'invalid':'absent'}));
       createReconciliationsRepository({db}).createRecord({record:{recordId,submissionId:run.submission_id,recordSchemaVersion:'ten-fields-v1',status:'complete',selectedAt:acceptedAt,reconciliationMethod:'verified-replay-automatic',reconciliationVersion:'1'},fields,requiredFields:metadata.requiredFields,insideTransaction:true});
-      db.prepare("UPDATE replay_identity_reviews SET verification_status='confirmed',verification_method='automatic_roster_match',verified_by='dwbot:automatic_roster_match',verified_at=?,game_account_link_id=?,reason='Matched active verified roster account and confirmed event configuration' WHERE replay_run_id=? AND verification_status='pending'").run(acceptedAt,link.game_account_link_id,replayRunId);
+      confirmPendingIdentity({db,run,identity,link,reviewId,acceptedAt});
       db.prepare("UPDATE replay_field_candidates SET review_state='accepted' WHERE replay_run_id=? AND candidate_status='candidate'").run(replayRunId);
       const changed = db.prepare("UPDATE submissions SET status='completed' WHERE submission_id=? AND status='review_required'").run(run.submission_id);
       if (changed.changes!==1) throw new Error('Submission is not ready for acceptance.');

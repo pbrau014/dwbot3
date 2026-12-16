@@ -215,7 +215,7 @@ export function openDatabase(options = {}) {
     const adminAudit = createAdminAuditRepository({ db });
     const discordGatewayOutages = createDiscordGatewayOutagesRepository({ db });
     const eventGames = createEventGamesRepository({ db, adminAudit, artifactsPath });
-    const replayArtifacts = createReplayArtifactsRepository({ db, eventGames, adminAudit });
+    const replayArtifacts = createReplayArtifactsRepository({ db, eventGames, adminAudit, artifactsPath });
     const corrections = createCorrectionsRepository({ db });
     const repositories = Object.freeze({
       applicationPreferences: createApplicationPreferencesRepository({ db }),

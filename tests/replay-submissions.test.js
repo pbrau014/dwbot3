@@ -471,7 +471,7 @@ test('active confirmed event policy overrides development requirements and prese
   const repositories = {
     ...opened.repositories,
     eventGames,
-    replayArtifacts: createReplayArtifactsRepository({ db: opened.db, eventGames, adminAudit: opened.repositories.adminAudit }),
+    replayArtifacts: createReplayArtifactsRepository({ db: opened.db, eventGames, adminAudit: opened.repositories.adminAudit, artifactsPath: opened.artifactsPath }),
   };
   const service = createReplaySubmissionService({opened:{...opened,repositories},parser:{async parse(){return parserResult({homeRealm:'NA',battleStartUtc:'2026-11-08T12:00:00.000Z',battleResults:{arenaUniqueId:'synthetic-battle-1',players:[]}});}},replayEligibilityPolicy:{requiredFields:['credits'],supportedVersions:[]},replayCompatibility:{supportedVersions:['15.10.0.13533378']}});
   const result = await service.submitScoreCollection({eventId:'e1',participantId:'p1',idempotencyKey:'confirmed-policy-intake',replay:{bytes:replayBytes(),filename:'synthetic.wowsreplay'}});
