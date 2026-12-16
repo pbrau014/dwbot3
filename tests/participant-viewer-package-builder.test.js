@@ -90,8 +90,8 @@ test('builds a self-contained participant viewer bundle with only non-secret eve
       'src/participant-viewer/resources/README.txt',
       'src/participant-viewer/resources/There_Is_No_Team_It_Is_A_YOLO_Slideshow_7s_Rules_and_Tactics_Controls_Fixed.html',
       'src/participant-viewer/resources/The_YOLO_Novella.pdf',
-      'src/participant-viewer/resources/YOLO_Decision_Architecture.html',
-      'src/participant-viewer/resources/YOLO_Scoring_Scenario.xlsm',
+      'src/participant-viewer/resources/Three-Class-Playbook.html',
+      'src/participant-viewer/resources/ExcelScoreCalculator.xlsm',
       'src/participant-viewer/resources/YOLO_Participant_Reading_Materials.zip',
     ]) assert.ok(paths.has(resource), `participant package includes ${resource}`);
     for (const entry of result.manifest.files) {

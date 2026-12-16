@@ -3,6 +3,43 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { loadParticipantResource } from '../src/participant-viewer/server.js';
+import { spawnSync } from 'node:child_process';
+import { readdir } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
+
+test('owner resource refresh: report byte-level SHA-256 and ZIP inventory on hosted runners', async (t) => {
+  const directory = new URL('../src/participant-viewer/resources/', import.meta.url);
+  for (const entry of (await readdir(directory)).sort()) {
+    const bytes = await readFile(new URL(entry, directory));
+    t.diagnostic(JSON.stringify({ file: entry, bytes: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex') }));
+  }
+  const python = process.env.DWBOT_TEST_PYTHON_EXECUTABLE || (process.platform === 'win32' ? 'python' : 'python3');
+  const audit = spawnSync(python, ['-c', [
+    'import hashlib, json, pathlib, sys, zipfile',
+    'root = pathlib.Path(sys.argv[1])',
+    'for p in sorted(root.iterdir()):',
+    '    if p.is_file():',
+    '        with p.open("rb") as stream: digest = hashlib.file_digest(stream, "sha256").hexdigest()',
+    '        print(json.dumps({"independentFile": p.name, "bytes": p.stat().st_size, "sha256": digest}))',
+    'with zipfile.ZipFile(root / "YOLO_Participant_Reading_Materials.zip") as z:',
+    '    entries = z.infolist()',
+    '    if len(entries) > 500 or sum(i.file_size for i in entries) > 1073741824: raise ValueError("Archive exceeds inspection bounds")',
+    '    for i in entries:',
+    '        if i.is_dir(): continue',
+    '        with z.open(i) as stream: digest = hashlib.file_digest(stream, "sha256").hexdigest()',
+    '        print(json.dumps({"zipMember": i.filename, "bytes": i.file_size, "sha256": digest}))',
+  ].join('\n'), fileURLToPath(directory)], { encoding: 'utf8', maxBuffer: 2 * 1024 * 1024, timeout: 180000 });
+  assert.ifError(audit.error);
+  for (const line of audit.stdout.trim().split(/\r?\n/)) t.diagnostic(line);
+  assert.equal(audit.status, 0, audit.stderr);
+  const grep = spawnSync('git', ['grep', '-l', '-I', '-e', 'YOLO_Decision_Architecture.html', '-e', 'ExcelScoreCalculator.xlsm', '-e', 'yolo-decision-architecture', '--', '.', ':(exclude)archive/**'], {
+    cwd: fileURLToPath(new URL('../', import.meta.url)), encoding: 'utf8', maxBuffer: 2 * 1024 * 1024, timeout: 60000
+  });
+  assert.ifError(grep.error);
+  assert.ok(grep.status === 0 || grep.status === 1, grep.stderr);
+  for (const line of grep.stdout.trim().split(/\r?\n/).filter(Boolean)) t.diagnostic('legacy reference: ' + line);
+});
+
 
 test('participant reader presents compact slideshow and the downloadable YOLO Novella beside it', async () => {
   const html = await readFile(new URL('../src/participant-viewer/viewer.html', import.meta.url), 'utf8');
@@ -15,8 +52,8 @@ test('participant reader presents compact slideshow and the downloadable YOLO No
   assert.match(html, /id="participant-rules-card"/);
   assert.match(html, /title="There Is No Team, It Is a YOLO slideshow"/);
   assert.match(html, /src="\/resources\/yolo-slideshow"/);
-  assert.match(html, /href="\/resources\/yolo-decision-architecture" target="_blank" rel="noopener noreferrer"/);
-  assert.match(html, /Architectural content describing the decision tree administrators use when setting up a new YOLO event\./);
+  assert.match(html, /href="\/resources\/three-class-playbook\.html" download="Three-Class-Playbook\.html"/);
+  assert.match(html, /Three-Class Playbook/);
   assert.match(html, /id="rules-slideshow-toggle"[^>]*aria-expanded="false"/);
   assert.match(html, /The YOLO Novella/);
   assert.match(html, /href="\/resources\/yolo-novella\.pdf"[^>]*download/);
@@ -69,7 +106,7 @@ test('participant reader copy distinguishes read-only results from enabled priva
 test('participant reader prepares only fixed slideshow and material downloads with safe headers', async () => {
   const cases = [
     ['/resources/yolo-slideshow', 'text/html', 'There_Is_No_Team_It_Is_A_YOLO_Slideshow_7s_Rules_and_Tactics_Controls_Fixed'],
-    ['/resources/yolo-decision-architecture', 'text/html', ''],
+    ['/resources/three-class-playbook.html', 'text/html', 'Three-Class-Playbook.html'],
     ['/resources/yolo-novella.pdf', 'application/pdf', 'The_YOLO_Novella.pdf'],
     ['/resources/yolo-scenario-workbook.xlsm', 'application/vnd.ms-excel.sheet.macroEnabled.12', 'YOLO_Scoring_Scenario.xlsm'],
     ['/resources/participant-materials.zip', 'application/zip', 'YOLO_Participant_Reading_Materials.zip'],
@@ -78,7 +115,7 @@ test('participant reader prepares only fixed slideshow and material downloads wi
     const resource = await loadParticipantResource(route);
     assert.ok(resource, route);
     assert.match(resource.contentType, new RegExp(mime.replace(/[.+]/g, '\\$&')));
-    if (route.endsWith('.pdf') || route.endsWith('.xlsm') || route.endsWith('.zip')) assert.ok(resource.contentDisposition?.includes(downloadName), route);
+    if (!route.endsWith('yolo-slideshow')) assert.equal(resource.contentDisposition, `attachment; filename="${downloadName}"`, route);
     const bytes = resource.bytes;
     assert.ok(bytes.length > 1000, `${route} should not be an empty placeholder`);
     if (route.endsWith('.pdf')) assert.equal(Buffer.from(bytes.subarray(0, 5)).toString('ascii'), '%PDF-');
@@ -88,13 +125,14 @@ test('participant reader prepares only fixed slideshow and material downloads wi
       assert.match(resource.contentSecurityPolicy || '', /script-src 'unsafe-inline'/);
       assert.match(resource.frameOptions || '', /SAMEORIGIN/i);
     }
-    if (route.endsWith('yolo-decision-architecture')) {
+    if (route.endsWith('three-class-playbook.html')) {
       assert.match(resource.contentSecurityPolicy || '', /script-src 'none'/);
       assert.match(resource.contentSecurityPolicy || '', /connect-src 'none'/);
       assert.match(resource.frameOptions || '', /DENY/i);
-      assert.doesNotMatch(Buffer.from(bytes).toString('utf8'), /<script\b/i);
+      assert.match(resource.contentSecurityPolicy || '', /sandbox/);
     }
   }
+  assert.equal(await loadParticipantResource('/resources/yolo-decision-architecture'), null);
   assert.equal(await loadParticipantResource('/resources/..%2f..%2fpackage.json'), null);
   assert.equal(await loadParticipantResource('/resources/yolo-novella.pdf/extra'), null);
 });
@@ -103,6 +141,7 @@ test('participant material manifest hashes match the files served from the reade
   const manifest = JSON.parse(await readFile(new URL('../src/participant-viewer/resources/manifest.json', import.meta.url), 'utf8'));
   assert.equal(manifest.schemaVersion, 1);
   assert.equal(manifest.resources.find((item) => item.id === 'yolo-novella')?.file, 'The_YOLO_Novella.pdf');
+  assert.deepEqual(manifest.resources.map((item) => item.file).sort(), (await readdir(new URL('../src/participant-viewer/resources/', import.meta.url))).filter((file) => file !== 'manifest.json' && file !== 'YOLO_Participant_Reading_Materials.zip').sort());
   for (const resource of manifest.resources) {
     const bytes = await readFile(new URL(`../src/participant-viewer/resources/${resource.file}`, import.meta.url));
     assert.equal(createHash('sha256').update(bytes).digest('hex'), resource.sha256.toLowerCase(), resource.id);
