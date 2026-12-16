@@ -860,6 +860,15 @@ for (const scenario of [
   {name:'selected occurrence mismatch', selected:'occurrence-other', assessed:'occurrence-match', reason:'selected_game_not_matched'},
   {name:'schedule identity changed since assessment', selected:null, assessed:'occurrence-other', reason:'scheduled_game_changed_before_acceptance'},
   {name:'matching explicit occurrence', selected:'occurrence-match', assessed:'occurrence-match', reason:null},
+  {name:'missing-original', selected:'occurrence-match', assessed:'occurrence-match', fault:'missing-original'},
+  {name:'tampered-original', selected:'occurrence-match', assessed:'occurrence-match', fault:'tampered-original'},
+  {name:'missing-output', selected:'occurrence-match', assessed:'occurrence-match', fault:'missing-output'},
+  {name:'tampered-output', selected:'occurrence-match', assessed:'occurrence-match', fault:'tampered-output'},
+  {name:'retired-original', selected:'occurrence-match', assessed:'occurrence-match', fault:'retired-original'},
+  {name:'missing-identity', selected:'occurrence-match', assessed:'occurrence-match', fault:'missing-identity'},
+  {name:'wrong-account', selected:'occurrence-match', assessed:'occurrence-match', fault:'wrong-account'},
+  {name:'duplicate-identity', selected:'occurrence-match', assessed:'occurrence-match', fault:'duplicate-identity'},
+  {name:'identity-update-ignored', selected:'occurrence-match', assessed:'occurrence-match', fault:'identity-update-ignored'},
 ]) {
   test('acceptance transaction: '+scenario.name, async () => {
     await withSetup(async ({ opened }) => {
@@ -897,6 +906,29 @@ for (const scenario of [
       for(const field of ['result','player','map','mode','battleStart','credits','freeXp','damage','xp','kills']) {
         const known=field==='damage';
         candidate.run('occurrence-'+field,runId,field,known?'0':null,known?'0':null,'synthetic.'+field,known?'candidate':'missing',time);
+      }
+      if (scenario.fault) {
+        const originalPath=path.join(opened.artifactsPath,...originalKey.split('/'));
+        const outputPath=path.join(opened.artifactsPath,...output.storageKey.split('/'));
+        switch (scenario.fault) {
+          case 'missing-original': await fs.unlink(originalPath); break;
+          case 'tampered-original': await fs.writeFile(originalPath,Buffer.alloc(originalBytes.length,65)); break;
+          case 'missing-output': await fs.unlink(outputPath); break;
+          case 'tampered-output': await fs.writeFile(outputPath,Buffer.alloc(output.byteLength,65)); break;
+          case 'retired-original': db.prepare("UPDATE replay_artifacts SET deletion_state='deleted' WHERE replay_artifact_id=?").run(artifactId); break;
+          case 'missing-identity': db.prepare('DELETE FROM replay_identity_reviews WHERE replay_run_id=?').run(runId); break;
+          case 'wrong-account': db.prepare("UPDATE replay_identity_reviews SET replay_account_db_id='654321' WHERE replay_run_id=?").run(runId); break;
+          case 'duplicate-identity': db.prepare("INSERT INTO replay_identity_reviews(identity_review_id,replay_run_id,participant_id,replay_account_db_id,verification_status,verification_method,created_at) VALUES('second-review',?,'p1','123456','pending','pending_local_review',?)").run(runId,time); break;
+          case 'identity-update-ignored': db.exec('CREATE TEMP TRIGGER suppress_identity_confirmation BEFORE UPDATE ON replay_identity_reviews BEGIN SELECT RAISE(IGNORE); END'); break;
+          default: assert.fail('Unknown fault');
+        }
+        const snapshot=()=>['submissions','replay_artifacts','replay_parse_runs','replay_identity_reviews','replay_field_candidates','reconciled_records','reconciled_fields','submission_game_assignments','score_results'].map(table=>db.prepare('SELECT * FROM '+table+' ORDER BY rowid').all());
+        const previous=snapshot();
+        assert.throws(()=>opened.repositories.replayArtifacts.acceptEligibleRun({replayRunId:runId,recordId:'occurrence-record',acceptedAt:time}),/integrity verification|missing, ambiguous or mismatched|changed before acceptance/);
+        assert.deepEqual(snapshot(),previous);
+        assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(),[]);
+        assert.equal(db.isTransaction,false);
+        return;
       }
       const result=opened.repositories.replayArtifacts.acceptEligibleRun({replayRunId:runId,recordId:'occurrence-record',acceptedAt:time});
       if(scenario.reason) {
