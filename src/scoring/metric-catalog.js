@@ -140,17 +140,46 @@ export function scoringFormulaKindForMetric(id) {
   return id === 'kills' ? 'kills' : 'damage';
 }
 
-export function createMetricCollectionPolicy({ scope = 'tournament_wide', defaults, defaultPrimaryMetric = 'damage', occurrences = [] } = {}) {
+// Persisted v4 policy authority. Deliberately independent of the live catalog:
+// a later change to collection IDs or eligibility must not reinterpret saved v4.
+// Source: metric-catalog.js v4 blob 41cf336598282f94ad75e34c4c946bd042edc3a7.
+const SAVED_V4_POLICY_CONTRACT = Object.freeze({
+  version: 'dwbot-metric-catalog-2026-11-12.v4',
+  ids: Object.freeze([
+    "damage", "kills", "credits", "ship_xp", "free_xp",
+    "base_xp", "damage_received", "warships_damaged", "spotting_damage", "potential_damage",
+    "warships_spotted", "squadrons_spotted", "capture_points", "defense_points", "objective_points",
+    "key_area_defense", "points_deduction", "fires", "incapacitated", "aircraft_lost",
+    "aircraft_damage", "artillery_hits", "artillery_damage", "he_hits", "he_damage",
+    "ap_hits", "ap_damage", "battle_duration", "time_spent_in_battle", "distance_traveled",
+    "arena_unique_id", "battle_create_time", "map_type_id", "game_mode", "pve",
+    "team_build_type_id", "team_id", "winner_team_id", "rank_info", "team_ladder_place",
+    "ship_id", "bonus_currency", "credits_compensation", "credits_penalty", "exp_penalty",
+    "crew_xp", "elite_xp", "achievements", "statist_achievements", "mastery_sign",
+    "tasks_info", "killer_weapon", "account_leveling", "aogas_factor", "has_arc",
+    "is_afk", "is_leaver", "is_team_killer",
+  ]),
+  eligible: Object.freeze([
+    "damage", "kills", "base_xp", "warships_damaged", "spotting_damage",
+    "potential_damage", "warships_spotted", "squadrons_spotted", "objective_points", "key_area_defense",
+    "fires", "incapacitated", "aircraft_damage", "artillery_hits", "artillery_damage",
+    "he_hits", "he_damage", "ap_hits", "ap_damage",
+  ]),
+});
+
+function validateMetricCollectionPolicy({ scope = 'tournament_wide', defaults, defaultPrimaryMetric = 'damage', occurrences = [] } = {}, contract) {
+  const allowedIds = new Set(contract.ids);
+  const eligibleIds = new Set(contract.eligible);
   if (!['tournament_wide', 'per_occurrence_override'].includes(scope)) throw new Error('Invalid metric policy scope.');
   if (!defaults || typeof defaults !== 'object' || Array.isArray(defaults)) throw new Error('A complete tournament metric policy is required.');
   const ids = Object.keys(defaults);
-  if (ids.length !== METRIC_CATALOG.length || METRIC_CATALOG.some(({ id }) => !Object.hasOwn(defaults, id)) || ids.some((id) => !metricById.has(id))) {
+  if (ids.length !== contract.ids.length || contract.ids.some((id) => !Object.hasOwn(defaults, id)) || ids.some((id) => !allowedIds.has(id))) {
     throw new Error('Metric policy must define exactly the catalog metrics.');
   }
-  for (const metric of METRIC_CATALOG) {
-    if (!['required', 'optional', 'not_collected'].includes(defaults[metric.id])) throw new Error('Invalid metric policy status: ' + metric.id);
+  for (const id of contract.ids) {
+    if (!['required', 'optional', 'not_collected'].includes(defaults[id])) throw new Error('Invalid metric policy status: ' + id);
   }
-  if (!isSupportedPrimaryMetric(defaultPrimaryMetric) || defaults[defaultPrimaryMetric] !== 'required') throw new Error('The default standard scoring metric must be required.');
+  if (!eligibleIds.has(defaultPrimaryMetric) || defaults[defaultPrimaryMetric] !== 'required') throw new Error('The default standard scoring metric must be required.');
   if (!Array.isArray(occurrences)) throw new Error('Occurrence metric policies must be an array.');
   const occurrenceIds = new Set();
   const checkedOccurrences = occurrences.map((occurrence) => {
@@ -160,29 +189,50 @@ export function createMetricCollectionPolicy({ scope = 'tournament_wide', defaul
     if (!changes || typeof changes !== 'object' || Array.isArray(changes)) throw new Error('Occurrence metric overrides must be an object.');
     const effective = { ...defaults, ...changes };
     for (const [id, status] of Object.entries(effective)) {
-      if (!metricById.has(id) || !['required', 'optional', 'not_collected'].includes(status)) throw new Error('Invalid occurrence metric override: ' + id);
+      if (!allowedIds.has(id) || !['required', 'optional', 'not_collected'].includes(status)) throw new Error('Invalid occurrence metric override: ' + id);
     }
     const primaryMetric = occurrence.primaryMetric ?? defaultPrimaryMetric;
-    if (!isSupportedPrimaryMetric(primaryMetric) || effective[primaryMetric] !== 'required') throw new Error('The selected standard scoring metric must be required for its occurrence.');
+    if (!eligibleIds.has(primaryMetric) || effective[primaryMetric] !== 'required') throw new Error('The selected standard scoring metric must be required for its occurrence.');
     // Choosing another primary metric permits Damage to become optional.
     return Object.freeze({ occurrenceId: occurrence.occurrenceId, primaryMetric,
       overrides: Object.freeze({ ...changes }), effective: Object.freeze(effective) });
   });
-  return Object.freeze({ schemaVersion: 1, catalogVersion: METRIC_CATALOG_VERSION, scope, defaultPrimaryMetric,
+  return Object.freeze({ schemaVersion: 1, catalogVersion: contract.version, scope, defaultPrimaryMetric,
     defaults: Object.freeze({ ...defaults }), occurrences: Object.freeze(checkedOccurrences),
     status: 'host_selected_draft_policy_not_enforced' });
 }
 
-/** Resolve the host-selected supported standard metric for one scheduled local night. */
-export function resolveMetricCollectionPolicyForNight(policy, nightKey) {
-  if (!policy || typeof policy !== 'object' || Array.isArray(policy) || policy.catalogVersion !== METRIC_CATALOG_VERSION) {
+/** Create a new policy against the current catalog, never as an implicit migration. */
+export function createMetricCollectionPolicy(options = {}) {
+  return validateMetricCollectionPolicy(options, {
+    version: METRIC_CATALOG_VERSION,
+    ids: METRIC_CATALOG.map(({ id }) => id),
+    eligible: SINGLE_METRIC_PRIMARY_IDS,
+  });
+}
+
+/** Validate saved policy against its own known contract, without changing stored bytes. */
+export function readSavedMetricCollectionPolicy(policy) {
+  if (!policy || typeof policy !== 'object' || Array.isArray(policy) ||
+      policy.schemaVersion !== 1 || policy.catalogVersion !== SAVED_V4_POLICY_CONTRACT.version) {
     throw new Error('A validated metric collection policy is required.');
   }
+  // A persisted policy has explicit configuration. Do not infer missing historical selections.
+  if (!Object.hasOwn(policy, 'scope') || !Object.hasOwn(policy, 'defaultPrimaryMetric') ||
+      !Object.hasOwn(policy, 'defaults') || !Object.hasOwn(policy, 'occurrences') ||
+      policy.scope === undefined || policy.defaultPrimaryMetric === undefined || policy.occurrences === undefined) {
+    throw new Error('A validated metric collection policy is required.');
+  }
+  return validateMetricCollectionPolicy(policy, SAVED_V4_POLICY_CONTRACT);
+}
+
+/** Resolve the host-selected supported standard metric for one scheduled local night. */
+export function resolveMetricCollectionPolicyForNight(policy, nightKey) {
+  const validated = readSavedMetricCollectionPolicy(policy);
   if (typeof nightKey !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(nightKey) ||
       !Number.isFinite(Date.parse(nightKey + 'T00:00:00.000Z')) || new Date(nightKey + 'T00:00:00.000Z').toISOString().slice(0, 10) !== nightKey) {
     throw new Error('A valid scoring night key is required to resolve metric policy.');
   }
-  const validated = createMetricCollectionPolicy(policy);
   const override = validated.scope === 'per_occurrence_override'
     ? validated.occurrences.find((item) => item.occurrenceId === nightKey)
     : null;
