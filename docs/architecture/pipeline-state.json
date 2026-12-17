@@ -12,7 +12,8 @@
       "gate": "GATE_3_IMPLEMENTATION_AUTHORIZED",
       "approved_by": "user",
       "approved_at": "2026-12-17",
-      "scope": "Record approval, commit and push the combined B04–B07 candidate to verify/b04-b07-acceptance, verify on Windows and Ubuntu, and continue acceptance work."
+      "scope": "Record approval, commit and push the combined B04–B07 candidate to verify/b04-b07-acceptance, verify on Windows and Ubuntu, and continue acceptance work.",
+      "note": "Explicit owner authorization for this dedicated verification branch."
     },
     {
       "gate": "GATE_3_IMPLEMENTATION_AUTHORIZED",
