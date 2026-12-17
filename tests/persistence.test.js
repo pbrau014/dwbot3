@@ -22,6 +22,7 @@ async function latestMigrationId() {
 
 function makeDirectCommunicationMigrationPending(database) {
   database.db.exec(`
+    DROP TABLE replay_staging_claims;
     ALTER TABLE discord_publication_outbox DROP COLUMN reconcile_requested;
     DROP TRIGGER participant_feed_outbox_payload_immutable;
     DROP TRIGGER participant_feed_outbox_payload_no_delete;
@@ -184,9 +185,11 @@ test('creates and verifies a database safety copy before applying pending migrat
         assert.equal(snapshot.prepare("SELECT 1 FROM pragma_table_info('participant_feed_outbox') WHERE name='payload_bytes'").get(), undefined);
         assert.equal(snapshot.prepare("SELECT 1 FROM pragma_table_info('participant_feed_targets') WHERE name='destination_revision_floor'").get(), undefined);
         assert.equal(snapshot.prepare('SELECT MAX(migration_id) AS version FROM schema_migrations').get().version, '0092');
+        assert.equal(snapshot.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='replay_staging_claims'").get(), undefined);
       } finally { snapshot.close(); }
       assert.ok(migrated.db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='direct_comms_outbox'").get());
       assert.ok(migrated.db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='fixture_game_bindings'").get());
+      assert.ok(migrated.db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='replay_staging_claims'").get());
       assert.ok(migrated.db.prepare("SELECT 1 FROM pragma_table_info('discord_publication_outbox') WHERE name='reconcile_requested'").get());
       assert.ok(migrated.db.prepare("SELECT 1 FROM pragma_table_info('participant_feed_outbox') WHERE name='payload_bytes'").get());
       assert.ok(migrated.db.prepare("SELECT 1 FROM pragma_table_info('participant_feed_targets') WHERE name='destination_revision_floor'").get());
