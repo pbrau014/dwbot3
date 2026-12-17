@@ -70,7 +70,8 @@ function participantScoreReply(status) {
       : 'This submission is not yet linked to a confirmed scoring night. Contact the Tournament Administrator if needed.');
   }
   if (status.scoreStatus === 'current' && Number.isSafeInteger(status.score?.totalMicrounits)) {
-    lines.push(`Your current score: ${fixedScore(status.score.totalMicrounits)}.`);
+    const label = status.score.roundNumber ? `Round ${status.score.roundNumber} total` : 'Your current score';
+    lines.push(`${label}: ${fixedScore(status.score.totalMicrounits)}.`);
     if (typeof status.score.calculatedAt === 'string') lines.push(`Calculated: ${status.score.calculatedAt} (UTC).`);
   } else {
     lines.push(status.scoreStatus === 'needs_review'

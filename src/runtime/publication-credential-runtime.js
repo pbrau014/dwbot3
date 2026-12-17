@@ -121,6 +121,7 @@ export async function createPublicationCredentialRuntime({ store = createWindows
       opened.repositories.events.findActiveEventByCode && opened.repositories.submissions?.getParticipantStatus
     ? createDiscordParticipantStatusService({
       eventsRepository: opened.repositories.events,
+      roundScoresRepository: opened.repositories.publicTournamentProjection,
       submissionsRepository: opened.repositories.submissions,
       eventGamesRepository: opened.repositories.eventGames,
       participantAppealCasesRepository: opened.repositories.participantAppealCases,

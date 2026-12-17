@@ -181,6 +181,23 @@ export function createPublicTournamentProjectionRepository({ db, eventGames } = 
      )`);
 
   return Object.freeze({
+    getParticipantRoundScore({ eventId, participantId, submissionId }) {
+      return this.withReadSnapshot(() => {
+        const game = db.prepare(`SELECT g.round_number FROM submissions s
+          JOIN submission_game_assignments a ON a.submission_id=s.submission_id
+          JOIN event_games g ON g.game_id=a.game_id AND g.event_id=s.event_id
+          WHERE s.event_id=? AND s.participant_id=? AND s.submission_id=?
+          AND s.status='completed' AND g.status='closed'`).get(eventId, participantId, submissionId);
+        if (!game) return null;
+        // Use the same verified revisions, overrides and exclusions as standings.
+        const rows = this.getPublicProjectionRows({ eventId });
+        if (rows.pendingRoundRevisions.includes(game.round_number)) return { status: 'needs_review' };
+        const row = rows.roundScores.find(r => r.participantKey === participantId && r.roundNumber === game.round_number);
+        if (!row || !Number.isSafeInteger(row.scoreMicrounits)) return null;
+        return { status: 'current', roundNumber: game.round_number, totalMicrounits: row.scoreMicrounits,
+          calculatedAt: row.calculatedAt };
+      });
+    },
     withReadSnapshot(read) {
       if (typeof read !== 'function') throw new Error('A synchronous publication read is required.');
       const run=()=>{

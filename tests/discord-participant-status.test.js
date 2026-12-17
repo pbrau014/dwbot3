@@ -319,3 +319,31 @@ test('Discord /receipt returns only the latest member receipt fields and rejects
   assert.equal(service.getMyLatestSubmissionReceipt({ discordUserId: '12345678901234567' }), null);
   assert.equal(service.getMyLatestSubmissionReceipt({ discordUserId: 'invalid' }), null);
 });
+
+test('my-score falls back only for a completed unscored submission owned by the caller', () => {
+  let status = 'not_calculated';
+  let reads = 0;
+  const service = createDiscordParticipantStatusService({
+    eventsRepository: {
+      findActiveEventByCode: () => ({ eventId: 'e1', eventCode: 'YOLO' }),
+      findActiveEventParticipant: () => ({ participantId: 'p1' }),
+    },
+    submissionsRepository: {
+      listParticipantSubmissionIds: () => ['s1'],
+      getParticipantStatus: () => ({ submissionStatus: 'completed', resultStatus: 'corrected',
+        score: { status, totalMicrounits: 7 } }),
+    },
+    roundScoresRepository: { getParticipantRoundScore(input) {
+      reads++;
+      assert.deepEqual(input, { eventId: 'e1', participantId: 'p1', submissionId: 's1' });
+      return { status: 'current', roundNumber: 1, totalMicrounits: 0, calculatedAt: '2026-12-17T12:00:00.000Z' };
+    } },
+  });
+  const read = () => service.getMySubmissionStatus({ discordUserId: '12345678901234567', eventCode: 'YOLO' });
+  assert.deepEqual(read().score, { roundNumber: 1, totalMicrounits: 0, calculatedAt: '2026-12-17T12:00:00.000Z' });
+  status = 'current';
+  assert.equal(read().score.totalMicrounits, 7);
+  status = 'needs_review';
+  assert.equal(read().score, null);
+  assert.equal(reads, 1);
+});

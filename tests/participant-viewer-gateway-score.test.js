@@ -593,7 +593,7 @@ test('Discord /my-score can show the caller’s latest submission without requir
     participantStatusService: { getMySubmissionStatus: (input) => {
       calls.push(['status', input]);
       return { submissionId: 'latest-submission', submissionStatus: 'completed', resultStatus: 'complete', scoreStatus: 'current',
-        score: { totalMicrounits: 10000000, calculatedAt: '2026-11-10T12:00:00.000Z' } };
+        score: { roundNumber: 2, totalMicrounits: 10000000, calculatedAt: '2026-11-10T12:00:00.000Z' } };
     } },
     WebSocketImpl: class FakeWebSocket {}, fetchImpl: async () => { throw new Error('not expected'); },
   });
@@ -606,6 +606,7 @@ test('Discord /my-score can show the caller’s latest submission without requir
   assert.deepEqual(calls.map(([type]) => type), ['defer', 'status', 'reply']);
   assert.deepEqual(calls[1][1], { discordUserId: '42345678901234567', eventCode: 'YOLO' });
   assert.match(calls[2][1].content, /latest-submission/);
+  assert.match(calls[2][1].content, /Round 2 total: 10/);
   assert.match(calls[2][1].content, /10/);
 });
 

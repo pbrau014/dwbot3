@@ -1228,11 +1228,18 @@ test('current round projection requires a new score receipt after same-record in
     insert.run('receipt_v1',config,ruleSet,'c'.repeat(64),syntheticRoundReceipt(opened),9000000,'2026-11-08T12:01:00.000Z');
     const projection=()=>repository.getPublicProjectionRows({eventId:'e1'});
     assert.equal(projection().roundScores.length,1);
+    const personal = (participantId='p1',submissionId='s1') =>
+      repository.getParticipantRoundScore({eventId:'e1',participantId,submissionId});
+    assert.equal(personal().totalMicrounits,9000000);
+    assert.equal(personal('p2'),null);
+    assert.equal(personal('p1','unrelated'),null);
     const prior=db.prepare("SELECT * FROM score_results WHERE score_result_id='receipt_v1'").get();
     db.prepare("UPDATE reconciled_fields SET selected_value_json='200' WHERE record_id='r1' AND field_name='damage'").run();
     assert.deepEqual(projection().pendingRoundRevisions,[1]);
     assert.deepEqual(projection().roundScores,[]);
-    insert.run('receipt_v2',config,ruleSet,'d'.repeat(64),syntheticRoundReceipt(opened),10000000,'2026-11-08T12:02:00.000Z');
+    assert.deepEqual(personal(),{status:'needs_review'});
+        insert.run('receipt_v2',config,ruleSet,'d'.repeat(64),syntheticRoundReceipt(opened),10000000,'2026-11-08T12:02:00.000Z');
+    assert.equal(personal().totalMicrounits,10000000);
     assert.deepEqual(projection().pendingRoundRevisions,[]);
     assert.equal(projection().roundScores[0].scoreMicrounits,10000000);
     assert.deepEqual(db.prepare("SELECT * FROM score_results WHERE score_result_id='receipt_v1'").get(),prior);

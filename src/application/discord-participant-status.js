@@ -26,7 +26,7 @@ function validOptionalUtc(value) {
     !Number.isNaN(Date.parse(value)) && new Date(value).toISOString() === value);
 }
 
-export function createDiscordParticipantStatusService({ eventsRepository, submissionsRepository, eventGamesRepository = null, projectionService, participantAppealCasesRepository = null, clock = tournamentTimeMs } = {}) {
+export function createDiscordParticipantStatusService({ eventsRepository, submissionsRepository, roundScoresRepository = null, eventGamesRepository = null, projectionService, participantAppealCasesRepository = null, clock = tournamentTimeMs } = {}) {
   if (!eventsRepository || typeof eventsRepository.findActiveEventByCode !== 'function' ||
       typeof eventsRepository.findActiveEventParticipant !== 'function' ||
       typeof submissionsRepository?.getParticipantStatus !== 'function') {
@@ -53,14 +53,22 @@ export function createDiscordParticipantStatusService({ eventsRepository, submis
       eventCode: event.eventCode, eventId: event.eventId, participantId: event.participantId, submissionId: selectedSubmissionId,
     });
     if (!status || !SUBMISSION_STATUSES.has(status.submissionStatus) || !RESULT_STATUSES.has(status.resultStatus)) return null;
-    const scoreStatus = status.score?.status;
+    let selectedScore = status.score;
+    if (selectedScore?.status === 'not_calculated' && status.submissionStatus === 'completed' &&
+        ['complete', 'corrected'].includes(status.resultStatus)) {
+      selectedScore = roundScoresRepository?.getParticipantRoundScore?.({
+        eventId: event.eventId, participantId: event.participantId, submissionId: selectedSubmissionId,
+      }) ?? selectedScore;
+    }
+    const scoreStatus = selectedScore?.status;
     if (!SCORE_STATUSES.has(scoreStatus)) return null;
-    const score = scoreStatus === 'current' && Number.isSafeInteger(status.score.totalMicrounits)
-      ? Object.freeze({ totalMicrounits: status.score.totalMicrounits, calculatedAt: status.score.calculatedAt })
+    const score = scoreStatus === 'current' && Number.isSafeInteger(selectedScore.totalMicrounits)
+      ? Object.freeze({ totalMicrounits: selectedScore.totalMicrounits, calculatedAt: selectedScore.calculatedAt,
+          ...(selectedScore.roundNumber ? { roundNumber: selectedScore.roundNumber } : {}) })
       : null;
     if (scoreStatus === 'current' && score === null) return null;
     const result = { submissionId: selectedSubmissionId, submissionStatus: status.submissionStatus, resultStatus: status.resultStatus,
-      scoreStatus, score, scoreCalculatedAt: status.score.calculatedAt || null };
+      scoreStatus, score, scoreCalculatedAt: selectedScore.calculatedAt || null };
     if (eventGamesRepository) result.activeScoring = getParticipantScoringSummary({ eventGamesRepository, eventId: event.eventId,
       participantId: event.participantId, submissionId: selectedSubmissionId });
     return Object.freeze(result);
