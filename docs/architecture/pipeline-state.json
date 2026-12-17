@@ -12,6 +12,13 @@
       "gate": "GATE_3_IMPLEMENTATION_AUTHORIZED",
       "approved_by": "user",
       "approved_at": "2026-12-17",
+      "scope": "Commit and push the B15 patch to verify/b15-release-prep and run Windows and Ubuntu CI.",
+      "note": "Owner approved the dedicated verification branch."
+    },
+    {
+      "gate": "GATE_3_IMPLEMENTATION_AUTHORIZED",
+      "approved_by": "user",
+      "approved_at": "2026-12-17",
       "scope": "Record approval, commit and push the B13 offline audit to verify/b13-final-audit.",
       "note": "Owner approved B13 in response to the request to publish the prepared audit."
     },

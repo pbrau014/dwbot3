@@ -7,8 +7,8 @@ $ErrorActionPreference='Stop'
 $programRoot=[IO.Path]::GetFullPath((Join-Path $env:LOCALAPPDATA 'Programs\DWBOT'))
 $expected=[IO.Path]::GetFullPath((Join-Path $env:LOCALAPPDATA 'Programs\DWBOT'))
 if($programRoot -ne $expected -or (Split-Path -Leaf $programRoot) -ne 'DWBOT'){ throw 'Refusing to remove an unexpected program path.' }
-$dataRoot=[IO.Path]::GetFullPath((Join-Path $env:LOCALAPPDATA 'DWBOT\data'))
-$backupsRoot=[IO.Path]::GetFullPath((Join-Path $env:LOCALAPPDATA 'DWBOT\backups'))
+$dataRoot=[IO.Path]::GetFullPath((Join-Path $env:LOCALAPPDATA 'DWBOT3\data'))
+$backupsRoot=[IO.Path]::GetFullPath((Join-Path $env:LOCALAPPDATA 'DWBOT3\backups'))
 $expectedRuntime=[IO.Path]::GetFullPath((Join-Path $programRoot 'node\node.exe'))
 $instanceLockPath=Join-Path $dataRoot 'run\dwbot-instance.json'
 try { $nodeProcesses=@(Get-CimInstance -ClassName Win32_Process -Filter "Name = 'node.exe'" -ErrorAction Stop) }
@@ -52,7 +52,7 @@ Add-Type -AssemblyName System.Windows.Forms
 $choice=if($TestChoice -eq 'KeepData'){[Windows.Forms.DialogResult]::No}elseif($TestChoice -eq 'RemoveData'){[Windows.Forms.DialogResult]::Yes}else{[Windows.Forms.MessageBox]::Show('Remove DWBOT program files, local event data, and managed backups? Choose No to remove program files only. Backups saved outside the default DWBOT folder are kept.','Uninstall DWBOT',[Windows.Forms.MessageBoxButtons]::YesNoCancel,[Windows.Forms.MessageBoxIcon]::Warning)}
 if($choice -eq [Windows.Forms.DialogResult]::Cancel){ exit 0 }
 $removeData=($choice -eq [Windows.Forms.DialogResult]::Yes)
-if($backupsRoot -ne [IO.Path]::GetFullPath((Join-Path $env:LOCALAPPDATA 'DWBOT\backups'))){ throw 'Refusing to inspect an unexpected backup path.' }
+if($backupsRoot -ne [IO.Path]::GetFullPath((Join-Path $env:LOCALAPPDATA 'DWBOT3\backups'))){ throw 'Refusing to inspect an unexpected backup path.' }
 # Older shortcuts start PowerShell inside the directory being removed.
 $parent=Split-Path -Parent $programRoot
 Set-Location -LiteralPath $parent
@@ -93,7 +93,7 @@ if(Test-Path -LiteralPath $runKey){
 Remove-Item -LiteralPath $uninstallKey -Recurse -Force -ErrorAction SilentlyContinue
 
 if($removeData){
-  if($dataRoot -ne [IO.Path]::GetFullPath((Join-Path $env:LOCALAPPDATA 'DWBOT\data'))){ throw 'Refusing to remove an unexpected data path.' }
+  if($dataRoot -ne [IO.Path]::GetFullPath((Join-Path $env:LOCALAPPDATA 'DWBOT3\data'))){ throw 'Refusing to remove an unexpected data path.' }
   if(Test-Path -LiteralPath $dataRoot){ Remove-Item -LiteralPath $dataRoot -Recurse -Force }
   if(Test-Path -LiteralPath $backupsRoot -PathType Container){
     $backupRootItem=Get-Item -LiteralPath $backupsRoot -Force
@@ -112,7 +112,7 @@ if($removeData){
       if(-not (Get-ChildItem -LiteralPath $backupsRoot -Force)){ Remove-Item -LiteralPath $backupsRoot -Force }
     }
   }
-  $dataParent=Join-Path $env:LOCALAPPDATA 'DWBOT'
+  $dataParent=Join-Path $env:LOCALAPPDATA 'DWBOT3'
   if((Test-Path -LiteralPath $dataParent) -and -not (Get-ChildItem -LiteralPath $dataParent -Force)){ Remove-Item -LiteralPath $dataParent -Force }
 }
 if(-not $TestChoice){ [Windows.Forms.MessageBox]::Show($(if($removeData){'DWBOT program files, local event data, and managed backups were removed. Backups stored elsewhere were kept.'}else{'DWBOT program files were removed. Local data and backups were kept.'}),'Uninstall DWBOT',[Windows.Forms.MessageBoxButtons]::OK,[Windows.Forms.MessageBoxIcon]::Information) | Out-Null }

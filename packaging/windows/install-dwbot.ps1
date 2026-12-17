@@ -21,7 +21,7 @@ function Get-FileSha256([string]$Path){
 }
 $localBase=[IO.Path]::GetFullPath((Join-Path $env:LOCALAPPDATA 'Programs'))
 $InstallRoot=[IO.Path]::GetFullPath($InstallRoot)
-$dataRoot=[IO.Path]::GetFullPath((Join-Path $env:LOCALAPPDATA 'DWBOT\data'))
+$dataRoot=[IO.Path]::GetFullPath((Join-Path $env:LOCALAPPDATA 'DWBOT3\data'))
 $uninstallerSource=Join-Path $PSScriptRoot 'uninstall-dwbot.ps1'
 $enableAutoStart=$false
 $promptAutoStart=$true
@@ -228,7 +228,7 @@ try {
   New-Item -ItemType Directory -Path $menu -Force | Out-Null
   $uninstaller=Join-Path $InstallRoot 'uninstall-dwbot.ps1'
   $stopLauncher=Join-Path $InstallRoot 'stop-dwbot.cmd'
-  $stopLauncherText=(@('@echo off','setlocal','cd /d "%~dp0"','if not defined DWBOT_DATA_DIR set "DWBOT_DATA_DIR=%LOCALAPPDATA%\DWBOT\data"','"%~dp0node\node.exe" "%~dp0src\runtime\stop.js"','if errorlevel 1 echo DWBOT was not stopped. No process was terminated.','echo.','pause') -join "`r`n")+"`r`n"
+  $stopLauncherText=(@('@echo off','setlocal','cd /d "%~dp0"','if not defined DWBOT_DATA_DIR set "DWBOT_DATA_DIR=%LOCALAPPDATA%\DWBOT3\data"','"%~dp0node\node.exe" "%~dp0src\runtime\stop.js"','if errorlevel 1 echo DWBOT was not stopped. No process was terminated.','echo.','pause') -join "`r`n")+"`r`n"
   [IO.File]::WriteAllText($stopLauncher,$stopLauncherText,[Text.Encoding]::ASCII)
   $shortcut=$shell.CreateShortcut((Join-Path $menu 'DWBOT.lnk'))
   $shortcut.TargetPath=Join-Path $InstallRoot 'run-dwbot.cmd'; $shortcut.WorkingDirectory=$InstallRoot; $shortcut.Save()
@@ -286,6 +286,8 @@ try {
             Write-Host 'DWBOT_FIRST_LAUNCH=ALREADY_RUNNING'
           } elseif(Test-InstalledOwnerProcess){
             Write-Host 'DWBOT_FIRST_LAUNCH=PROCESS_RUNNING'
+          } elseif([DateTime]::UtcNow -lt $startupDeadline){
+            continue
           } else {
             Write-Warning ('DWBOT was installed, but its first-launch process exited with code '+$firstLaunchProcess.ExitCode+'. Startup output is available at '+$startupStdoutLog+' and '+$startupStderrLog+'.')
             Write-Host 'DWBOT_FIRST_LAUNCH=EXITED'
@@ -301,7 +303,7 @@ try {
       Write-Host 'DWBOT_FIRST_LAUNCH=START_FAILED'
     }
   }
-  Write-Host 'DWBOT was installed. The first application screen is the organizer questionnaire. Runtime data remains in %LOCALAPPDATA%\DWBOT\data.'
+  Write-Host 'DWBOT was installed. Runtime data remains in %LOCALAPPDATA%\DWBOT3\data.'
   Write-Host 'The previous program folder, if any, was preserved for rollback.'
   if($manifest.signed -eq $true){ Write-Host 'The package stage records signed application binaries. Smart App Control acceptance still requires verification on a clean Windows 11 enforcement-mode system.' }
   else { Write-Host 'This is an unsigned development package and is not a production release.' }

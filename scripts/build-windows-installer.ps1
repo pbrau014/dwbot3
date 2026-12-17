@@ -276,14 +276,14 @@ internal static class DWBOTBootstrapper {
         else Console.Error.WriteLine(message);
       } else if (String.IsNullOrWhiteSpace(testRegistryRoot)) {
         string installRoot = Path.Combine(localData, "Programs", "DWBOT");
-        string dataRoot = Path.Combine(localData, "DWBOT", "data");
+        string dataRoot = Path.Combine(localData, "DWBOT3", "data");
         string firstLaunch = "The installer attempted to start DWBOT and saved separate application startup logs. A running process or browser-launch request does not prove that the questionnaire is visible.";
         try {
           string setupDetails = File.ReadAllText(logPath);
           if (setupDetails.Contains("DWBOT_FIRST_LAUNCH=ALREADY_RUNNING")) firstLaunch = "DWBOT was already running, and setup asked it to reopen the organizer questionnaire. If it is not visible, use the existing app window or the Desktop or Start menu shortcut.";
-          else if (setupDetails.Contains("DWBOT_FIRST_LAUNCH=EXITED")) firstLaunch = "DWBOT was installed, but its first-launch process exited. Review the application startup logs below before trying again.";
+          else if (setupDetails.Contains("DWBOT_FIRST_LAUNCH=EXITED")) firstLaunch = "The launcher exited before setup could confirm startup. Allow time for the browser to open. If it stays closed, review the startup logs below.";
           else if (setupDetails.Contains("DWBOT_FIRST_LAUNCH=START_FAILED")) firstLaunch = "DWBOT was installed, but its first-launch process could not be started. Open it from the Start menu or Desktop shortcut; review the setup log if that also fails.";
-          else if (setupDetails.Contains("DWBOT_FIRST_LAUNCH=PROCESS_RUNNING")) firstLaunch = "DWBOT's application process remained active during the startup check. The browser should open the organizer questionnaire; if it is not visible, use the Desktop or Start menu shortcut and consult the startup logs.";
+          else if (setupDetails.Contains("DWBOT_FIRST_LAUNCH=PROCESS_RUNNING")) firstLaunch = "DWBOT's application process remained active during the startup check. The browser should open tournament control; if it is not visible, use the Desktop or Start menu shortcut and consult the startup logs.";
         } catch { }
         MessageBox.Show("DWBOT installation completed.\n\n" + firstLaunch + "\n\nKeep DWBOT running on this PC while participants use live Discord commands or submit evidence. AutoStart is optional and off by default. If you chose No during setup, open DWBOT after signing in to Windows. If the questionnaire is not visible, open DWBOT from the Start menu or double-click the Desktop shortcut. Any customized Windows sign-in entry was preserved.\n\nTo uninstall, open Windows Settings > Apps > Installed apps and select DWBOT. You can choose whether to keep local tournament data.\n\nProgram files: " + installRoot + "\nEvent data: " + dataRoot + "\nApplication startup logs: " + Path.Combine(dataRoot, "logs") + "\nSetup log: " + logPath, "DWBOT Setup", MessageBoxButtons.OK, MessageBoxIcon.Information);
       }
