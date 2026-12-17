@@ -145,6 +145,7 @@ for (const edited of [false,true]) test('single-page Pilot reaches archive with 
     else opened.repositories.eventGames.transition({gameId:game.game_id,nextStatus:'closed',actor,reason:'Synthetic game complete',occurredAt:instant});
     assert.equal((await pilot.get(actor)).event.game.status,'closed');
     await publish();
+    instant=publicationTime;
     const closed=opened.repositories.events.transitionStatus({eventId,nextStatus:'closed',actor,reason:'Synthetic closeout',occurredAt:instant}).event;
     instant=closed.appealDeadlineAt;
     await publish();
