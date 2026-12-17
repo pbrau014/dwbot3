@@ -121,8 +121,12 @@ export function createScoreResultsRepository(opened) {
       if(!matchesCurrentRoundEvidence(opened.eventGames?.getRoundEvidenceForReceipt({eventId,roundNumber}),inputEvidence)) throw Object.assign(new Error('Round calculation evidence no longer matches current verified assignments.'),{code:'round_evidence_receipt_mismatch'});
       const results=[];
       for(const row of rows){
-        const prior=db.prepare('SELECT score_result_id,structured_result_json FROM score_results WHERE event_id=? AND participant_id=? AND round_number=? AND event_configuration_id=? AND calculation_version=? AND inputs_sha256=?').get(eventId,row.participantId,roundNumber,configurationId,version,calculation.inputsHash);
-        if(prior){if(prior.structured_result_json!==row.json) throw new Error('Identical round inputs produced different evidence.');results.push({scoreResultId:prior.score_result_id,reused:true});continue;}
+        const prior=db.prepare('SELECT score_result_id,rule_set_id,score_total_microunits,structured_result_json FROM score_results WHERE event_id=? AND participant_id=? AND round_number=? AND event_configuration_id=? AND calculation_version=? AND inputs_sha256=?').get(eventId,row.participantId,roundNumber,configurationId,version,calculation.inputsHash);
+        if(prior){
+          if(prior.rule_set_id!==ruleSetId||prior.score_total_microunits!==row.microunits||prior.structured_result_json!==row.json)
+            throw new Error('Identical round inputs produced different evidence.');
+          results.push({scoreResultId:prior.score_result_id,reused:true});continue;
+        }
         // A historical standard receipt can differ solely because an older
         // mapper recorded a non-scoring Grand timing default. Never silently
         // create a new score revision for that format transition.

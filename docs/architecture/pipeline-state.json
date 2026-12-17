@@ -12,6 +12,12 @@
       "gate": "GATE_3_IMPLEMENTATION_AUTHORIZED",
       "approved_by": "user",
       "approved_at": "2026-12-17",
+      "scope": "Record approval, commit and push the combined B04–B07 candidate to verify/b04-b07-acceptance, verify on Windows and Ubuntu, and continue acceptance work."
+    },
+    {
+      "gate": "GATE_3_IMPLEMENTATION_AUTHORIZED",
+      "approved_by": "user",
+      "approved_at": "2026-12-17",
       "scope": "Implement parser-output and later-stage restart recovery, add regression tests, record approval, commit and push to verify/b03-23-replay-parser-recovery and verify on Windows and Ubuntu.",
       "note": "Explicit owner authorization for this dedicated verification branch."
     },
@@ -102,4 +108,3 @@
     "state_4_verification": "docs/architecture/state-4-verification.md"
   }
 }
-

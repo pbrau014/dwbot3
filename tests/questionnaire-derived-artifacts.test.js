@@ -285,3 +285,34 @@ test('generated rules preserve formula-required core inputs', async () => {
   assert.deepEqual(result.participantViewManifest.requiredScoreFieldIds, ['result', 'damage', 'kills']);
 });
 
+
+test('host metric choices reach every generated edition and participant manifest without enabling the event', async () => {
+  const build = await getBuilder();
+  const answers = completedPilotAnswers();
+  Object.assign(answers.metric_collection_policy, {
+    scope: 'per_occurrence_override',
+    occurrences: [{ occurrenceId: '2026-11-10', primaryMetric: 'kills', overrides: { damage: 'not_collected', kills: 'required' } }],
+  });
+  const result = build({ answers, catalog: QUESTIONNAIRE_CATALOG, eventConfigVersion: 'metric-policy-integration',
+    generatedAt: '2026-11-12T12:00:00.000Z', generalRuleSet });
+  const policy = result.rulePackage.metricCollectionPolicy;
+  assert.equal(policy.scope, 'per_occurrence_override');
+  assert.equal(policy.occurrences[0].effective.damage, 'not_collected');
+  assert.equal(policy.occurrences[0].effective.kills, 'required');
+  for (const consumer of [result.rulePackage.participantEdition, result.rulePackage.administratorEdition, result.participantViewManifest]) {
+    assert.deepEqual(consumer.metricCollectionPolicy, policy);
+  }
+  assert.ok(Object.isFrozen(policy.occurrences[0].effective));
+  assert.equal(result.rulePackage.status, 'draft');
+  assert.equal(result.rulePackage.eventReady, false);
+});
+
+test('questionnaire refuses stale metric catalog versions before deriving rules', async () => {
+  const build = await getBuilder();
+  const answers = completedPilotAnswers();
+  answers.metric_collection_policy.catalogVersion = 'unknown-catalog';
+  const evaluation = evaluateQuestionnaireAnswers(answers);
+  assert.ok(evaluation.invalidAnswers.some((item) => item.questionId === 'metric_collection_policy'));
+  assert.throws(() => build({ answers, catalog: QUESTIONNAIRE_CATALOG, eventConfigVersion: 'stale-policy',
+    generatedAt: '2026-11-12T12:00:00.000Z', generalRuleSet }), { code: 'questionnaire_incomplete' });
+});

@@ -53,3 +53,33 @@ test('tampered legacy default, changed primary projection, and unrelated formula
   assert.equal(classify(historical,current).compatible,false);
  }
 });
+
+test('historical receipt compatibility preserves primary zero projections and rejects changed current evidence', () => {
+ const historical=receipt('kills','kills',true);
+ const current=receipt('kills','kills',false);
+ assert.equal(classify(historical,current).compatible,true);
+ assert.ok(current.inputEvidence.players[0].games.every(game=>game.scoreInputDefaults[0].field==='kills'));
+ for(const mutate of [
+  value=>value.inputEvidence.players[0].games[0].scoreInputDefaults[0].observedValue=null,
+  value=>value.inputEvidence.players[0].games[0].scoreFieldEvidence.kills.sourceId='other-source',
+  value=>value.inputEvidence.scoringCoefficientProfile.classWeights.Destroyer=2,
+  value=>value.storageConversion='different-conversion',
+  value=>value.participantId='other-participant',
+  value=>value.calculation.results[0].terms[0]+=1
+ ]){
+  const altered=clone(current);
+  mutate(altered);
+  assert.equal(classify(historical,altered).compatible,false);
+ }
+ assert.equal(classify(current,historical).compatible,false);
+});
+
+test('historical receipt compatibility rejects unrelated recomputed score changes',()=>{
+ const historical=receipt('damage','base_xp',true);
+ const current=receipt('damage','base_xp',false);
+ const changed=clone(current);
+ changed.inputEvidence.players[0].games[0].metric=7;
+ changed.calculation=scoreDWBOTEvent({kind:'damage',metricCode:'base_xp',
+  players:changed.inputEvidence.players,settings});
+ assert.equal(classify(historical,changed).compatible,false);
+});

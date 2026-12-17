@@ -121,6 +121,16 @@ test('round score persistence retains selected field source lineage in structure
    calculation:{...calculation,inputsHash:'e'.repeat(64)},inputEvidence,calculatedAt:'2026-11-08T12:02:00.000Z',actor:{identity:'owner',role:'administrator'},insideTransaction:true};
   const snapshot=()=>({scores:db.prepare('SELECT * FROM score_results ORDER BY score_result_id').all(),audit:db.prepare('SELECT COUNT(*) n FROM admin_audit_events').get().n});
   const before=snapshot();
+  db.exec('BEGIN IMMEDIATE');
+  try {
+   db.prepare('UPDATE score_results SET score_total_microunits=score_total_microunits+1 WHERE score_result_id=?').run(saved.results[0].scoreResultId);
+   const corrupted=snapshot();
+   assert.throws(()=>repository.saveRoundCalculation({eventId:'e1',roundNumber:1,configurationId:configuration.event_configuration_id,
+    ruleSetId:activeRuleSetId,calculation,inputEvidence,calculatedAt:'2026-11-08T12:02:00.000Z',
+    actor:{identity:'owner',role:'administrator'},insideTransaction:true}),/different evidence/);
+   assert.deepEqual(snapshot(),corrupted);
+  } finally {if(db.isTransaction)db.exec('ROLLBACK');}
+  assert.deepEqual(snapshot(),before);
   assert.throws(()=>repository.saveRoundCalculation({...retry,insideTransaction:false,inputEvidence:{...inputEvidence,players:[{id:'p1',games:[{...inputEvidence.players[0].games[0],recordId:'stale_record'}]}]}}),error=>error.code==='round_evidence_receipt_mismatch');
   assert.deepEqual(snapshot(),before);
   assert.throws(()=>repository.saveRoundCalculation(retry),/active transaction/);
