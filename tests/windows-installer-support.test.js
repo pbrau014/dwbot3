@@ -130,7 +130,7 @@ test('malformed existing instance lock fails closed and preserves the installed 
     const appData = path.join(root, 'app-data');
     const temp = path.join(root, 'temp');
     const installRoot = path.join(localAppData, 'Programs', 'DWBOT');
-    const dataRoot = path.join(localAppData, 'DWBOT', 'data');
+    const dataRoot = path.join(localAppData, 'DWBOT3', 'data');
     const registryRoot = `HKCU:\\Software\\DWBOT-Install-Test-${path.basename(root)}`;
     const desktopPath = path.join(root, 'desktop');
     await Promise.all([setupDirectory, stage, installRoot, appData, temp, path.join(dataRoot, 'run'), desktopPath].map((directory) => mkdir(directory, { recursive: true })));
@@ -189,7 +189,7 @@ test('missing, invalid, or unverifiable instance PIDs fail closed without replac
     const temp = path.join(root, 'temp');
     const desktopPath = path.join(root, 'desktop');
     const installRoot = path.join(localAppData, 'Programs', 'DWBOT');
-    const dataRoot = path.join(localAppData, 'DWBOT', 'data');
+    const dataRoot = path.join(localAppData, 'DWBOT3', 'data');
     const lockPath = path.join(dataRoot, 'run', 'dwbot-instance.json');
     await Promise.all([setupDirectory, stage, installRoot, appData, temp, desktopPath, path.dirname(lockPath)].map((directory) => mkdir(directory, { recursive: true })));
     await writeFile(path.join(installRoot, 'version.txt'), 'preserve-install');
@@ -258,7 +258,7 @@ test('confirmed active DWBOT process blocks replacement without stopping it or c
     const desktopPath = path.join(root, 'desktop');
     const installRoot = path.join(localAppData, 'Programs', 'DWBOT');
     const runtimePath = path.join(installRoot, 'node', 'node.exe');
-    const dataRoot = path.join(localAppData, 'DWBOT', 'data');
+    const dataRoot = path.join(localAppData, 'DWBOT3', 'data');
     await Promise.all([setupDirectory, stage, path.dirname(runtimePath), appData, temp, desktopPath, path.join(dataRoot, 'run')].map((directory) => mkdir(directory, { recursive: true })));
     await writeFile(path.join(installRoot, 'version.txt'), 'preserve-active-install');
     const startMenuPath = path.join(appData, 'Microsoft', 'Windows', 'Start Menu', 'Programs', 'DWBOT');
@@ -376,17 +376,21 @@ test('Windows installer installs and reinstalls an isolated profile without losi
   assert.equal(await readFile(path.join(installRoot, 'run-dwbot.cmd'), 'utf8'), stagedFiles['run-dwbot.cmd']);
   assert.equal(await readFile(path.join(installRoot, 'uninstall-dwbot.ps1'), 'utf8'), await readFile(path.join(projectRoot, 'packaging/windows/uninstall-dwbot.ps1'), 'utf8'));
   assert.equal(await readFile(logPath, 'utf8').then((text) => /DWBOT was installed/.test(text)), true);
-  for (const child of ['sqlite', 'originals', 'derivatives', 'provider-artifacts', 'exports', 'logs', 'backups']) assert.equal((await stat(path.join(localAppData, 'DWBOT', 'data', child))).isDirectory(), true);
+  for (const child of ['sqlite', 'originals', 'derivatives', 'provider-artifacts', 'exports', 'logs', 'backups']) assert.equal((await stat(path.join(localAppData, 'DWBOT3', 'data', child))).isDirectory(), true);
   assert.equal((await stat(path.join(desktop, 'DWBOT.lnk'))).isFile(), true);
   assert.equal((await stat(path.join(desktop, 'Stop DWBOT.lnk'))).isFile(), true);
   const stopLauncher = await readFile(path.join(installRoot, 'stop-dwbot.cmd'), 'utf8');
   assert.match(stopLauncher, /src\\runtime\\stop\.js/i);
   assert.match(stopLauncher, /pause/i);
 
-  const dataRoot = path.join(localAppData, 'DWBOT', 'data');
+  const dataRoot = path.join(localAppData, 'DWBOT3', 'data');
   const draftMarker = path.join(dataRoot, 'synthetic-setup-draft.json');
   const draftContents = JSON.stringify({ eventName: 'Synthetic preservation check', revision: 7 });
   await writeFile(draftMarker, draftContents);
+  const legacyData = path.join(localAppData, 'DWBOT', 'data');
+  await mkdir(legacyData, { recursive: true });
+  const legacyMarker = path.join(legacyData, 'existing-event.marker');
+  await writeFile(legacyMarker, 'prior DWBot data');
   const updatePackageJson = '{"name":"synthetic-dwbot","version":"0.0.2"}\n';
   await writeFile(path.join(stage, 'package.json'), updatePackageJson);
   entries[0] = { path: 'package.json', bytes: Buffer.byteLength(updatePackageJson), sha256: createHash('sha256').update(updatePackageJson).digest('hex') };
@@ -398,6 +402,7 @@ test('Windows installer installs and reinstalls an isolated profile without losi
     '-PayloadArchive', payload, '-LogPath', reinstallLog, '-TestRegistrySoftwareRoot', registryRoot, '-TestDesktopPath', desktop, '-SkipFirstLaunch'], { encoding: 'utf8', env, timeout: 30000 });
   assert.equal(reinstallResult.status, 0, reinstallResult.stderr || reinstallResult.stdout);
   assert.equal(await readFile(draftMarker, 'utf8'), draftContents);
+  assert.equal(await readFile(legacyMarker, 'utf8'), 'prior DWBot data');
   assert.equal(await readFile(path.join(installRoot, 'package.json'), 'utf8'), updatePackageJson);
   assert.equal(await readFile(path.join(installRoot, 'stop-dwbot.cmd'), 'utf8'), stopLauncher);
   assert.match(await readFile(reinstallLog, 'utf8'), /DWBOT was installed/i);
@@ -444,18 +449,18 @@ test('Windows installer records an early first-launch exit and its startup logs 
   assert.equal(zipResult.status, 0, zipResult.stderr || zipResult.stdout);
 
   const env = { ...process.env, LOCALAPPDATA: localAppData, APPDATA: appData, TEMP: temp, TMP: temp };
-  const logPath = path.join(localAppData, 'DWBOT', 'logs', 'installer.log');
+  const logPath = path.join(localAppData, 'DWBOT3', 'logs', 'installer.log');
   const result = spawnSync(powershell, ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', path.join(setupDirectory, 'install-dwbot.ps1'), '-PayloadArchive', payload, '-LogPath', logPath, '-TestRegistrySoftwareRoot', registryRoot, '-TestDesktopPath', desktop], { encoding: 'utf8', env, timeout: 30000 });
   assert.equal(result.status, 0, result.stderr || result.stdout);
   const installerLog = await readFile(logPath, 'utf8');
   assert.match(installerLog, /DWBOT_FIRST_LAUNCH=EXITED/);
-  const startupLogs = await readdir(path.join(localAppData, 'DWBOT', 'data', 'logs'));
+  const startupLogs = await readdir(path.join(localAppData, 'DWBOT3', 'data', 'logs'));
   const stdoutName = startupLogs.find((name) => name.endsWith('.stdout.log'));
   const stderrName = startupLogs.find((name) => name.endsWith('.stderr.log'));
   assert.ok(stdoutName, startupLogs.join(', '));
   assert.ok(stderrName, startupLogs.join(', '));
-  const startupStdout = await readFile(path.join(localAppData, 'DWBOT', 'data', 'logs', stdoutName), 'utf8');
-  const startupStderr = await readFile(path.join(localAppData, 'DWBOT', 'data', 'logs', stderrName), 'utf8');
+  const startupStdout = await readFile(path.join(localAppData, 'DWBOT3', 'data', 'logs', stdoutName), 'utf8');
+  const startupStderr = await readFile(path.join(localAppData, 'DWBOT3', 'data', 'logs', stderrName), 'utf8');
   assert.match(startupStdout, /synthetic startup output/, `Installer log: ${installerLog}\nStartup stderr: ${startupStderr}`);
   assert.match(startupStderr, /synthetic startup error/, `Installer log: ${installerLog}\nStartup stdout: ${startupStdout}`);
 
@@ -480,7 +485,7 @@ test('Windows installer records an early first-launch exit and its startup logs 
   assert.equal(runningResult.status, 0, runningResult.stderr || runningResult.stdout);
   assert.match(await readFile(logPath, 'utf8'), /DWBOT_FIRST_LAUNCH=ALREADY_RUNNING/);
 
-  const detachedOwnerScript = String.raw`$run=Join-Path $env:LOCALAPPDATA 'DWBOT\data\run'; New-Item -ItemType Directory -Path $run -Force | Out-Null; $runtime=Join-Path $env:LOCALAPPDATA 'Programs\DWBOT\node\node.exe'; $record=@{pid=424242;executablePath=$runtime;instanceId='00000000-0000-4000-8000-000000000042';activationSecret=('a'*64);startedAt=[DateTime]::UtcNow.ToString('o')} | ConvertTo-Json -Compress; [IO.File]::WriteAllText((Join-Path $run 'dwbot-instance.json'),$record); exit 0`;
+  const detachedOwnerScript = String.raw`$run=Join-Path $env:LOCALAPPDATA 'DWBOT3\data\run'; New-Item -ItemType Directory -Path $run -Force | Out-Null; $runtime=Join-Path $env:LOCALAPPDATA 'Programs\DWBOT\node\node.exe'; $record=@{pid=424242;executablePath=$runtime;instanceId='00000000-0000-4000-8000-000000000042';activationSecret=('a'*64);startedAt=[DateTime]::UtcNow.ToString('o')} | ConvertTo-Json -Compress; [IO.File]::WriteAllText((Join-Path $run 'dwbot-instance.json'),$record); exit 0`;
   const detachedOwnerBytes = Buffer.from(detachedOwnerScript);
   await writeFile(path.join(stage, 'synthetic-startup.ps1'), detachedOwnerBytes);
   startupEntry.bytes = detachedOwnerBytes.length;
@@ -516,8 +521,8 @@ test('Windows uninstaller preserves customized AutoStart entries and deletes onl
   const desktop = path.join(base, 'desktop');
   const temp = path.join(base, 'temp');
   const installRoot = path.join(localAppData, 'Programs', 'DWBOT');
-  const dataRoot = path.join(localAppData, 'DWBOT', 'data');
-  const backupsRoot = path.join(localAppData, 'DWBOT', 'backups');
+  const dataRoot = path.join(localAppData, 'DWBOT3', 'data');
+  const backupsRoot = path.join(localAppData, 'DWBOT3', 'backups');
   const backupBundle = path.join(backupsRoot, 'managed-bundle');
   const menu = path.join(appData, 'Microsoft', 'Windows', 'Start Menu', 'Programs', 'DWBOT');
   const registryRoot = `HKCU:\\Software\\DWBOT-Install-Test-${path.basename(base)}`;
@@ -594,6 +599,10 @@ test('Windows uninstaller preserves customized AutoStart entries and deletes onl
     return JSON.parse(result.stdout.trim());
   }
 
+  const legacyBackups = path.join(localAppData, 'DWBOT', 'backups');
+  await mkdir(legacyBackups, { recursive: true });
+  const legacyBackup = path.join(legacyBackups, 'prior-event.backup');
+  await writeFile(legacyBackup, 'prior DWBot backup');
   await prepareProfile();
   const keep = run('KeepData');
   assert.equal(keep.status, 0, keep.stderr || keep.stdout);
@@ -615,6 +624,7 @@ test('Windows uninstaller preserves customized AutoStart entries and deletes onl
   await assert.rejects(stat(installRoot), { code: 'ENOENT' });
   await assert.rejects(stat(dataRoot), { code: 'ENOENT' });
   await assert.rejects(stat(backupBundle), { code: 'ENOENT' });
+  assert.equal(await readFile(legacyBackup, 'utf8'), 'prior DWBot backup');
   assert.equal((await readFile(path.join(backupsRoot, 'organizer-notes.txt'), 'utf8')), 'keep user-added backup folder content');
   assert.deepEqual(await readTestRegistry(), { dwbot: 'synthetic command', preserve: 'unrelated', uninstall: false });
 });
@@ -626,7 +636,7 @@ test('Windows uninstaller refuses to alter program, user data, or shortcuts whil
   const desktop = path.join(base, 'desktop');
   const temp = path.join(base, 'temp');
   const installRoot = path.join(localAppData, 'Programs', 'DWBOT');
-  const dataRoot = path.join(localAppData, 'DWBOT', 'data');
+  const dataRoot = path.join(localAppData, 'DWBOT3', 'data');
   const menu = path.join(appData, 'Microsoft', 'Windows', 'Start Menu', 'Programs', 'DWBOT');
   const registryRoot = `HKCU:\\Software\\DWBOT-Install-Test-${path.basename(base)}`;
   const powershell = 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe';
@@ -668,7 +678,7 @@ test('Windows uninstaller preserves the install when process identity is missing
   const desktop = path.join(base, 'desktop');
   const temp = path.join(base, 'temp');
   const installRoot = path.join(localAppData, 'Programs', 'DWBOT');
-  const dataRoot = path.join(localAppData, 'DWBOT', 'data');
+  const dataRoot = path.join(localAppData, 'DWBOT3', 'data');
   const runDirectory = path.join(dataRoot, 'run');
   const registryRoot = `HKCU:\\Software\\DWBOT-Install-Test-${path.basename(base)}`;
   const powershell = 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe';

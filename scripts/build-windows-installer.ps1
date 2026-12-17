@@ -232,7 +232,7 @@ internal static class DWBOTBootstrapper {
     string localData = Environment.GetEnvironmentVariable("LOCALAPPDATA");
     if (String.IsNullOrWhiteSpace(localData)) localData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
     string temp = Path.Combine(localData, "DWBOT-setup-" + Guid.NewGuid().ToString("N"));
-    string logPath = Path.Combine(localData, "DWBOT", "logs", "installer.log");
+    string logPath = Path.Combine(localData, "DWBOT3", "logs", "installer.log");
     string testRegistryRoot = Environment.GetEnvironmentVariable("DWBOT_INSTALL_TEST_REGISTRY_ROOT");
     try {
       Directory.CreateDirectory(temp);

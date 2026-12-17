@@ -52,7 +52,7 @@ function runBuilder(stage, output) {
 }
 
 test('Windows installer builder creates a verifiable unsigned self-extracting development package', { skip: process.platform !== 'win32' }, async (t) => {
-  const localTestRoot = path.join(root, '.dwbot-test-tmp');
+  const localTestRoot = os.tmpdir();
   await fs.mkdir(localTestRoot, { recursive: true });
   const base = await fs.mkdtemp(path.join(localTestRoot, 'installer-build-'));
   const registryRoot = `HKCU:\\Software\\DWBOT-Install-Test-${path.basename(base)}`;
@@ -112,14 +112,14 @@ test('Windows installer builder creates a verifiable unsigned self-extracting de
   assert.ok((await fs.stat(path.join(installedRoot, 'run-dwbot.cmd'))).isFile());
   assert.ok((await fs.stat(path.join(installedRoot, 'uninstall-dwbot.ps1'))).isFile());
   assert.ok((await fs.stat(path.join(desktop, 'DWBOT.lnk'))).isFile());
-  assert.ok((await fs.stat(path.join(localAppData, 'DWBOT', 'data', 'sqlite'))).isDirectory());
-  assert.ok((await fs.stat(path.join(localAppData, 'DWBOT', 'logs'))).isDirectory());
+  assert.ok((await fs.stat(path.join(localAppData, 'DWBOT3', 'data', 'sqlite'))).isDirectory());
+  assert.ok((await fs.stat(path.join(localAppData, 'DWBOT3', 'logs'))).isDirectory());
 
   const failedLocalAppData = path.join(base, 'failure-local-app-data');
   const failedEnvironment = {
     ...installEnvironment,
     LOCALAPPDATA: failedLocalAppData,
-    OneDrive: path.join(failedLocalAppData, 'DWBOT'),
+    OneDrive: path.join(failedLocalAppData, 'DWBOT3'),
   };
   const failedInstall = spawnSync(installer, [], { encoding: 'utf8', env: failedEnvironment, timeout: 30000 });
   assert.equal(failedInstall.status, 1, failedInstall.stderr || failedInstall.stdout);
@@ -160,7 +160,7 @@ test('installer script attempts first launch after setup and defines a non-fatal
   const runRegistration = installScript.indexOf("New-ItemProperty -Path $runKey -Name DWBOT");
   const launch = installScript.indexOf('Start-Process -FilePath $env:ComSpec');
   const launchFailureNotice = installScript.indexOf('DWBOT was installed, but its first launch could not be started.');
-  const successNotice = installScript.indexOf('The first application screen is the organizer questionnaire.');
+  const successNotice = installScript.indexOf('DWBOT was installed. Runtime data remains');
   const launchBlockStart = installScript.lastIndexOf('  try {', launch);
   const launchBlock = installScript.slice(launchBlockStart, successNotice);
 
