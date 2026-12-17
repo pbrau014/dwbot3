@@ -12,6 +12,13 @@
       "gate": "GATE_3_IMPLEMENTATION_AUTHORIZED",
       "approved_by": "user",
       "approved_at": "2026-12-17",
+      "scope": "Record approval, commit and push combined B11–B12 to verify/b11-b12-closeout-delivery and verify on Windows and Ubuntu.",
+      "note": "Explicit owner authorization for this dedicated verification branch."
+    },
+    {
+      "gate": "GATE_3_IMPLEMENTATION_AUTHORIZED",
+      "approved_by": "user",
+      "approved_at": "2026-12-17",
       "scope": "Record approval, commit and push combined B08–B10 to verify/b08-b10-reader-organizer, verify Windows and Ubuntu, and finish the browser-driven organizer test.",
       "note": "Explicit owner authorization for this dedicated verification branch."
     },

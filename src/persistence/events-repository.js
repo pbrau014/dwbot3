@@ -436,6 +436,12 @@ export function createEventsRepository({ db, adminAudit, dataDir, eventGames } =
         const configRow=db.prepare('SELECT configuration_json FROM event_configuration_versions WHERE event_id=? ORDER BY configuration_version DESC,event_configuration_id DESC LIMIT 1').get(id);
         let choiceId;try{const policy=JSON.parse(configRow?.configuration_json||'{}')?.rulePackage;
           choiceId=policy?.evidenceCollectionPolicy?.appealWindow?.choiceId??policy?.evidenceRetentionPolicy?.appealWindow?.choiceId;}catch{}
+        if (latestGameEnd && Date.parse(occurredAt)<Date.parse(latestGameEnd)) {
+          throw new Error('Event closeout cannot precede the last game end time.');
+        }
+        if (published && Date.parse(published.last_published_at)>Date.parse(occurredAt)) {
+          throw new Error('Event closeout cannot precede the participant hub publication.');
+        }
         const resultPostedAt=published?.last_published_at ?? occurredAt;
         closedAt=occurredAt;
         appealDeadlineAt=calculateAppealDeadline({choiceId,resultPostedAt,lastGameEndedAt:latestGameEnd});

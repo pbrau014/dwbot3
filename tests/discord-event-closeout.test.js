@@ -4,6 +4,11 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
+import { verifySignedPublicSnapshot } from '../src/feed/signed-public-snapshot.js';
+import { createPublicTournamentProjectionService } from '../src/application/public-tournament-projection.js';
+import { createTournamentPublicationWorker } from '../src/application/tournament-publication-worker.js';
+import { createParticipantSnapshotSigningService } from '../src/application/participant-snapshot-signing.js';
+import { createParticipantViewerUpdateExportService } from '../src/application/participant-viewer-update-export.js';
 import { openDatabase } from '../src/persistence/database.js';
 import { createMetricCollectionPolicy, getDefaultMetricPolicyAnswers } from '../src/scoring/metric-catalog.js';
 
@@ -21,7 +26,7 @@ test('Discord closeout requires a current published hub, starts the real-end app
     db.prepare("INSERT INTO events(event_id,event_code,name,format,timezone,status,rules_version,created_at,updated_at) VALUES(?,?,'Synthetic Discord closeout','pilot','UTC','active','rules-v1',?,?)")
       .run(eventId, 'CLOSEOUT_1', start, start);
     db.prepare("INSERT INTO organizer_setup_drafts(setup_draft_id,registry_version,answers_json,status,revision,created_by,updated_by,created_at,updated_at) VALUES('closeout_draft','v1','{}','in_progress',1,'admin','admin',?,?)").run(start, start);
-    const artifacts = { participantViewManifest: { eventShape: 'single_night_pilot', phaseProfile: 'pilot' },
+    const artifacts = { participantViewManifest: { enabled: true, pageIds: ['event_overview'], publicFieldIds: ['event_name', 'event_status'], eventShape: 'single_night_pilot', phaseProfile: 'pilot' },
       rulePackage: { metricCollectionPolicy: createMetricCollectionPolicy({ scope: 'tournament_wide', defaults: getDefaultMetricPolicyAnswers(), defaultPrimaryMetric: 'damage' }),
         evidenceRetentionPolicy: { appealWindow: { choiceId: 'one_hour_after_last_game' } } } };
     const digest = createHash('sha256').update(JSON.stringify(artifacts)).digest('hex');
@@ -39,8 +44,36 @@ test('Discord closeout requires a current published hub, starts the real-end app
     const events = opened.repositories.events;
     assert.equal(typeof events.transitionStatus, 'function');
     assert.throws(() => events.transitionStatus({ eventId, nextStatus: 'closed', actor: admin, reason: 'Close event', occurredAt: posted }), /participant hub/i);
-    db.prepare("INSERT INTO discord_publications(publication_id,event_id,channel_id,message_id,purpose,visibility,enabled,source_version,published_version,status,last_published_at,created_at,updated_at) VALUES('closeout_pub',?,'22345678901234567','32345678901234567','participant_hub','public',1,1,1,'published',?,?,?)")
-      .run(eventId, posted, posted, posted);
+    let now=posted;
+    const clock=()=>new Date(now);
+    const delivered=[]; const feedDelivered=[];
+    const projection=createPublicTournamentProjectionService({repository:opened.repositories.publicTournamentProjection,clock});
+    const worker=createTournamentPublicationWorker({opened,projectionService:projection,clock,
+      feedClient:{async publishSnapshot({snapshot}){feedDelivered.push(snapshot);}},
+      discordClient:{async publishMessage(message){delivered.push(message);return {messageId:'32345678901234567'};}}});
+    const outbox=opened.repositories.publicationOutbox;
+    outbox.configureDiscordPublication({publicationId:'closeout_pub',eventId,channelId:'22345678901234567',now});
+    outbox.configureFeedTarget({eventId,endpoint:'https://feed.example/updates',now});
+    async function publish(at) {
+      now=at;
+      if(at!==posted) outbox.queueEventRefresh({eventId,now});
+      await worker.publishPending();
+      const row=db.prepare("SELECT source_version,published_version,status FROM discord_publications WHERE publication_id='closeout_pub'").get();
+      assert.equal(row.status,'published',JSON.stringify(row));
+      assert.equal(row.source_version,row.published_version);
+      assert.equal(feedDelivered.at(-1)?.sourceVersion,row.published_version);
+      return row.published_version;
+    }
+    const initialVersion=await publish(posted);
+    assert.throws(()=>events.transitionStatus({eventId,nextStatus:'closed',actor:admin,reason:'Backdated closeout',
+      occurredAt:'2026-11-15T23:46:00.000Z'}),/cannot precede the participant hub publication/i);
+    assert.throws(()=>events.transitionStatus({eventId,nextStatus:'closed',actor:admin,reason:'Premature closeout',
+      occurredAt:'2026-11-15T23:44:00.000Z'}),/cannot precede the last game end time/i);
+    assert.equal(events.getEventDetails({eventId}).event.status,'active');
+    const signingKeys=new Map();
+    const signer=createParticipantSnapshotSigningService({store:{async get(key){return signingKeys.get(key);},async set(key,value){signingKeys.set(key,value);}}});
+    const exporter=createParticipantViewerUpdateExportService({eventsRepository:events,projection,signer,auditRepository:opened.repositories.adminAudit,clock});
+    const initialUpdate=await exporter.exportUpdate({actor:admin,eventId});
     const appeal = opened.repositories.participantAppealCases.create({ eventId, participantId, reference: 'game-1', details: 'Please review the result.',
       requestHash: 'a'.repeat(64), idempotencyKey: 'closeout-appeal-key-001', resultPostedAt: posted, deadlineAt: null,
       receivedAt: '2026-11-15T23:55:00.000Z' });
@@ -54,7 +87,8 @@ test('Discord closeout requires a current published hub, starts the real-end app
     assert.equal(closed.appealDeadlineAt, '2026-11-16T00:45:00.000Z');
     assert.equal(opened.repositories.participantAppealCases.findById({ appealId: appeal.appealId }).deadlineAt, closed.appealDeadlineAt);
     assert.throws(() => events.transitionStatus({ eventId, nextStatus: 'archived', actor: admin, reason: 'Archive early', occurredAt: '2026-11-16T00:44:59.999Z' }), /published participant hub|appeal window/i);
-    db.prepare("UPDATE discord_publications SET source_version=published_version,status='published',last_published_at=? WHERE publication_id='closeout_pub'").run('2026-11-16T00:50:00.000Z');
+    const closedVersion=await publish('2026-11-16T00:50:00.000Z');
+    assert.ok(closedVersion>initialVersion);
     assert.throws(() => events.transitionStatus({ eventId, nextStatus: 'archived', actor: admin, reason: 'Archive unresolved appeal', occurredAt: '2026-11-16T00:50:01.000Z' }), /open appeal cases/i);
     opened.repositories.participantAppealCases.transition({ appealId: appeal.appealId, nextStatus: 'denied', actorType: 'administrator',
       actorReference: 'independent-reviewer', reason: 'Evidence did not support the requested change.', impartialityConfirmed: true, at: '2026-11-16T00:51:00.000Z' });
@@ -82,9 +116,31 @@ test('Discord closeout requires a current published hub, starts the real-end app
     db.prepare("INSERT INTO score_results(score_result_id,event_id,submission_id,record_id,rule_set_id,calculation_version,inputs_sha256,structured_result_json,score_total_microunits,calculated_at) VALUES('appeal_score_current',?,'appeal_sub','appeal_record','appeal_rules','v1',?,'{}',101,?)").run(eventId,'c'.repeat(64),'2026-11-16T00:51:50.000Z');
     opened.repositories.participantAppealCases.completeImplementation({...implementation,correctionId:'appeal_later_fix',scoreResultId:'appeal_score_current',at:'2026-11-16T00:51:55.000Z'});
     assert.throws(()=>events.transitionStatus({eventId,nextStatus:'archived',actor:admin,reason:'Score not republished',occurredAt:'2026-11-16T00:52:00.000Z'}),/participant hub/i);
-    db.prepare("UPDATE discord_publications SET published_version=source_version,status='published',last_published_at=? WHERE publication_id='closeout_pub'").run('2026-11-16T00:51:59.000Z');
+    const correctedVersion=await publish('2026-11-16T00:51:59.000Z');
+    assert.ok(correctedVersion>closedVersion);
+    assert.equal(delivered.at(-1).messageId,'32345678901234567');
+    assert.equal(new Set(delivered.map(item=>item.idempotencyKey)).size,delivered.length);
+    const correctedUpdate=await exporter.exportUpdate({actor:admin,eventId});
+    assert.ok(correctedUpdate.sourceVersion>initialUpdate.sourceVersion);
+    assert.notEqual(correctedUpdate.sha256,initialUpdate.sha256);
+    const {publicKeyPem,keyId}=await signer.getPublicKey();
+    const verification={publicKey:publicKeyPem,expectedEventCode:'CLOSEOUT_1',expectedKeyId:keyId};
+    verifySignedPublicSnapshot(initialUpdate.envelope,verification);
+    verifySignedPublicSnapshot(correctedUpdate.envelope,verification);
+    assert.ok(correctedUpdate.envelope.updateSequence>initialUpdate.envelope.updateSequence);
+    const tampered=structuredClone(correctedUpdate.envelope);
+    tampered.snapshot.sourceVersion+=1;
+    assert.throws(()=>verifySignedPublicSnapshot(tampered,verification));
+    assert.equal(createHash('sha256').update(correctedUpdate.content).digest('hex'),correctedUpdate.sha256);
     const archived = events.transitionStatus({ eventId, nextStatus: 'archived', actor: admin, reason: 'Appeal window elapsed and case resolved', occurredAt: '2026-11-16T00:52:00.000Z' }).event;
     assert.equal(archived.status, 'archived');
+    const archivedVersion=await publish('2026-11-16T00:52:01.000Z');
+    assert.ok(archivedVersion>correctedVersion);
+    const archiveUpdate=await exporter.exportUpdate({actor:admin,eventId});
+    verifySignedPublicSnapshot(archiveUpdate.envelope,verification);
+    assert.equal(archiveUpdate.envelope.snapshot.event.status,'archived');
+    assert.equal(feedDelivered.at(-1).event.status,'archived');
+    assert.ok(archiveUpdate.envelope.updateSequence>correctedUpdate.envelope.updateSequence);
     assert.equal(archived.archivedAt, '2026-11-16T00:52:00.000Z');
     assert.equal(events.findAppealEventByParticipant({ eventCode: 'CLOSEOUT_1', participantId }).status, 'archived',
       'archived events stay addressable during a verified outage extension');
