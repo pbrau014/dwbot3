@@ -1,7 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
-import { readFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import path from 'node:path';
+import { createEventGamesRepository } from '../src/persistence/event-games-repository.js';
 import { createHash } from 'node:crypto';
 import { captureGameOpeningSnapshot } from '../src/persistence/game-opening-snapshot.js';
 import * as policyModule from '../src/persistence/frozen-admission-policy.js';
@@ -15,8 +17,8 @@ const hash=value=>createHash('sha256').update(value).digest('hex');
 const ddl=name=>readFileSync(new URL('../src/persistence/migrations/'+name,import.meta.url),'utf8');
 
 // Selected real migrations and real capture; prerequisite tables are minimal.
-function setup(t,{scope='per_occurrence_override',bound=true,legacy=false,metadata=true,wrongConfirmation=false,invalidDigest=false,defaults=items}={}){
- const db=new DatabaseSync(':memory:');t.after(()=>db.close());
+function setup(t,{scope='per_occurrence_override',bound=true,legacy=false,metadata=true,wrongConfirmation=false,invalidDigest=false,defaults=items,databasePath=':memory:'}={}){
+ const db=new DatabaseSync(databasePath);t.after(()=>db.close());
  db.exec(`PRAGMA foreign_keys=ON;
  CREATE TABLE events(event_id TEXT PRIMARY KEY);
  CREATE TABLE organizer_setup_readiness_confirmations(confirmation_id TEXT PRIMARY KEY,artifact_sha256 TEXT NOT NULL);
@@ -97,4 +99,57 @@ test('only explicitly unbound legacy games return null for existing caller polic
  const {db}=setup(t,{legacy:true,bound:false});
  assert.equal(readFrozenReplayIntakeAdmission({db,eventId:'E',gameId:'G',participantId:'P',hasReplay:true}),null);
  assert.throws(()=>readFrozenReplayIntakeAdmission({db,eventId:'F',gameId:'G',participantId:'P',hasReplay:true}),/Unverified/);
+});
+
+for(const scope of ['tournament_wide','per_occurrence_override'])test(scope+' replay links and assignments revalidate across connections and preserve historical retries', t=>{
+ const root=path.resolve('.tmp-test-db');
+ mkdirSync(root,{recursive:true});
+ const directory=mkdtempSync(path.join(root,'frozen-association-'));
+ const databasePath=path.join(directory,'test.sqlite');
+ const cleanup=[];
+ t.after(()=>{for(const close of cleanup)close();rmSync(directory,{recursive:true,force:true});});
+ const {db,open}=setup({after:close=>cleanup.push(close)},{scope,databasePath});
+ open();
+ const writer=new DatabaseSync(databasePath);
+ cleanup.push(()=>writer.close());
+ db.exec(`
+ CREATE TABLE submissions(submission_id TEXT PRIMARY KEY,event_id TEXT,participant_id TEXT,status TEXT,event_metadata_json TEXT);
+ CREATE TABLE evidence_occurrence_links(evidence_submission_id TEXT PRIMARY KEY,event_id TEXT,participant_id TEXT,game_id TEXT,evidence_kind TEXT,evidence_category TEXT,association_method TEXT,associated_by TEXT,associated_at TEXT,reason TEXT);
+ CREATE TABLE replay_artifacts(replay_artifact_id TEXT PRIMARY KEY,submission_id TEXT);
+ CREATE TABLE replay_parse_runs(replay_run_id TEXT PRIMARY KEY,replay_artifact_id TEXT,metadata_json TEXT,finished_at TEXT);
+ CREATE TABLE replay_identity_reviews(replay_run_id TEXT,verification_status TEXT,verification_method TEXT);
+ CREATE TABLE submission_game_assignments(submission_id TEXT PRIMARY KEY,game_id TEXT,assignment_method TEXT,assigned_by TEXT,assigned_at TEXT,evidence_reference TEXT);
+ CREATE TABLE assignment_audit(game_id TEXT);
+ `);
+ const repository=createEventGamesRepository({db,adminAudit:{insertInTransaction({after}){db.prepare('INSERT INTO assignment_audit VALUES(?)').run(after.gameId);}}});
+ const seed=(connection,id,participant)=>{
+  const run='run-'+id,artifact='artifact-'+id;
+  connection.prepare("INSERT INTO submissions VALUES(?,'E',?,'completed',?)").run(id,participant,JSON.stringify({occurrence_game_id:'G',replay_sha256:'a'.repeat(64)}));
+  connection.prepare('INSERT INTO replay_artifacts VALUES(?,?)').run(artifact,id);
+  connection.prepare('INSERT INTO replay_parse_runs VALUES(?,?,?,?)').run(run,artifact,JSON.stringify({battleStartUtc:time,eventConfigurationId:'C',mapName:'Map',gameType:'training'}),time);
+  connection.prepare("INSERT INTO replay_identity_reviews VALUES(?,'confirmed','automatic_roster_match')").run(run);
+ };
+ const link=(id,gameId='G')=>repository.associateEvidenceSubmission({submissionId:id,gameId,evidenceKind:'replay_python_log',evidenceCategory:'replay_python_log',actorIdentity:'synthetic',associatedAt:time});
+ const assign=id=>repository.assignMatchingReplay({submissionId:id,assignedAt:time});
+ seed(db,'original','P');
+ assert.equal(link('original').gameId,'G');
+ assert.equal(assign('original').gameId,'G');
+ writer.exec("BEGIN IMMEDIATE; INSERT INTO participants VALUES('Q','active','synthetic-q'); INSERT INTO event_participants VALUES('E','Q','participant','Blue',1,NULL,NULL);");
+ seed(writer,'late','Q');
+ writer.exec('COMMIT');
+ assert.throws(()=>link('late'),/opening roster/);
+ assert.throws(()=>assign('late'),/opening roster/);
+ assert.equal(db.isTransaction,false);
+ if(scope==='tournament_wide')writer.prepare('INSERT INTO event_game_evidence_policies VALUES(?,?,?)').run('G',1,JSON.stringify(items));
+ else writer.exec('UPDATE event_game_evidence_policies SET policy_version=3');
+ seed(writer,'drifted','P');
+ assert.throws(()=>link('drifted'),/Unverified/);
+ assert.throws(()=>assign('drifted'),/Unverified/);
+ assert.equal(link('original').reused,true);
+ assert.equal(assign('original').reused,true);
+ assert.throws(()=>link('original','different'),/already linked/);
+ for(const table of ['evidence_occurrence_links','submission_game_assignments','assignment_audit']){
+  assert.equal(db.prepare('SELECT COUNT(*) AS count FROM '+table).get().count,1);
+ }
+ assert.equal(db.isTransaction,false);
 });

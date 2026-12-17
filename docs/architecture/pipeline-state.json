@@ -11,6 +11,13 @@
     {
       "gate": "GATE_3_IMPLEMENTATION_AUTHORIZED",
       "approved_by": "user",
+      "approved_at": "2026-12-17",
+      "scope": "Commit and push B03.21 frozen replay association, automatic assignment, and regression coverage to verify/b03-21-frozen-replay-association for the existing Windows and Ubuntu CI matrix.",
+      "note": "User explicitly authorized publication in the continuation session. Scope is limited to the dedicated verification branch."
+    },
+    {
+      "gate": "GATE_3_IMPLEMENTATION_AUTHORIZED",
+      "approved_by": "user",
       "approved_at": "2026-12-13",
       "scope": "Implement the agreed DWBot 3 scoring, Participant Reader, and admin workflow plan with local verification.",
       "note": "User explicitly authorized necessary changes after being asked to authorize returning to STATE_3."

@@ -1,6 +1,7 @@
 import { matchesCurrentRoundEvidence, commonRoundEvidence, computeRoundAssignmentSha256, readRoundPolicySha256 } from './round-evidence-receipt.js';
 import { fourNightScoringRosterPredicate } from './scoring-roster.js';
 import { inspectRequiredReplay, inspectRequiredScreenshot, inspectRetainedPythonLog } from './physical-evidence-integrity.js';
+import { readFrozenReplayIntakeAdmission } from './frozen-admission-policy.js';
 import { captureGameOpeningSnapshot, readGameOpeningSnapshot } from './game-opening-snapshot.js';
 import { resolveRoundOpeningAuthority, readClosedRoundOpeningAuthority, matchesRoundOpeningInputs } from './round-opening-authority.js';
 import { createHash, randomUUID } from 'node:crypto';
@@ -115,24 +116,42 @@ export function createEventGamesRepository({db,adminAudit,artifactsPath}) {
    db.exec('COMMIT');return Object.freeze({gameId,policyVersion:version,items:Object.freeze(normalized.map(Object.freeze))});
   }catch(error){db.exec('ROLLBACK');throw error;}
  }
- function associateEvidenceSubmission({submissionId,gameId,evidenceKind,evidenceCategory,actorIdentity,associationMethod='participant_selected',reason='Participant selected this scheduled occurrence.',associatedAt=new Date().toISOString()}) {
+ function associateEvidenceSubmission(input) {
+  if(db.isTransaction)return linkEvidenceSubmission(input);
+  db.exec('BEGIN IMMEDIATE');
+  try {
+   const result=linkEvidenceSubmission(input);
+   db.exec('COMMIT');
+   return result;
+  } catch(error){if(db.isTransaction)db.exec('ROLLBACK');throw error;}
+ }
+ function readLegacyEvidenceStatuses(json) {
+  if(!json)throw new Error('Evidence cannot be linked to an unconfigured or unavailable occurrence.');
+  return new Map(JSON.parse(json).map(item=>[item.id,item.status]));
+ }
+ function linkEvidenceSubmission({submissionId,gameId,evidenceKind,evidenceCategory,actorIdentity,associationMethod='participant_selected',reason='Participant selected this scheduled occurrence.',associatedAt=new Date().toISOString()}) {
   if(!ID.test(submissionId||'')||!ID.test(gameId||'')||!['replay_python_log','screenshot'].includes(evidenceKind)||!['personal_score','team_score','detailed_report','credits_xp','replay_python_log'].includes(evidenceCategory)||!['participant_selected','administrator_assigned','verified_schedule_match'].includes(associationMethod)||typeof actorIdentity!=='string'||!actorIdentity.trim()||actorIdentity.length>100||typeof reason!=='string'||!reason.trim()||reason.length>500||!utc(associatedAt))throw new Error('Evidence occurrence association is invalid.');
   if((evidenceKind==='screenshot'&&evidenceCategory==='replay_python_log')||(evidenceKind==='replay_python_log'&&evidenceCategory!=='replay_python_log'))throw new Error('Evidence kind and category do not match.');
   const existing=db.prepare('SELECT l.event_id,l.participant_id,l.game_id,l.evidence_kind,l.evidence_category,l.association_method,l.associated_at,s.event_id AS submission_event_id,s.participant_id AS submission_participant_id FROM evidence_occurrence_links l JOIN submissions s ON s.submission_id=l.evidence_submission_id WHERE l.evidence_submission_id=?').get(submissionId);
   if(existing){if(existing.event_id!==existing.submission_event_id||existing.participant_id!==existing.submission_participant_id||existing.game_id!==gameId||existing.evidence_kind!==evidenceKind||existing.evidence_category!==evidenceCategory)throw new Error('Evidence submission is already linked to another occurrence.');return Object.freeze({submissionId,gameId,evidenceKind,evidenceCategory,associationMethod:existing.association_method,associatedAt:existing.associated_at,reused:true});}
   const row=db.prepare('SELECT s.event_id,s.participant_id,s.event_metadata_json,g.status,p.statuses_json FROM submissions s JOIN event_games g ON g.event_id=s.event_id LEFT JOIN event_game_evidence_policies p ON p.game_id=g.game_id WHERE s.submission_id=? AND g.game_id=?').get(submissionId,gameId);
-  if(!row||!['open','closed'].includes(row.status)||!row.statuses_json)throw new Error('Evidence cannot be linked to an unconfigured or unavailable occurrence.');
-  const statuses=new Map(JSON.parse(row.statuses_json).map(item=>[item.id,item.status]));
-  const requiredIds=[];
-  if(evidenceKind==='screenshot'&&!['required','optional'].includes(statuses.get(evidenceCategory)))throw new Error('This screenshot category is not collected for this occurrence.');
+  if(!row||!['open','closed'].includes(row.status))throw new Error('Evidence cannot be linked to an unconfigured or unavailable occurrence.');
+  if(evidenceKind==='screenshot'){
+   const statuses=readLegacyEvidenceStatuses(row.statuses_json);
+   if(!['required','optional'].includes(statuses.get(evidenceCategory)))throw new Error('This screenshot category is not collected for this occurrence.');
+  }
   if(evidenceKind==='replay_python_log'){
    let metadata;try{metadata=JSON.parse(row.event_metadata_json||'{}');}catch{throw new Error('Evidence submission metadata is invalid.');}
    const hasReplay=typeof metadata.replay_sha256==='string'&&/^[a-f0-9]{64}$/.test(metadata.replay_sha256);
    const hasLog=typeof metadata.battle_log_sha256==='string'&&/^[a-f0-9]{64}$/.test(metadata.battle_log_sha256);
    if(!hasReplay&&!hasLog)throw new Error('The evidence submission contains no replay or python.log.');
-   if(statuses.get('replay')==='required'&&!hasReplay)throw new Error('A replay is required for this occurrence.');
-   if(hasReplay&&!['required','optional'].includes(statuses.get('replay')))throw new Error('Replay is not collected for this occurrence.');
-   if(hasLog&&!['required','optional'].includes(statuses.get('python_log')))throw new Error('python.log is not collected for this occurrence.');
+   const frozen=readFrozenReplayIntakeAdmission({db,eventId:row.event_id,gameId,participantId:row.participant_id,hasReplay,hasBattleLog:hasLog});
+   if(frozen===null){
+    const statuses=readLegacyEvidenceStatuses(row.statuses_json);
+    if(statuses.get('replay')==='required'&&!hasReplay)throw new Error('A replay is required for this occurrence.');
+    if(hasReplay&&!['required','optional'].includes(statuses.get('replay')))throw new Error('Replay is not collected for this occurrence.');
+    if(hasLog&&!['required','optional'].includes(statuses.get('python_log')))throw new Error('python.log is not collected for this occurrence.');
+   }
   }
   db.prepare('INSERT INTO evidence_occurrence_links(evidence_submission_id,event_id,participant_id,game_id,evidence_kind,evidence_category,association_method,associated_by,associated_at,reason) VALUES(?,?,?,?,?,?,?,?,?,?)').run(submissionId,row.event_id,row.participant_id,gameId,evidenceKind,evidenceCategory,associationMethod,actorIdentity,associatedAt,reason.trim());
   return Object.freeze({submissionId,gameId,evidenceKind,evidenceCategory,associationMethod,associatedAt});
@@ -270,6 +289,8 @@ export function createEventGamesRepository({db,adminAudit,artifactsPath}) {
    if(games.length!==1){commit();return Object.freeze({status:games.length?'ambiguous':'unmatched',matchingGameCount:games.length});}
    const gameId=games[0].game_id;
    if(selectedGameId!==null&&selectedGameId!==gameId){commit();return Object.freeze({status:'conflict',reason:'selected_game_not_matched'});}
+   readFrozenReplayIntakeAdmission({db,eventId:source.event_id,gameId,participantId:source.participant_id,hasReplay:true,
+    hasBattleLog:typeof submissionMetadata.battle_log_sha256==='string'&&/^[a-f0-9]{64}$/.test(submissionMetadata.battle_log_sha256)});
    const prior=db.prepare('SELECT a.submission_id FROM submission_game_assignments a JOIN submissions s ON s.submission_id=a.submission_id WHERE a.game_id=? AND s.participant_id=?').get(gameId,source.participant_id);
    if(prior){commit();return Object.freeze({status:'conflict',reason:'participant_game_already_assigned'});}
    db.prepare("INSERT INTO submission_game_assignments (submission_id,game_id,assignment_method,assigned_by,assigned_at,evidence_reference) VALUES (?,?,'verified_schedule_match','dwbot:automatic_game_match',?,?)").run(submissionId,gameId,assignedAt,source.replay_run_id);
