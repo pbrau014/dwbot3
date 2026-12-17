@@ -1,3 +1,4 @@
+import { finishReplayParser } from './replay-parser-claims.js';
 import { createReconciliationsRepository } from './reconciliations-repository.js';
 import { evaluateReplayEventGameMatch, evaluateReplayEventWindow } from '../replay/replay-event-match.js';
 import { FIELD_NAMES } from '../domain/field-candidate-parser.js';
@@ -188,7 +189,7 @@ export function createReplayArtifactsRepository(opened) {
     return Object.freeze(record);
   }
 
-  function createParseEvidence({ run, fields, metrics = [], identity, artifactMetadata = {} } = {}) {
+  function createParseEvidence({ run, fields, metrics = [], identity, artifactMetadata = {}, parserClaim } = {}) {
     if (!run || typeof run !== 'object' || !Array.isArray(fields) || fields.length !== FIELD_NAMES.length || !Array.isArray(metrics) || metrics.length > 20000) throw new Error('Replay parse evidence is incomplete.');
     const normalizedRun = {
       replayRunId: id(run.replayRunId, 'Replay run ID'),
@@ -264,6 +265,12 @@ export function createReplayArtifactsRepository(opened) {
 
     db.exec('BEGIN IMMEDIATE');
     try {
+      const persistedClaim = db.prepare('SELECT 1 FROM replay_parser_claims WHERE replay_artifact_id=?').get(normalizedRun.replayArtifactId);
+      if (persistedClaim && !parserClaim) throw new Error('Replay parser ownership is required.');
+      if (parserClaim) {
+        if (parserClaim.artifactId !== normalizedRun.replayArtifactId) throw new Error('Replay parser claim does not match artifact.');
+        finishReplayParser(db, parserClaim);
+      }
       const metadataValues = [artifactMetadata.gameVersion, artifactMetadata.battleTime,
         artifactMetadata.mapName, artifactMetadata.gameMode].map((value) => {
         if (value === null || value === undefined) return null;

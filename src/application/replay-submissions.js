@@ -1,3 +1,4 @@
+import { claimReplayParser, recoverReplayParserClaims } from '../persistence/replay-parser-claims.js';
 import { claimReplayStaging, finishReplayStaging, abandonReplayStaging } from '../persistence/replay-staging-claims.js';
 import { resolveReplayShip } from '../replay/ship-manifest.js';
 import { evaluateReplayEventWindow, evaluateReplayEventGameMatch } from '../replay/replay-event-match.js';
@@ -264,6 +265,7 @@ export function createReplaySubmissionService({
     };
 
     const stored = await writeQueue.run(async () => {
+      recoverReplayParserClaims(opened.db);
       assertCurrentAdmission();
       const existing = submissionRepository.findByIdempotencyKey({ idempotencyKey });
       if (existing) {
@@ -307,9 +309,10 @@ export function createReplaySubmissionService({
           submissionRepository.createReceived({ submissionId, eventId, participantId, idempotencyKey, receivedAt, eventMetadata: metadata, insideTransaction: true });
           const record = replayRepository.createArtifact({ artifact: staged.artifact });
           replayRepository.flagCrossParticipantDuplicate({ replayArtifactId: record.replayArtifactId, detectedAt: receivedAt, insideTransaction: true });
+          const parserClaim = claimReplayParser(opened.db, record.replayArtifactId);
           opened.db.exec('COMMIT');
           ownsTransaction = false;
-          return { duplicate: false, submissionId, status: 'received', receivedAt, image: null, replay: Object.freeze({ ...record, filePath: staged.filePath }), battleLog: null };
+          return { duplicate: false, submissionId, status: 'received', receivedAt, parserClaim, image: null, replay: Object.freeze({ ...record, filePath: staged.filePath }), battleLog: null };
         } catch (error) {
           if (ownsTransaction && opened.db.isTransaction) {
             try { opened.db.exec('ROLLBACK'); safeToDiscard = true; }
@@ -559,7 +562,7 @@ export function createReplaySubmissionService({
     let outputArtifact = null;
     if (rawResultBytes && rawResultBytes.length > 0) {
       try {
-        outputArtifact = await storeReplayResultOutputImpl({ opened, rawResultBytes });
+        outputArtifact = await storeReplayResultOutputImpl({ opened, rawResultBytes, ...(stored.parserClaim ? { outputId: stored.parserClaim.outputId } : {}) });
         const expectedOutputHash = createHash('sha256').update(rawResultBytes).digest('hex');
         if (!outputArtifact || typeof outputArtifact.storageKey !== 'string' ||
             !/^replay-results\/[a-z0-9_-]+\/[a-f0-9-]+\.json$/i.test(outputArtifact.storageKey) ||
@@ -594,6 +597,7 @@ export function createReplaySubmissionService({
     const metrics = (normalized.battleResultsMetrics || []).map((metric) => ({ ...metric, metricCandidateId: randomUUID() }));
     await writeQueue.run(() => {
       replayRepository.createParseEvidence({
+        parserClaim: stored.parserClaim,
         run: {
           replayRunId, replayArtifactId: stored.replay.replayArtifactId,
           parserName: normalized.parser.name, parserVersion: normalized.parser.version,

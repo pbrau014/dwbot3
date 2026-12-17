@@ -22,6 +22,7 @@ async function latestMigrationId() {
 
 function makeDirectCommunicationMigrationPending(database) {
   database.db.exec(`
+    DROP TABLE replay_parser_claims;
     DROP TABLE replay_staging_claims;
     ALTER TABLE discord_publication_outbox DROP COLUMN reconcile_requested;
     DROP TRIGGER participant_feed_outbox_payload_immutable;

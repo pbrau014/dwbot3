@@ -12,6 +12,13 @@
       "gate": "GATE_3_IMPLEMENTATION_AUTHORIZED",
       "approved_by": "user",
       "approved_at": "2026-12-17",
+      "scope": "Implement parser-output and later-stage restart recovery, add regression tests, record approval, commit and push to verify/b03-23-replay-parser-recovery and verify on Windows and Ubuntu.",
+      "note": "Explicit owner authorization for this dedicated verification branch."
+    },
+    {
+      "gate": "GATE_3_IMPLEMENTATION_AUTHORIZED",
+      "approved_by": "user",
+      "approved_at": "2026-12-17",
       "scope": "Record approval, commit and push B03.22 replay staging recovery and fencing to verify/b03-22-replay-staging-recovery, and verify it on Windows and Ubuntu.",
       "note": "Owner explicitly authorized this dedicated verification branch. Scope includes corrective verification commits for the B03.22 batch."
     },

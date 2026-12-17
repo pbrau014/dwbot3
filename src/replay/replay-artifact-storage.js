@@ -78,14 +78,14 @@ export async function storeParticipantBattleLogArtifact() {
     { code: 'raw_battle_log_disallowed', statusCode: 400 });
 }
 
-export async function storeReplayResultOutput({ opened, rawResultBytes } = {}) {
+export async function storeReplayResultOutput({ opened, rawResultBytes, outputId = randomUUID() } = {}) {
   if (typeof opened?.artifactsPath !== 'string' || !Buffer.isBuffer(rawResultBytes) || rawResultBytes.length < 2) {
     throw new Error('A replay result output artifact is required.');
   }
   try { JSON.parse(rawResultBytes.toString('utf8')); }
   catch { throw new Error('Replay result output is not valid JSON.'); }
   if (rawResultBytes.length > 8 * 1024 * 1024) throw new Error('Replay result output exceeds the local evidence limit.');
-  const outputId = randomUUID();
+  if (!/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(outputId)) throw new Error('Replay output identifier is invalid.');
   const storageKey = `replay-results/${outputId.slice(0, 2)}/${outputId}.json`;
   const sha256 = createHash('sha256').update(rawResultBytes).digest('hex');
   const filePath = await writeLocalArtifact(opened.artifactsPath, storageKey, rawResultBytes);
