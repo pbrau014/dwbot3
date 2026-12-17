@@ -1,10 +1,12 @@
 import test from 'node:test';
+import { DatabaseSync } from 'node:sqlite';
+import { createParticipantSessionStore } from '../src/persistence/participant-session-store.js';
 import assert from 'node:assert/strict';
 import { createHash, generateKeyPairSync } from 'node:crypto';
 import { createParticipantReadOnlyGateway } from '../src/application/participant-read-only-gateway.js';
 import { createSignedPublicSnapshot, verifySignedPublicSnapshot } from '../src/feed/signed-public-snapshot.js';
 
-function fixture({ signer = null, acceptReplaySubmission = null } = {}) {
+function fixture({ signer = null, acceptReplaySubmission = null, sessionStore = null } = {}) {
   let now = 1_800_000_000_000;
   let entropy = 0;
   const audit = [];
@@ -17,6 +19,7 @@ function fixture({ signer = null, acceptReplaySubmission = null } = {}) {
     projection: { buildPreview: ({ eventId }) => { projections.push(eventId); return { schemaVersion: 3, view: { pageIds: ['standings'], publicFieldIds: ['overall_standing', 'total_score'] }, event: { eventCode: 'YOLO-1', name: null, format: null, timezone: null, status: null, startsAt: null, endsAt: null }, sourceVersion: 1, dataAsOf: '2026-11-13T12:00:00.000Z', publishedAt: '2026-11-13T12:00:00.000Z', standings: [], schedule: [] }; } },
     auditRepository: { append: (entry) => audit.push(entry) },
     signer,
+    sessionStore,
     acceptReplaySubmission,
     getRouteStatus: () => ({ state: 'ready', routeState: 'ready' }),
     clock: () => now,
@@ -248,3 +251,27 @@ test('gateway consumes a one-use external-route check without exposing event dat
 
 
 
+
+
+test('an enrolled session survives gateway restart and revocation still holds', async () => {
+  const db = new DatabaseSync(':memory:');
+  try {
+    const original = fixture({ sessionStore: createParticipantSessionStore(db) }).gateway;
+    const { code, eventCode } = await original.issueInvite({
+      actor: { role: 'administrator', identity: 'owner' }, eventId: 'event-1', participantId: 'player-1',
+    });
+    const { token } = original.exchangeViewerCode({ code, eventCode });
+    const authorization = 'Bearer ' + token;
+    assert.equal(db.prepare('SELECT digest FROM participant_gateway_sessions').get().digest,
+      createHash('sha256').update(token).digest('hex'));
+    original.close();
+    const reopened = fixture({ sessionStore: createParticipantSessionStore(db) }).gateway;
+    assert.equal((await reopened.readSnapshot({ eventCode, authorization })).snapshot.sourceVersion, 1);
+    reopened.revokeViewerSession({ authorization });
+    reopened.close();
+    const afterRevoke = fixture({ sessionStore: createParticipantSessionStore(db) }).gateway;
+    assert.throws(() => afterRevoke.readSnapshot({ eventCode, authorization }), { status: 401 });
+  } finally {
+    db.close();
+  }
+});

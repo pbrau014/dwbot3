@@ -14,7 +14,7 @@ function bearerToken(value) {
 }
 function result(status, body, extra = {}) { return Object.freeze({ status, body: Object.freeze(body), ...extra }); }
 
-export function createParticipantReadOnlyGateway({ eventsRepository, projection, auditRepository, signer = null, readDiscordHistory = null, acceptReplaySubmission = null, replayEnabled = () => true, getRouteStatus = () => ({ state: 'pending', routeState: 'pending' }), routeReadiness = null, clock = () => Date.now(), randomBytes = cryptoRandomBytes, sessionTtlMs = 4 * 60 * 60 * 1000 } = {}) {
+export function createParticipantReadOnlyGateway({ eventsRepository, projection, auditRepository, signer = null, readDiscordHistory = null, acceptReplaySubmission = null, replayEnabled = () => true, getRouteStatus = () => ({ state: 'pending', routeState: 'pending' }), routeReadiness = null, sessionStore = null, clock = () => Date.now(), randomBytes = cryptoRandomBytes, sessionTtlMs = 4 * 60 * 60 * 1000 } = {}) {
   const replayAvailable = () => typeof acceptReplaySubmission === 'function' && replayEnabled() === true;
   if (typeof eventsRepository?.getEventDetails !== 'function') throw new Error('The local event repository is required.');
   if (typeof projection?.buildPreview !== 'function') throw new Error('The public tournament projection service is required.');
@@ -27,7 +27,7 @@ export function createParticipantReadOnlyGateway({ eventsRepository, projection,
   const invitations = new Map();
   const invitationByParticipant = new Map();
   const recentIssues = new Map();
-  const sessions = new Map();
+  const sessions = sessionStore ?? new Map();
   const failedExchanges = new Map();
   const gatewayInstanceId = randomBytes(24).toString('base64url');
 
@@ -42,7 +42,8 @@ export function createParticipantReadOnlyGateway({ eventsRepository, projection,
     const now = clock();
     for (const [key, item] of invitations) if (item.expiresAt <= now) invitations.delete(key);
     for (const [key, item] of invitationByParticipant) if (!invitations.has(item.digest)) invitationByParticipant.delete(key);
-    for (const [key, item] of sessions) if (item.expiresAt <= now) sessions.delete(key);
+    if (sessionStore) sessions.prune(now);
+    else for (const [key, item] of sessions) if (item.expiresAt <= now) sessions.delete(key);
     for (const [key, item] of failedExchanges) if (item.resetAt <= now) failedExchanges.delete(key);
     for (const [key, times] of recentIssues) {
       const recent = times.filter((time) => time > now - 15 * 60 * 1000);
@@ -240,7 +241,7 @@ export function createParticipantReadOnlyGateway({ eventsRepository, projection,
   }
 
   function getStatus() { return Object.freeze({ state: 'ready', routeState: 'pending', gatewayInstanceId, binding: '127.0.0.1', invitationCount: invitations.size, activeSessionCount: sessions.size }); }
-  function close() { invitations.clear(); invitationByParticipant.clear(); recentIssues.clear(); sessions.clear(); failedExchanges.clear(); }
+  function close() { invitations.clear(); invitationByParticipant.clear(); recentIssues.clear(); if (!sessionStore) sessions.clear(); failedExchanges.clear(); }
   return Object.freeze({
     issue: issueInvite, issueInvite, exchangeViewerCode, readSnapshot, readSnapshotForEnrolledParticipant,
     revokeViewerSession, dispatch, getStatus, close,

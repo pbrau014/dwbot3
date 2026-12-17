@@ -49,6 +49,7 @@ import { createPublicationRefreshToken } from '../persistence/publication-outbox
 import { formatPublicTournamentMessage } from '../discord/public-tournament-message.js';
 import { publicSnapshotSha256 } from '../feed/public-feed-contract.js';
 import { createPublicTournamentProjectionService } from '../application/public-tournament-projection.js';
+import { createParticipantSessionStore } from "../persistence/participant-session-store.js";
 import { createParticipantReadOnlyGateway } from '../application/participant-read-only-gateway.js';
 import { createParticipantReplayDelivery, createReplayEvidenceAuthorizer } from '../application/participant-replay-delivery.js';
 import { createParticipantLogScoreIntake } from '../application/participant-log-score-intake.js';
@@ -776,6 +777,7 @@ export async function startLocalServer(options = {}) {
     return scan.promise;
   }
   participantGateway = options.participantReadOnlyGateway || createParticipantReadOnlyGateway({
+    sessionStore: createParticipantSessionStore(opened.db),
     eventsRepository: opened.repositories.events,
     projection: apiServices.publicTournamentProjection,
     auditRepository: apiServices.adminAuditHistory || opened.repositories.adminAudit,
