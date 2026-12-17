@@ -1,3 +1,4 @@
+import { recoverReplayStagingClaims } from './replay-staging-claims.js';
 import { createEventGamesRepository } from './event-games-repository.js';
 import { createEventConfigurationsRepository } from './event-configurations-repository.js';
 import { createParticipantGameAccountsRepository } from './participant-game-accounts-repository.js';
@@ -206,6 +207,7 @@ export function openDatabase(options = {}) {
     db.exec(`PRAGMA busy_timeout = ${SQLITE_BUSY_TIMEOUT_MS}`);
     db.exec(`PRAGMA wal_autocheckpoint = ${SQLITE_WAL_AUTOCHECKPOINT_PAGES}`);
     const { migrationBackupPath, migrationBackupPruneWarning } = applyMigrations(db, dataDir);
+    recoverReplayStagingClaims(db);
     db.function('dwbot_trace_id', () => getCurrentTraceId() || randomUUID());
     db.exec(`CREATE TEMP TRIGGER trace_discord_job AFTER INSERT ON main.discord_publication_outbox BEGIN
       INSERT INTO publication_traces VALUES ('discord', NEW.outbox_id, dwbot_trace_id()); END;

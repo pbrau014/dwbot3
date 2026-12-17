@@ -12,6 +12,13 @@
       "gate": "GATE_3_IMPLEMENTATION_AUTHORIZED",
       "approved_by": "user",
       "approved_at": "2026-12-17",
+      "scope": "Record approval, commit and push B03.22 replay staging recovery and fencing to verify/b03-22-replay-staging-recovery, and verify it on Windows and Ubuntu.",
+      "note": "Owner explicitly authorized this dedicated verification branch. Scope includes corrective verification commits for the B03.22 batch."
+    },
+    {
+      "gate": "GATE_3_IMPLEMENTATION_AUTHORIZED",
+      "approved_by": "user",
+      "approved_at": "2026-12-17",
       "scope": "Commit and push B03.21 frozen replay association, automatic assignment, and regression coverage to verify/b03-21-frozen-replay-association for the existing Windows and Ubuntu CI matrix.",
       "note": "User explicitly authorized publication in the continuation session. Scope is limited to the dedicated verification branch."
     },

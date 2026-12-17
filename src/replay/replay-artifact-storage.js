@@ -34,13 +34,13 @@ async function writeLocalArtifact(root, storageKey, bytes) {
 
 const stagedReplayArtifacts = new WeakSet();
 
-export async function stageReplayArtifact({ opened, submissionId, replay } = {}) {
+export async function stageReplayArtifact({ opened, submissionId, replay, replayArtifactId = randomUUID() } = {}) {
   if (typeof opened?.artifactsPath !== 'string' || !replay || !Buffer.isBuffer(replay.bytes)) {
     throw new Error('A validated replay and DWBOT artifact store are required.');
   }
   const digest = createHash('sha256').update(replay.bytes).digest('hex');
   if (digest !== replay.sha256 || replay.byteLength !== replay.bytes.length) throw new Error('Replay bytes do not match their recorded hash or size.');
-  const replayArtifactId = randomUUID();
+  if (!/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(replayArtifactId)) throw new Error('Replay staging identifier is invalid.');
   const storageKey = `replays/${replayArtifactId.slice(0, 2)}/${replayArtifactId}.wowsreplay`;
   const artifact = Object.freeze({
     replayArtifactId, submissionId, storageKey, sha256: digest, byteLength: replay.byteLength,

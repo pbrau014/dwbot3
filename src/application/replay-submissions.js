@@ -1,3 +1,4 @@
+import { claimReplayStaging, finishReplayStaging, abandonReplayStaging } from '../persistence/replay-staging-claims.js';
 import { resolveReplayShip } from '../replay/ship-manifest.js';
 import { evaluateReplayEventWindow, evaluateReplayEventGameMatch } from '../replay/replay-event-match.js';
 import { evaluateVerifiedReplayEligibility } from '../replay/replay-eligibility.js';
@@ -291,13 +292,17 @@ export function createReplaySubmissionService({
       // Stage bytes before the synchronous caller-owned SQLite transaction.
       // Legacy image/log branches remain separately gated and unchanged.
       if (replay && !image && !battleLog) {
-        const staged = await stageReplayArtifact({ opened, submissionId, replay });
+        if (opened.db.isTransaction) throw new Error('Unexpected active replay intake transaction.');
+        const claim = claimReplayStaging(opened.db);
+        let staged;
         let ownsTransaction = false;
         let safeToDiscard = false;
         try {
+          staged = await stageReplayArtifact({ opened, submissionId, replay, replayArtifactId: claim.artifactId });
           if (opened.db.isTransaction) throw new Error('Unexpected active replay intake transaction.');
           opened.db.exec('BEGIN IMMEDIATE');
           ownsTransaction = true;
+          finishReplayStaging(opened.db, claim);
           assertCurrentAdmission();
           submissionRepository.createReceived({ submissionId, eventId, participantId, idempotencyKey, receivedAt, eventMetadata: metadata, insideTransaction: true });
           const record = replayRepository.createArtifact({ artifact: staged.artifact });
@@ -315,7 +320,9 @@ export function createReplaySubmissionService({
           // A commit error with no active transaction has an uncertain outcome.
           // Keep the bytes for reconciliation instead of deleting a committed artifact.
           if (safeToDiscard) {
-            try { await discardStagedReplayArtifact(staged); }
+            try {
+              if (abandonReplayStaging(opened.db, claim) && staged) await discardStagedReplayArtifact(staged);
+            }
             catch (cleanupError) { throw new AggregateError([error, cleanupError], 'Replay intake failed and staged evidence cleanup failed.', { cause: error }); }
           }
           if (safeToDiscard && String(error?.message ?? '').includes('UNIQUE constraint failed: submissions.idempotency_key')) {
