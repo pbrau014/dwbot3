@@ -16,10 +16,11 @@ export function validateParticipantBattleLog({ bytes, filename, sourcePath = 'pr
     sha256: createHash('sha256').update(bytes).digest('hex'), sourcePath, sourceLastModified });
 }
 
-export function encodeReplaySubmissionPackage({ replay = null, battleLog = null, gameId = null, scoreMetrics = null } = {}) {
+export function encodeReplaySubmissionPackage({ replay = null, battleLog = null, gameId = null, scoreMetrics = null, arenaId = undefined } = {}) {
   if (battleLog != null) throw new Error('Full battle logs are no longer accepted. Submit only the configured score value.');
   if (!replay && !battleLog && !scoreMetrics) throw new Error('At least one allowed evidence item is required.');
   if (scoreMetrics && (!gameId || battleLog)) throw new Error('Score values require a game and cannot include a raw log.');
+  if (arenaId !== undefined && (!scoreMetrics || replay || typeof arenaId !== 'string' || !/^[0-9]{1,40}$/.test(arenaId))) throw new Error('Invalid score battle reference.');
   const scores = scoreMetrics ? validateLogScoreMetrics(scoreMetrics, Object.keys(scoreMetrics)[0]) : null;
   const validReplay = replay ? validateReplayUpload({ bytes: replay.bytes, filename: replay.filename }) : null;
   const validLog = battleLog ? validateParticipantBattleLog({ bytes: battleLog.bytes, filename: battleLog.filename,
@@ -28,7 +29,7 @@ export function encodeReplaySubmissionPackage({ replay = null, battleLog = null,
   const header = Buffer.from(JSON.stringify({ replayFilename: validReplay?.filename ?? null, replayLength: validReplay?.bytes.length ?? 0,
     battleLogFilename: validLog ? 'python.log' : null, battleLogLength: validLog?.bytes.length ?? 0,
     battleLogLastModified: validLog?.sourceLastModified ?? null, battleLogSourcePath: validLog?.sourcePath ?? null,
-    ...(gameId === null ? {} : { gameId }), ...(scores ? { scoreMetrics: scores } : {}) }), 'utf8');
+    ...(gameId === null ? {} : { gameId }), ...(scores ? { scoreMetrics: scores } : {}), ...(arenaId === undefined ? {} : { arenaId }) }), 'utf8');
   if (header.length > MAX_HEADER_BYTES) throw new Error('Evidence package metadata is too large.');
   const prefix = Buffer.alloc(12);
   MAGIC_V2.copy(prefix, 0); prefix.writeUInt32BE(header.length, 8);
@@ -50,7 +51,8 @@ export function decodeReplaySubmissionPackage({ bytes, maxReplayBytes = 64 * 102
   const keys = ['battleLogFilename', 'battleLogLastModified', 'battleLogLength', 'battleLogSourcePath', 'replayFilename', 'replayLength'];
   const headerKeys = header && typeof header === 'object' && !Array.isArray(header) ? Object.keys(header).sort() : [];
   const hasScores = headerKeys.includes('scoreMetrics');
-  const expectedKeys = [...keys, ...(headerKeys.includes('gameId') ? ['gameId'] : []), ...(allowScoreMetrics && hasScores ? ['scoreMetrics'] : [])].sort();
+  const hasArena = headerKeys.includes('arenaId');
+  const expectedKeys = [...keys, ...(headerKeys.includes('gameId') ? ['gameId'] : []), ...(allowScoreMetrics && hasScores ? ['scoreMetrics'] : []), ...(allowScoreMetrics && hasScores && hasArena ? ['arenaId'] : [])].sort();
   const replayLengthValid = Number.isSafeInteger(header?.replayLength) && header.replayLength >= (v2 ? 0 : 5) && header.replayLength <= maxReplayBytes;
   const logLengthValid = Number.isSafeInteger(header?.battleLogLength) && header.battleLogLength >= (v2 ? 0 : 1) && header.battleLogLength <= maxBattleLogBytes;
   if (rejectRawLog && header?.battleLogLength > 0) {
@@ -64,6 +66,7 @@ export function decodeReplaySubmissionPackage({ bytes, maxReplayBytes = 64 * 102
     : header?.battleLogFilename?.toLowerCase() === 'python.log' && Number.isSafeInteger(header.battleLogLastModified) && header.battleLogLastModified >= 0 && ['python.log', 'profile/python.log'].includes(header.battleLogSourcePath);
   if (!header || typeof header !== 'object' || Array.isArray(header) || headerKeys.join(',') !== expectedKeys.join(',') ||
       (header.gameId !== undefined && (typeof header.gameId !== 'string' || !/^[A-Za-z0-9_-]{1,80}$/.test(header.gameId))) ||
+      (hasArena && (!hasScores || header.replayLength !== 0 || typeof header.arenaId !== 'string' || !/^[0-9]{1,40}$/.test(header.arenaId))) ||
       !replayLengthValid || !logLengthValid || !replayMetadataValid || !logMetadataValid ||
       (hasScores && (!v2 || !header.gameId || header.battleLogLength !== 0)) ||
       (v2 && header.replayLength === 0 && header.battleLogLength === 0 && !hasScores)) {
@@ -84,5 +87,5 @@ export function decodeReplaySubmissionPackage({ bytes, maxReplayBytes = 64 * 102
       throw Object.assign(error, { statusCode: 400 });
     }
   }
-  return Object.freeze({ replay, battleLog, gameId: header.gameId ?? null, ...(scores ? { scoreMetrics: scores } : {}) });
+  return Object.freeze({ replay, battleLog, gameId: header.gameId ?? null, ...(scores ? { scoreMetrics: scores } : {}), ...(hasArena ? { arenaId: header.arenaId } : {}) });
 }

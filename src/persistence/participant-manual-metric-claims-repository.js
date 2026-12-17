@@ -1,3 +1,4 @@
+import { readGameOpeningSnapshot } from './game-opening-snapshot.js';
 import { randomUUID } from 'node:crypto';
 import { METRIC_CATALOG, isSupportedPrimaryMetric } from '../scoring/metric-catalog.js';
 import { normalizeManualMetricValues } from '../domain/manual-metric-claims.js';
@@ -109,6 +110,45 @@ export function createParticipantManualMetricClaimsRepository({ db, adminAudit =
       mappedField: null,correctionId: null,scoreEligible: isSupportedPrimaryMetric(row.metric_code) })));
   }
 
+  function findVerifiedReaderEvidence(claim, metadata) {
+    const gameId = metadata.occurrence_game_id;
+    if (!ID.test(gameId ?? '') || !/^[0-9]{1,40}$/.test(metadata.reader_arena_id ?? '')) return null;
+    const opening = readGameOpeningSnapshot({ db, eventId: claim.event_id, gameId });
+    if (!opening || opening.snapshotSha256 !== metadata.reader_opening?.snapshot_sha256 ||
+        opening.snapshot.configurationSha256 !== metadata.reader_opening?.configuration_sha256 ||
+        opening.snapshot.primaryMetric !== claim.metric_code ||
+        !opening.snapshot.roster.some(member => member.participantId === claim.participant_id)) return null;
+    const matches = db.prepare(`SELECT c.candidate_id AS candidateId, s.submission_id AS submissionId
+      FROM submission_game_assignments a
+      JOIN submissions s ON s.submission_id=a.submission_id
+      JOIN reconciled_records r ON r.submission_id=s.submission_id
+      JOIN reconciled_fields f ON f.record_id=r.record_id
+      JOIN python_log_field_candidates c ON c.candidate_id=f.selected_python_log_candidate_id AND c.submission_id=s.submission_id
+      JOIN evidence_records e ON e.evidence_id=c.evidence_id AND e.submission_id=s.submission_id
+      WHERE a.game_id=? AND s.event_id=? AND s.participant_id=? AND s.status='completed'
+        AND r.status IN ('complete','corrected')
+        AND NOT EXISTS (SELECT 1 FROM reconciled_records newer WHERE newer.submission_id=s.submission_id
+          AND newer.record_id<>r.record_id AND newer.selected_at>=r.selected_at)
+        AND f.field_name=? AND c.field_code=f.field_name AND c.candidate_status='mapped'
+        AND c.arena_unique_id=? AND c.normalized_value_json=? AND f.selected_value_json=c.normalized_value_json
+        AND c.event_configuration_id=? AND c.event_configuration_sha256=?
+        AND e.evidence_type='participant_python_log' AND e.deletion_state='present' AND e.content_sha256=c.evidence_sha256
+        AND EXISTS (SELECT 1 FROM replay_artifacts replay WHERE replay.submission_id=s.submission_id AND replay.deletion_state='present')
+      LIMIT 2`).all(gameId, claim.event_id, claim.participant_id, claim.metric_code, metadata.reader_arena_id,
+        claim.value_json, opening.snapshot.configurationId, opening.snapshot.configurationSha256);
+    return matches.length === 1 ? { ...matches[0], gameId, snapshotSha256: opening.snapshotSha256 } : null;
+  }
+
+  function getReaderEvidenceState({ claimId }) {
+    const claim = db.prepare(`SELECT c.*,s.event_metadata_json FROM participant_manual_metric_claims c
+      JOIN submissions s ON s.submission_id=c.submission_id
+      AND s.event_id=c.event_id AND s.participant_id=c.participant_id WHERE c.claim_id=?`).get(claimId);
+    if (!claim) return null;
+    const metadata = JSON.parse(claim.event_metadata_json);
+    if (!metadata.source_types?.includes('participant_log_score')) return null;
+    return { verified: Boolean(findVerifiedReaderEvidence(claim, metadata)) };
+  }
+
   function reviewClaim({ claimId, decision, actor, reason, reviewedAt, sourceComparisonReviewed = false } = {}) {
     const localReview = simulationMode && /^windows:[^\u0000-\u001f\u007f]{1,90}$/.test(actor?.identity || '');
     if (!adminAudit || actor?.role !== 'administrator' || (!localReview && !/^\d{17,24}$/.test(actor.identity || '')) ||
@@ -131,6 +171,13 @@ export function createParticipantManualMetricClaimsRepository({ db, adminAudit =
         if (!same) throw Object.assign(new Error('This claim already has a review decision.'), { code: 'claim_already_reviewed' });
         db.exec('COMMIT'); return Object.freeze({ claimId,reviewState:prior.review_state,reused:true,scoreEligible:prior.review_state==='accepted_for_score',sourceComparisonReviewed:Boolean(prior.source_comparison_reviewed) });
       }
+      const metadata = JSON.parse(claim.event_metadata_json);
+      const readerScore = !localReview && decision === 'accepted_for_score' &&
+        metadata.source_types?.includes('participant_log_score');
+      const verifiedReaderEvidence = readerScore && sourceComparisonReviewed ? findVerifiedReaderEvidence(claim, metadata) : null;
+      if (readerScore && !verifiedReaderEvidence) {
+        throw Object.assign(new Error('The Reader score does not have one matching verified battle for the frozen occurrence.'), { code: 'reader_battle_evidence_unverified' });
+      }
       db.prepare('INSERT INTO participant_manual_metric_claim_reviews (claim_id,review_state,reviewer_identity,reason,reviewed_at,source_comparison_reviewed) VALUES (?,?,?,?,?,?)')
         .run(claimId,decision,actor.identity,reason.trim(),reviewedAt,sourceComparisonReviewed ? 1 : 0);
       if (localReview && decision === 'accepted_for_score') {
@@ -151,11 +198,11 @@ export function createParticipantManualMetricClaimsRepository({ db, adminAudit =
       }
       adminAudit.insertInTransaction({ actor,action:'participant.manual_metric_claim.review',targetType:'participant_manual_metric_claim',targetId:claimId,
         occurredAt:reviewedAt,before:{reviewState:'pending_review',metricCode:claim.metric_code,evidenceState:claim.evidence_state},
-        after:{reviewState:decision,scoreEligible:decision==='accepted_for_score',sourceComparisonReviewed,reason:reason.trim()} });
+        after:{reviewState:decision,scoreEligible:decision==='accepted_for_score',sourceComparisonReviewed,reason:reason.trim(), ...(verifiedReaderEvidence ? { verifiedReaderEvidence } : {})} });
       db.exec('COMMIT');
     } catch (error) { db.exec('ROLLBACK'); throw error; }
     return Object.freeze({ claimId,reviewState:decision,reused:false,scoreEligible:decision==='accepted_for_score',sourceComparisonReviewed });
   }
 
-  return Object.freeze({ recordClaims,listForSubmission,listForOperation,listReviewQueue,reviewClaim });
+  return Object.freeze({ recordClaims,listForSubmission,listForOperation,listReviewQueue,getReaderEvidenceState,reviewClaim });
 }

@@ -38,7 +38,11 @@ export function renderAdminManualClaimReview(target, items, {
     const candidate = item?.sourceCandidate && typeof item.sourceCandidate === 'object' ? item.sourceCandidate : { status: 'unavailable', value: null, unit: item?.unit };
     const requiresSourceReview = ['mapped', 'missing', 'invalid', 'conflicting', 'multiple_candidates'].includes(candidate.status);
     const sourceReview = document.createElement('p'); sourceReview.className = 'help';
-    if (candidate.status === 'mapped') {
+    if (typeof item.readerEvidenceVerified === 'boolean') {
+      sourceReview.textContent = item.readerEvidenceVerified
+        ? 'Host evidence matches this Reader claim for the frozen occurrence. Confirm the comparison before saving.'
+        : 'No verified host battle matches this Reader claim yet.';
+    } else if (candidate.status === 'mapped') {
       const comparison = item?.sourceComparison === 'matches' ? 'matches' : item?.sourceComparison === 'differs' ? 'differs' : 'cannot be compared';
       const caveat = metricCode === 'credits' ? ' Logged Credits may include modifiers and can differ from the Credits and XP screen.' :
         metricCode === 'ship_xp' ? ' Ship XP is not Base XP.' : metricCode === 'freeXp' ? ' Free XP is separate from Ship XP and Base XP.' : '';
@@ -54,7 +58,7 @@ export function renderAdminManualClaimReview(target, items, {
     }
     const evidence = document.createElement('p'); evidence.className = 'help';
     const screenshotLabel = item?.requiredScreenshotKind === 'team_score' ? 'Team Score' : item?.requiredScreenshotKind === 'detailed_report' ? 'Detailed Report' : 'Credits and XP';
-    evidence.textContent = item?.screenshotRequired ? (item?.acceptedScreenshot ? `Required ${screenshotLabel} screenshot has been accepted.` : `A required ${screenshotLabel} screenshot must be accepted before this claim can be accepted.`) : `No accepted ${screenshotLabel} screenshot is required by the current event policy.`;
+    evidence.textContent = typeof item.readerEvidenceVerified === 'boolean' ? 'The review uses the host result and its existing assignment.' : item?.screenshotRequired ? (item?.acceptedScreenshot ? `Required ${screenshotLabel} screenshot has been accepted.` : `A required ${screenshotLabel} screenshot must be accepted before this claim can be accepted.`) : `No accepted ${screenshotLabel} screenshot is required by the current event policy.`;
     const state = document.createElement('p'); state.className = 'help';
     state.textContent = item?.reviewState === 'pending_review' ? 'Pending administrator decision. Claims do not affect scores before review.' : `${label(item?.reviewState)} by ${text(item?.reviewerIdentity)} at ${text(item?.reviewedAt)}. Source candidate comparison recorded: ${item?.sourceComparisonReviewed === true ? 'yes' : 'no'}. ${text(item?.reviewReason)}`;
     const trainingRule = item?.trainingRewardMustBeZero === true ? document.createElement('p') : null;
@@ -113,7 +117,7 @@ export function renderAdminManualClaimReview(target, items, {
             method: 'POST', body: JSON.stringify({ decision: choice.value, reason: reason.value.trim(), sourceComparisonReviewed: sourceComparisonCheckbox?.checked === true }),
           });
           status.textContent = result?.reviewState === 'accepted_for_score'
-            ? 'Claim accepted and appended as a human-reviewed field correction. The active scoring formula determines whether this field changes numeric points; reviewed report fields that the formula does not use will not change the total. To refresh the score, open Tournament administration → Events and rounds, check scoring readiness for the affected round, then choose Calculate and save. After the saved result is current, preview and confirm the tournament information refresh to publish updated standings.'
+            ? (item.readerEvidenceVerified ? 'Reader claim verified against the existing assigned result.' : 'Claim accepted and appended as a human-reviewed field correction. The active scoring formula determines whether this field changes numeric points; reviewed report fields that the formula does not use will not change the total. To refresh the score, open Tournament administration → Events and rounds, check scoring readiness for the affected round, then choose Calculate and save. After the saved result is current, preview and confirm the tournament information refresh to publish updated standings.')
             : 'Claim decision saved; this claim did not change the score.';
         } catch (error) {
           status.textContent = error?.message === 'required_screenshot_not_accepted'

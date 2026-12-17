@@ -17,7 +17,7 @@ export function scoreDeliveryFailure(error, draft) {
     : { terminal: false, message: 'Delivery was not confirmed. Use Send reviewed value to retry the same submission.' };
 }
 
-export function buildReplayUpload(replayFile, logFile, sourcePath, gameId, scoreMetrics) {
+export function buildReplayUpload(replayFile, logFile, sourcePath, gameId, scoreMetrics, arenaId) {
   if (logFile) throw new Error('raw_battle_log_disallowed');
   let scores;
   if (scoreMetrics !== undefined) {
@@ -29,12 +29,14 @@ export function buildReplayUpload(replayFile, logFile, sourcePath, gameId, score
     }
     scores = Object.fromEntries(entries);
   }
+  if (arenaId !== undefined && (!scores || replayFile || typeof arenaId !== 'string' || !/^[0-9]{1,40}$/.test(arenaId))) throw new Error('invalid_score_battle_reference');
   const header = new TextEncoder().encode(JSON.stringify({
     replayFilename: replayFile?.name ?? null, replayLength: replayFile?.size ?? 0,
     battleLogFilename: null, battleLogLength: 0,
     battleLogSourcePath: null, battleLogLastModified: null,
     ...(gameId ? { gameId } : {}),
     ...(scores ? { scoreMetrics: scores } : {}),
+    ...(arenaId === undefined ? {} : { arenaId }),
   }));
   if (header.length > 4096) throw new Error('invalid_submission_package');
   const prefix = new Uint8Array(12);
@@ -58,7 +60,7 @@ export function decodeReplayUploadPackage(value, { allowScoreMetrics = false } =
   const baseKeys = ['battleLogFilename', 'battleLogLastModified', 'battleLogLength', 'battleLogSourcePath', 'replayFilename', 'replayLength'];
   const keys = header && typeof header === 'object' && !Array.isArray(header) ? Object.keys(header).sort() : [];
   const hasScores = keys.includes('scoreMetrics');
-  const expected = [...baseKeys, ...(keys.includes('gameId') ? ['gameId'] : []), ...(allowScoreMetrics && hasScores ? ['scoreMetrics'] : [])].sort();
+  const expected = [...baseKeys, ...(keys.includes('gameId') ? ['gameId'] : []), ...(allowScoreMetrics && hasScores ? ['scoreMetrics'] : []), ...(allowScoreMetrics && hasScores && keys.includes('arenaId') ? ['arenaId'] : [])].sort();
   if (keys.join(',') !== expected.join(',') || !Number.isSafeInteger(header.replayLength) || header.replayLength < 0 || header.replayLength > MAX_REPLAY_BYTES ||
       !Number.isSafeInteger(header.battleLogLength) || header.battleLogLength < 0 || header.battleLogLength > MAX_LOG_BYTES ||
       12 + headerLength + header.replayLength + header.battleLogLength !== bytes.byteLength ||
@@ -71,14 +73,15 @@ export function decodeReplayUploadPackage(value, { allowScoreMetrics = false } =
   if (!replayNameValid || !logNameValid || (header.replayLength === 0 && header.battleLogLength === 0 && !hasScores)) throw new Error('invalid_replay_package');
   if (hasScores) {
     if (!header.scoreMetrics || typeof header.scoreMetrics !== 'object' || Array.isArray(header.scoreMetrics) || header.battleLogLength !== 0) throw new Error('invalid_score_metrics');
-    buildReplayUpload(null, null, null, header.gameId, header.scoreMetrics);
+    buildReplayUpload(null, null, null, header.gameId, header.scoreMetrics, header.arenaId);
+    if (header.arenaId !== undefined && header.replayLength !== 0) throw new Error('invalid_score_battle_reference');
   }
   const dataOffset = 12 + headerLength;
   const replay = header.replayLength ? new File([bytes.subarray(dataOffset, dataOffset + header.replayLength)], header.replayFilename) : null;
   const logOffset = dataOffset + header.replayLength;
   const log = header.battleLogLength ? new File([bytes.subarray(logOffset)], 'python.log', { lastModified: header.battleLogLastModified }) : null;
   if ((replay && !validFile(replay, 'replay')) || (log && !validFile(log, 'log'))) throw new Error('invalid_replay_package');
-  return { replay, log, logSourcePath: header.battleLogSourcePath || 'profile/python.log', gameId: header.gameId ?? null, ...(hasScores ? { scoreMetrics: header.scoreMetrics } : {}) };
+  return { replay, log, logSourcePath: header.battleLogSourcePath || 'profile/python.log', gameId: header.gameId ?? null, ...(hasScores ? { scoreMetrics: header.scoreMetrics } : {}), ...(header.arenaId === undefined ? {} : { arenaId: header.arenaId }) };
 }
 
 function validFile(file, kind) {

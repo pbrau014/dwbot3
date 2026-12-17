@@ -430,9 +430,9 @@ export async function startParticipantViewer({ gatewayUrl = null, eventCode = nu
     lastSnapshot = refreshed;
     return refreshed;
   }
-  async function forwardReplay({ replay, battleLog, submissionId, gameId = null, scoreMetrics }) {
+  async function forwardReplay({ replay, battleLog, submissionId, gameId = null, scoreMetrics, arenaId }) {
     if (!session || session.expiresAt <= Date.now()) { session = null; throw new Error('viewer_session_expired'); }
-    const packageBytes = encodeReplaySubmissionPackage({ replay, battleLog, gameId, scoreMetrics });
+    const packageBytes = encodeReplaySubmissionPackage({ replay, battleLog, gameId, scoreMetrics, arenaId });
     const activeRoot = getRoot(session.eventCode); if (!activeRoot) throw new Error('event_feed_unavailable');
     const response = await fetchImpl(activeRoot + '/v1/events/' + encodeURIComponent(session.eventCode) + '/replay-submissions', {
       method: 'POST', redirect: 'error', signal: AbortSignal.timeout(135_000),
@@ -1047,7 +1047,7 @@ export async function startParticipantViewer({ gatewayUrl = null, eventCode = nu
       let forwarding = false;
       try {
         const bytes = await readReplayBody(request, maxReplayBytes);
-        const { replay, battleLog, gameId, scoreMetrics } = decodeReplaySubmissionPackage({ bytes, maxReplayBytes, maxBattleLogBytes, rejectRawLog: true, allowScoreMetrics: true });
+        const { replay, battleLog, gameId, scoreMetrics, arenaId } = decodeReplaySubmissionPackage({ bytes, maxReplayBytes, maxBattleLogBytes, rejectRawLog: true, allowScoreMetrics: true });
         const requestedGameId=String(request.headers['x-dwbot-occurrence-id']||'')||null;
         if(gameId!==requestedGameId)throw Object.assign(new Error('occurrence_mismatch'),{statusCode:400});
         if (session !== uploadSession) { send(response, 401, { error: 'viewer_session_expired' }); return; }
@@ -1074,7 +1074,7 @@ export async function startParticipantViewer({ gatewayUrl = null, eventCode = nu
         if (diskOutbox && !pendingQueue.length) throw Object.assign(new Error('replay_outbox_claim_missing'), { statusCode: 503 });
         forwarding = true;
         let receipt;
-        try { receipt = await forwardReplay({ replay, battleLog, submissionId, gameId, scoreMetrics }); }
+        try { receipt = await forwardReplay({ replay, battleLog, submissionId, gameId, scoreMetrics, arenaId }); }
         catch (error) {
           if (!error.scoreRejection) throw error;
           if (diskOutbox) {

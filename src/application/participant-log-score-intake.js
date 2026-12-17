@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { validateLogScoreMetrics } from '../scoring/metric-catalog.js';
+import { readGameOpeningSnapshot } from '../persistence/game-opening-snapshot.js';
 import { fourNightScoringRosterPredicate } from '../persistence/scoring-roster.js';
 
 // A typed refusal is emitted only for a new claim rejected before persistence.
@@ -26,7 +27,8 @@ export function createParticipantLogScoreIntake(opened, now = () => new Date()) 
       AND ep.first_eligible_round<=g.round_number
       AND (ep.withdrawn_from_round IS NULL OR ep.withdrawn_from_round>g.round_number)
       AND ${fourNightScoringRosterPredicate('ep','p')}`);
-  function forwardScore({ eventId, participantId, submissionId, gameId, scoreMetrics, replay }) {
+  function forwardScore({ eventId, participantId, submissionId, gameId, scoreMetrics, arenaId, replay }) {
+    if (arenaId !== undefined && (typeof arenaId !== 'string' || !/^[0-9]{1,40}$/.test(arenaId))) throw new Error('Invalid score battle reference.');
     if (replay) throw new Error('Submit replay evidence separately.');
     return opened.writeQueue.run(() => {
       opened.db.exec('BEGIN IMMEDIATE');
@@ -43,8 +45,9 @@ export function createParticipantLogScoreIntake(opened, now = () => new Date()) 
         const previous = submissions.findByIdempotencyKey({ idempotencyKey: key });
         const id = previous?.submissionId ?? randomUUID();
         const receivedAt = previous?.receivedAt ?? now().toISOString();
-        const metadata = { source_types: ['participant_log_score'], occurrence_game_id: gameId, log_score_metrics: values };
-        if (previous && JSON.stringify(previous.eventMetadata) !== JSON.stringify(metadata)) {
+        const metadata = { source_types: ['participant_log_score'], occurrence_game_id: gameId, log_score_metrics: values, ...(arenaId === undefined ? {} : { reader_arena_id: arenaId }) };
+        const { reader_opening: _previousOpening, ...previousRequest } = previous?.eventMetadata ?? {};
+        if (previous && JSON.stringify(previousRequest) !== JSON.stringify(metadata)) {
           throw new Error('This submission reference was already used for different score data.');
         }
         if (!previous) {
@@ -53,6 +56,17 @@ export function createParticipantLogScoreIntake(opened, now = () => new Date()) 
           // not a new result after a subsequent roster change.
           if (!eligibleOccurrence.get(eventId, gameId, participantId)) {
             throw new ScoreOccurrenceDenied();
+          }
+          const opening = readGameOpeningSnapshot({ db: opened.db, eventId, gameId });
+          if (opening) {
+            if (opening.snapshot.primaryMetric !== game.logScoreMetric ||
+                !opening.snapshot.roster.some(member => member.participantId === participantId)) {
+              throw new ScoreOccurrenceDenied();
+            }
+            metadata.reader_opening = {
+              snapshot_sha256: opening.snapshotSha256,
+              configuration_sha256: opening.snapshot.configurationSha256,
+            };
           }
           submissions.createReceived({ submissionId: id, eventId, participantId, idempotencyKey: key, receivedAt, eventMetadata: metadata, insideTransaction: true });
           submissions.updateStatus({ submissionId: id, expectedStatus: 'received', nextStatus: 'processing' });

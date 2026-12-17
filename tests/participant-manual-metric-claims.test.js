@@ -7,9 +7,34 @@ import { openDatabase } from '../src/persistence/database.js';
 import { readGameOpeningSnapshot } from '../src/persistence/game-opening-snapshot.js';
 import { createParticipantLogScoreIntake } from '../src/application/participant-log-score-intake.js';
 import { createParticipantReadOnlyGateway } from '../src/application/participant-read-only-gateway.js';
+import { buildReplayUpload } from '../src/participant-viewer/evidence-recovery.js';
 import { encodeReplaySubmissionPackage } from '../src/domain/replay-submission-package.js';
 import { startLocalServer } from '../src/runtime/http-server.js';
 import { startParticipantReadOnlyGatewayServer } from '../src/runtime/participant-read-only-gateway-server.js';
+
+test('Reader claims retain opening provenance and exclude participants absent at opening', async () => {
+  await withDatabase(async (opened) => {
+    seedScoreGame(opened, 'planned');
+    opened.repositories.eventGames.transition({ gameId: 'game', nextStatus: 'open',
+      actor: { role: 'administrator', identity: 'synthetic-admin' }, reason: 'Freeze Reader roster', occurredAt: now });
+    const opening = readGameOpeningSnapshot({ db: opened.db, eventId: 'event', gameId: 'game' });
+    const intake = createParticipantLogScoreIntake(opened, () => new Date(now));
+    const request = { eventId: 'event', participantId: 'pilot', submissionId: 'frozen-reader-claim', gameId: 'game', scoreMetrics: { kills: 0 } };
+    const receipt = await intake.forwardScore(request);
+    const readMetadata = () => opened.db.prepare('SELECT event_metadata_json FROM submissions WHERE submission_id=?').get(receipt.recordId).event_metadata_json;
+    const before = readMetadata();
+    assert.deepEqual(JSON.parse(before).reader_opening, {
+      snapshot_sha256: opening.snapshotSha256,
+      configuration_sha256: opening.snapshot.configurationSha256,
+    });
+    opened.db.prepare("UPDATE event_participants SET withdrawn_from_round=1 WHERE event_id='event' AND participant_id='pilot'").run();
+    assert.deepEqual(await intake.reconcileScore(request), receipt);
+    assert.equal(readMetadata(), before);
+    opened.db.prepare("UPDATE event_participants SET event_role='participant' WHERE event_id='event' AND participant_id='admin'").run();
+    await assert.rejects(intake.forwardScore({ ...request, participantId: 'admin', submissionId: 'late-reader-claim' }), { code: 'not_authorized' });
+    assert.equal(opened.repositories.participantManualMetricClaims.listReviewQueue({ eventId: 'event' }).length, 1);
+  });
+});
 
 test('first log score is stored as one review claim, and retries reuse its receipt', async () => {
   await withDatabase(async (opened) => {
@@ -73,7 +98,7 @@ test('normal startup accepts and persists a first score-only Reader submission w
       const viewer = await exchangeResponse.json();
       assert.equal(viewer.replayUploadAvailable, true);
 
-      const packageBytes = encodeReplaySubmissionPackage({ gameId: 'game', scoreMetrics: { kills: 0 } });
+      const packageBytes = Buffer.from(await buildReplayUpload(null, null, null, 'game', { kills: 0 }, '90001234567890123456').arrayBuffer());
       const upload = (bytes, submissionId='synthetic-first-score-0001') => fetch(`${gatewayServer.baseUrl}/v1/events/SYN/replay-submissions`, {
         method: 'POST',
         headers: {
@@ -104,6 +129,7 @@ test('normal startup accepts and persists a first score-only Reader submission w
       assert.equal(persisted.status, 'review_required');
       assert.equal(receipt.recordId, persisted.submission_id);
       assert.deepEqual(JSON.parse(persisted.event_metadata_json).log_score_metrics, { kills: 0 });
+      assert.equal(JSON.parse(persisted.event_metadata_json).reader_arena_id, '90001234567890123456');
       const delivery = opened.db.prepare('SELECT receipt_json FROM participant_replay_delivery').get();
       assert.deepEqual(JSON.parse(delivery.receipt_json).scoreMetrics, { kills: 0 });
       assert.doesNotMatch(persisted.event_metadata_json + delivery.receipt_json, /python\.log|unrelated diagnostic/i);

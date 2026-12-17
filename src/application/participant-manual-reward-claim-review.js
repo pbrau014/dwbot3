@@ -68,6 +68,11 @@ export function createParticipantManualRewardClaimReviewService({ opened, simula
     const rewardClaims = claims.listReviewQueue({ eventId, limit, authorizedParticipantId: actor.participantId });
     const extraClaims = metricClaims.listReviewQueue({ eventId, limit, authorizedParticipantId: actor.participantId });
     return Object.freeze([...rewardClaims,...extraClaims].sort((a,b)=>a.enteredAt.localeCompare(b.enteredAt)||a.claimId.localeCompare(b.claimId)).slice(0,limit).map((claim) => {
+      const reader = !(simulationMode && actor.identity.startsWith('windows:')) &&
+        metricClaims.getReaderEvidenceState?.({ claimId: claim.claimId });
+      if (reader) return Object.freeze({ ...claim, readerEvidenceVerified: reader.verified,
+        canAcceptForScore: reader.verified, sourceComparison: reader.verified ? 'matches' : 'unresolved',
+        sourceCandidate: { status: reader.verified ? 'mapped' : 'unavailable', value: reader.verified ? claim.value : null, unit: claim.unit } });
       const policy = configurations.getLatest({ eventId: claim.eventId })?.configuration?.rulePackage?.evidenceCollectionPolicy;
       let items = Array.isArray(policy?.items) ? policy.items : [];
       let expectedGameId = null;
@@ -111,6 +116,13 @@ export function createParticipantManualRewardClaimReviewService({ opened, simula
         const scheduled = opened.db.prepare('SELECT g.battle_mode FROM submission_game_assignments a JOIN event_games g ON g.game_id=a.game_id WHERE a.submission_id=? AND g.event_id=?').get(claim.submissionId,claim.eventId);
         if (/training/i.test(scheduled?.battle_mode || '') && claim.value !== 0) {
           throw Object.assign(new Error('Training Battle Credits, Ship XP, and Free XP must be zero. A non-zero claim cannot be accepted; reject it and request a corrected zero entry if the event requires a record.'), { code: 'training_reward_must_be_zero' });
+        }
+      }
+      if (decision === 'accepted_for_score' && !(simulationMode && actor.identity.startsWith('windows:')) &&
+          ['damage','kills'].includes(claim.metricCode)) {
+        const submission = opened.db.prepare('SELECT event_metadata_json FROM submissions WHERE submission_id=?').get(claim.submissionId);
+        if (submission && JSON.parse(submission.event_metadata_json).source_types?.includes('participant_log_score')) {
+          return metricClaims.reviewClaim({ claimId, decision, actor, reason, reviewedAt, sourceComparisonReviewed });
         }
       }
       const sourceReview = compareSourceCandidate(claim);

@@ -779,7 +779,7 @@ firstScoreForm.addEventListener('submit', async (event) => {
       firstScoreStatus.textContent = 'No score found for the current selection. Check the game and battle ID.';
       return;
     }
-    firstScoreDraft = { eventCode, gameId, values, id: crypto.randomUUID() };
+    firstScoreDraft = { eventCode, gameId, arenaId, values, id: crypto.randomUUID() };
     firstScoreStatus.textContent = `${metric === 'kills' ? 'Kills' : 'Damage'}: ${values[metric]}. Check this value before sending.`;
     firstScoreSend.disabled = false;
   } catch (error) {
@@ -814,7 +814,7 @@ firstScoreSend.addEventListener('click', async () => {
         'x-dwbot-event-code': draft.eventCode, 'x-dwbot-occurrence-id': draft.gameId,
         'x-dwbot-idempotency-key': draft.id,
       },
-      body: buildReplayUpload(null, null, null, draft.gameId, draft.values),
+      body: buildReplayUpload(null, null, null, draft.gameId, draft.values, draft.arenaId),
     });
     if (receipt.status !== 'score_received') throw new Error('score_receipt_invalid');
     if (generation===participantSessionGeneration && firstScoreDraft === draft && currentEvent === draft.eventCode) {
