@@ -12,7 +12,8 @@
       "gate": "GATE_3_IMPLEMENTATION_AUTHORIZED",
       "approved_by": "user",
       "approved_at": "2026-12-17",
-      "scope": "Commit and push the tested B15 /my-score fix and regression tests on c63adab to verify/b15-release-prep for Windows and Ubuntu CI. Leave main unchanged."
+      "scope": "Commit and push the tested B15 /my-score fix and regression tests on c63adab to verify/b15-release-prep for Windows and Ubuntu CI. Leave main unchanged.",
+      "note": "Owner explicitly approved the requested B15 verification push and Windows and Ubuntu CI."
     },
     {
       "gate": "GATE_3_IMPLEMENTATION_AUTHORIZED",
