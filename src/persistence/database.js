@@ -16,6 +16,7 @@ import { secureWindowsDataDirectory } from './windows-data-permissions.js';
 import { createSubmissionSearchRepository } from './submission-search-repository.js';
 import { createSubmissionsRepository } from './submissions-repository.js';
 import { createAdminAuditRepository } from './admin-audit-repository.js';
+import { createParticipantSessionStore } from './participant-session-store.js';
 import { createEventsRepository } from './events-repository.js';
 import { createFieldCandidatesRepository } from './field-candidates-repository.js';
 import { createCorrectionsRepository } from './corrections-repository.js';
@@ -230,6 +231,7 @@ export function openDatabase(options = {}) {
       eventScoringCoefficients: createEventScoringCoefficientsRepository({ db, adminAudit }),
       eventSideAwards: createEventSideAwardsRepository({ db, adminAudit }),
       eventGames,
+      participantSessions: createParticipantSessionStore(db),
       events: createEventsRepository({ db, adminAudit, dataDir, eventGames }),
       fieldCandidates: createFieldCandidatesRepository({ db }),
       corrections,

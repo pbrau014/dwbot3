@@ -144,7 +144,7 @@ export function createParticipantManualRewardClaimReviewService({ opened, simula
       const evidenceStatus = screenshotKind ? items.find((item) => item?.id === screenshotKind)?.status : undefined;
       if (!['required','optional','not_collected'].includes(evidenceStatus)) throw Object.assign(new Error('The active Credits and XP evidence choice is invalid.'), { code: 'claim_policy_unavailable' });
       if (isSupportedPrimaryMetric(claim.metricCode) && claim.sourceKind === 'participant_entered_claim') {
-        if (evidenceStatus === 'not_collected') throw Object.assign(new Error('This metric is not collected for the active occurrence.'), { code: 'claim_metric_not_collected' });
+        if (decision !== 'rejected' && evidenceStatus === 'not_collected') throw Object.assign(new Error('This metric is not collected for the active occurrence.'), { code: 'claim_metric_not_collected' });
         if (decision === 'accepted_for_score' && !(simulationMode && actor.identity.startsWith('windows:'))) {
           const assigned = opened.db.prepare('SELECT g.primary_metric FROM submission_game_assignments a JOIN event_games g ON g.game_id=a.game_id WHERE a.submission_id=? AND g.event_id=?').get(claim.submissionId,claim.eventId);
           if (!assigned || assigned.primary_metric !== claim.metricCode) throw Object.assign(new Error('This claim is not the selected primary metric for its scheduled occurrence.'), { code: 'claim_not_selected_primary_metric' });
