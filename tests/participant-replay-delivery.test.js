@@ -201,3 +201,25 @@ test('receipt recovery survives evidence policy changes without permitting new o
   assert.equal(forwards,3);
   assert.equal(reconciles,0);
 });
+
+test('receipt recovery survives database reopen and isolates participants and events', t => {
+  const root = mkdtempSync(path.join(os.tmpdir(),'dwbot-private-receipt-'));
+  const filename = path.join(root,'receipts.sqlite');
+  let db = new DatabaseSync(filename);
+  t.after(()=>{ db.close(); rmSync(root,{recursive:true,force:true}); });
+  db.exec(readFileSync(new URL('../src/persistence/migrations/0070_participant_replay_delivery.sql',import.meta.url),'utf8'));
+  const key = {eventId:'event-a',participantId:'pilot-a',submissionId:'synthetic-receipt-id',
+    requestSha256:'b'.repeat(64),createdAt:new Date().toISOString()};
+  const store = createParticipantReplayDeliveryRepository(db);
+  assert.equal(store.readStatus(key),null);
+  store.claim(key);
+  assert.deepEqual(store.readStatus(key),{status:'pending'});
+  store.saveReceipt({...key,receipt:{status:'score_received',submissionId:key.submissionId,recordId:'score-1',scoreMetrics:{damage:300}}});
+  db.close();
+  db = new DatabaseSync(filename);
+  const reopened = createParticipantReplayDeliveryRepository(db);
+  assert.equal(reopened.readStatus({...key,eventId:'event-b'}),null);
+  assert.equal(reopened.readStatus({...key,participantId:'pilot-b'}),null);
+  assert.deepEqual(reopened.readStatus(key),{status:'score_received',recordId:'score-1'});
+  assert.equal(db.prepare('SELECT count(*) AS n FROM participant_replay_delivery').get().n,1);
+});

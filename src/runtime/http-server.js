@@ -780,6 +780,25 @@ export async function startLocalServer(options = {}) {
     auditRepository: apiServices.adminAuditHistory || opened.repositories.adminAudit,
     signer: participantSnapshotSigner,
     acceptReplaySubmission,
+    readReaderReceipt: ({eventId,eventCode,participantId,submissionId,requestSha256}) => {
+      if (requestSha256) {
+        const saved = opened.repositories.participantReplayDelivery.lookup({eventId,participantId,submissionId,requestSha256});
+        if (saved.state === 'missing') return null;
+        if (saved.state === 'pending') return {status:'pending'};
+        if (saved.state !== 'confirmed' || saved.receipt.status !== 'replay_received' || saved.receipt.submissionId !== submissionId)
+          return {status:'conflict'};
+        const {gameId,recordId,receivedAt,sha256} = saved.receipt;
+        return {gameId,recordId,receivedAt,sha256,status:'replay_received',battleLogSha256:null,duplicate:true};
+      }
+      const receipt = opened.repositories.participantReplayDelivery.readStatus({eventId,participantId,submissionId});
+      if (!receipt?.recordId) return receipt;
+      const own = opened.repositories.submissions.getParticipantStatus({
+        eventId,eventCode,participantId,submissionId:receipt.recordId
+      });
+      if (!own) return null;
+      return {...receipt,submissionStatus:own.submissionStatus,scoreStatus:own.score.status,
+        totalMicrounits:own.score.status === 'current' ? own.score.totalMicrounits : null};
+    },
     readerMetrics: PARTICIPANT_LIVE_GATEWAY_ENABLED ? createReaderMetricOperations({opened}) : null,
     acceptScreenshot: input => apiServices.screenshotEvidence.submit(input),
     readDiscordHistory: !discordEnabled ? null : async (eventId, eventCode) => {

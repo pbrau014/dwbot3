@@ -34,6 +34,13 @@
   <section id="connected" hidden>
     <h2>Standings</h2><ul id="results"></ul>
     <button id="refresh">Refresh signed standings</button>
+    <form id="receipt" hidden>
+      <h2>Check a replay or score</h2>
+      <label>Request reference<input id="reference" required minlength="16" maxlength="100" autocomplete="off"></label>
+      <button>Check receipt</button>
+      <p>Keep this reference to check delivery after reconnecting. Checking sends no evidence.</p>
+      <output id="delivery"></output>
+    </form>
     <form id="measurement" hidden>
       <h2>Submit a battle measurement</h2>
       <p>Your log stays on this device. Check the value before sending it with your game and battle reference.</p>

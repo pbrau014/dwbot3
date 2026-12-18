@@ -429,21 +429,43 @@ export async function startParticipantViewer({ gatewayUrl = null, eventCode = nu
     lastSnapshot = refreshed;
     return refreshed;
   }
-  async function forwardReplay({ replay, battleLog, submissionId, gameId = null, scoreMetrics, arenaId }) {
+  async function forwardReplay({ retry, replay, battleLog, submissionId, gameId = null, scoreMetrics, arenaId }) {
     if (!session || session.expiresAt <= Date.now()) { session = null; throw new Error('viewer_session_expired'); }
     if (replay && !battleLog && !scoreMetrics) {
       const root = getRoot(session.eventCode);
-      const response = await fetchImpl(root + '/v1/events/' + session.eventCode + '/replay-submissions',{
+      const active = session;
+      const payload = encodeReplaySubmissionPackage({replay:{filename:'battle.wowsreplay',bytes:replay.bytes},gameId});
+      let response;
+      if (retry) {
+        const lookup = await fetchImpl(root+'/v1/receipt-status',{
+          method:'POST',redirect:'error',signal:AbortSignal.timeout(12000),
+          headers:{authorization:'Bearer '+active.token,'content-type':'application/json'},
+          body:JSON.stringify({eventCode:active.eventCode,submissionId,requestSha256:createHash('sha256').update(payload).digest('hex')})
+        });
+        if (session !== active || active.expiresAt <= Date.now()) throw Error('viewer_session_expired');
+        if (lookup.ok) {
+          const outcome = await boundedJson(lookup,8192);
+          if (outcome.status !== 'pending') {
+            validateReceipt(outcome);
+            return outcome;
+          }
+        } else if (lookup.status !== 404) throw Error('receipt_lookup_failed');
+      }
+      response = await fetchImpl(root + '/v1/events/' + session.eventCode + '/replay-submissions',{
         method:'POST',redirect:'error',signal:AbortSignal.timeout(135000),
         headers:{authorization:'Bearer '+session.token,'content-type':'application/vnd.dwbot.replay-package',
           'x-dwbot-confirm-replay':'yes','x-dwbot-idempotency-key':submissionId,...(gameId?{'x-dwbot-occurrence-id':gameId}:{})},
-        body:encodeReplaySubmissionPackage({replay:{filename:'battle.wowsreplay',bytes:replay.bytes},gameId}),
+        body:payload,
       });
       const result = await boundedJson(response,8192);
-      if (!response.ok || result.status !== 'replay_received' || result.submissionId !== submissionId ||
+      if (!response.ok) throw Error('invalid_replay_receipt');
+      validateReceipt(result);
+      return result;
+      function validateReceipt(result) {
+        if (result.status !== 'replay_received' || result.submissionId !== submissionId ||
           result.gameId !== gameId || result.sha256 !== replay.sha256 || result.battleLogSha256 !== null ||
           !/^[a-f0-9-]{36}$/.test(result.recordId) || !Number.isFinite(Date.parse(result.receivedAt))) throw Error('invalid_replay_receipt');
-      return result;
+      }
     }
     if (replay || battleLog || !scoreMetrics || Object.keys(scoreMetrics).length !== 1) throw Error('files_not_allowed');
     const [metric] = Object.keys(scoreMetrics);
@@ -1105,7 +1127,7 @@ export async function startParticipantViewer({ gatewayUrl = null, eventCode = nu
         if (diskOutbox && !pendingQueue.length) throw Object.assign(new Error('replay_outbox_claim_missing'), { statusCode: 503 });
         forwarding = true;
         let receipt;
-        try { receipt = await forwardReplay({ replay, battleLog, submissionId, gameId, scoreMetrics, arenaId }); }
+        try { receipt = await forwardReplay({ retry:Boolean(existingOutboxItem) || request.headers['x-dwbot-retry'] === 'yes', replay, battleLog, submissionId, gameId, scoreMetrics, arenaId }); }
         catch (error) {
           if (!error.scoreRejection) throw error;
           if (diskOutbox) {

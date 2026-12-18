@@ -15,7 +15,7 @@ function bearerToken(value) {
 }
 function result(status, body, extra = {}) { return Object.freeze({ status, body: Object.freeze(body), ...extra }); }
 
-export function createParticipantReadOnlyGateway({ eventsRepository, participantAccounts, enrollReader, projection, auditRepository, signer = null, readDiscordHistory = null, acceptReplaySubmission = null, acceptScreenshot = null, readerMetrics = null, replayEnabled = () => true, getRouteStatus = () => ({ state: 'pending', routeState: 'pending' }), routeReadiness = null, sessionStore = null, clock = () => Date.now(), randomBytes = cryptoRandomBytes, sessionTtlMs = 4 * 60 * 60 * 1000 } = {}) {
+export function createParticipantReadOnlyGateway({ eventsRepository, participantAccounts, enrollReader, projection, auditRepository, signer = null, readDiscordHistory = null, acceptReplaySubmission = null, acceptScreenshot = null, readerMetrics = null, readReaderReceipt = null, replayEnabled = () => true, getRouteStatus = () => ({ state: 'pending', routeState: 'pending' }), routeReadiness = null, sessionStore = null, clock = () => Date.now(), randomBytes = cryptoRandomBytes, sessionTtlMs = 4 * 60 * 60 * 1000 } = {}) {
   const replayAvailable = () => typeof acceptReplaySubmission === 'function' && replayEnabled() === true;
   if (typeof eventsRepository?.getEventDetails !== 'function') throw new Error('The local event repository is required.');
   if (typeof projection?.buildPreview !== 'function') throw new Error('The public tournament projection service is required.');
@@ -212,6 +212,18 @@ export function createParticipantReadOnlyGateway({ eventsRepository, participant
         return result(202,{status:receipt.status,uploadId,sha256:receipt.sha256 || receipt.requestSha256});
       }
       if (method === 'POST' && pathname === '/v1/registration-requests') return register(body);
+      if (method === 'POST' && pathname === '/v1/receipt-status' && readReaderReceipt && replayAvailable()) {
+        const exact = Object.hasOwn(body || {},'requestSha256');
+        if (!body || Object.keys(body).sort().join(',') !== (exact ? 'eventCode,requestSha256,submissionId' : 'eventCode,submissionId') ||
+            (exact && (typeof body.requestSha256 !== 'string' || !/^[a-f0-9]{64}$/.test(body.requestSha256))) ||
+            typeof body.eventCode !== 'string' || !EVENT_CODE.test(body.eventCode) ||
+            typeof body.submissionId !== 'string' || !/^[A-Za-z0-9_-]{16,100}$/.test(body.submissionId))
+          return result(400,{error:'invalid_request'});
+        const {eventId,eventCode,participantId} = requireActiveSession(body.eventCode,headers.authorization);
+        const receipt = readReaderReceipt({eventId,eventCode,participantId,submissionId:body.submissionId,
+          ...(exact ? {requestSha256:body.requestSha256} : {})});
+        return receipt ? result(200,{submissionId:body.submissionId,...receipt}) : result(404,{error:'receipt_unavailable'});
+      }
       if (method === 'POST' && pathname === '/v1/manual-metrics' && readerMetrics && replayAvailable()) {
         const writing = Object.hasOwn(body || {},'values');
         if (!body || Object.keys(body).sort().join(',') !== (writing ?

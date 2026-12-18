@@ -1878,6 +1878,7 @@ async function sendReplay(replayFile, retry = null) {
       method: 'POST', cache: 'no-store', body: packageBytes, signal: AbortSignal.timeout(155_000),
       headers: { 'content-type': 'application/vnd.dwbot.replay-package', 'x-dwbot-confirm-replay':'yes', 'x-dwbot-viewer-launch-token': launchToken,
         'x-dwbot-event-code': submissionEvent, 'x-dwbot-idempotency-key': submissionId,
+        ...(retry ? {'x-dwbot-retry':'yes'} : {}),
         ...(keepForRecovery || retry ? { 'x-dwbot-recovery-consent': 'true' } : {}), ...(gameId?{'x-dwbot-occurrence-id':gameId}:{}) },
     });
     let body = {}; try { body = await response.json(); } catch {}

@@ -43,5 +43,18 @@ export function createParticipantReplayDeliveryRepository(db) {
     }
   }
 
-  return Object.freeze({ claim, lookup, saveReceipt });
+  // A recovery lookup must not claim a new ID or return the original payload.
+  function readStatus({eventId,participantId,submissionId}) {
+    const row = find.get(eventId,participantId,submissionId);
+    if (!row) return null;
+    if (!row.receipt_json) return {status:'pending'};
+    const receipt = JSON.parse(row.receipt_json);
+    if (receipt?.submissionId !== submissionId) return null;
+    if (receipt.status === 'score_rejected') return {status:'score_rejected'};
+    if (!['score_received','replay_received'].includes(receipt.status) ||
+        typeof receipt.recordId !== 'string' || !/^[A-Za-z0-9_-]{1,100}$/.test(receipt.recordId)) return null;
+    return {status:receipt.status,recordId:receipt.recordId};
+  }
+
+  return Object.freeze({ claim, lookup, saveReceipt, readStatus });
 }

@@ -186,16 +186,21 @@ test('organizer HTTP import and approval satisfy required log evidence for a fre
         headers:{origin:app.origin,'content-type':'application/json','x-dwbot-session-token':token},body:'{}'});
       assert.equal(inviteResponse.status,201);
       const {code} = await inviteResponse.json();
+      let authorization, fileSends = 0;
       reader = await startParticipantViewer({gatewayUrl:'https://reader.example.test',eventCode:'SYN1',
-        fetchImpl:(url,init)=>fetch(gateway.baseUrl+new URL(url).pathname,init)});
+        fetchImpl:(url,init)=>{
+          if (url.endsWith('/replay-submissions')) fileSends++;
+          if (init.headers?.authorization) authorization=init.headers.authorization;
+          return fetch(gateway.baseUrl+new URL(url).pathname,init);
+        }});
       const launch = {'x-dwbot-viewer-launch-token':reader.launchUrl.split('#launch=')[1]};
       const exchange = await fetch(reader.origin+'/api/exchange',{method:'POST',
         headers:{...launch,'content-type':'application/json'},body:JSON.stringify({eventCode:'SYN1',code})});
       assert.equal(exchange.status,201);
-      const deliver = async (id,payload) => {
+      const deliver = async (id,payload,retry=false) => {
         const response = await fetch(reader.origin+'/api/replay-submissions',{method:'POST',
           headers:{...launch,'content-type':'application/vnd.dwbot.replay-package','x-dwbot-event-code':'SYN1',
-            'x-dwbot-idempotency-key':id,...(payload.replay?{'x-dwbot-confirm-replay':'yes'}:{}),...(payload.gameId?{'x-dwbot-occurrence-id':payload.gameId}:{})},
+            ...(retry?{'x-dwbot-retry':'yes'}:{}),'x-dwbot-idempotency-key':id,...(payload.replay?{'x-dwbot-confirm-replay':'yes'}:{}),...(payload.gameId?{'x-dwbot-occurrence-id':payload.gameId}:{})},
           body:encodeReplaySubmissionPackage(payload)});
         const result = await response.json();
         assert.equal(response.status,202,result.error);
@@ -209,6 +214,20 @@ test('organizer HTTP import and approval satisfy required log evidence for a fre
       assert.equal(db.prepare('SELECT COUNT(*) AS n FROM submissions').get().n,0);
       const upload = await deliver('direct-replay-synthetic',replay);
       assert.equal(upload.status,'replay_received');
+      const check = (submissionId,extra={},auth=authorization) => fetch(gateway.baseUrl+'/v1/receipt-status',{
+        method:'POST',headers:{authorization:auth,'content-type':'application/json'},
+        body:JSON.stringify({eventCode:'SYN1',submissionId,...extra})});
+      assert.equal((await check('direct-replay-synthetic',{},'')).status,401);
+      assert.equal((await check('direct-replay-synthetic',{participantId:'p1'})).status,400);
+      assert.equal((await check('missing-request-reference')).status,404);
+      const recovered = await (await check('direct-replay-synthetic')).json();
+      assert.deepEqual(Object.keys(recovered).sort(),['recordId','scoreStatus','status','submissionId','submissionStatus','totalMicrounits']);
+      assert.equal(recovered.recordId,upload.recordId);
+      assert.equal(recovered.totalMicrounits,null);
+      assert.equal(db.prepare('SELECT count(*) AS n FROM participant_replay_delivery').get().n,1);
+      assert.equal((await deliver('direct-replay-synthetic',replay,true)).recordId,upload.recordId);
+      assert.equal(fileSends,1);
+      assert.equal((await (await check('direct-replay-synthetic',{requestSha256:'0'.repeat(64)})).json()).status,'conflict');
       assert.equal((await deliver('direct-replay-synthetic',replay)).recordId,upload.recordId);
       const endpoint = app.origin+'/api/submissions/'+upload.recordId+'/organizer-log-evidence';
       const query = new URLSearchParams({ eventId: 'e1', participantId: 'p1', gameId: 'log-game', realm: 'NA', filename: 'python.log' });
@@ -223,6 +242,10 @@ test('organizer HTTP import and approval satisfy required log evidence for a fre
       assert.equal((await importLog()).status, 415);
       const readerClaim = async arenaId => {
         const response = await deliver('reader-measurement-' + arenaId,{gameId:'log-game',scoreMetrics:{damage:37194},arenaId});
+        const status = await (await check('reader-measurement-'+arenaId)).json();
+        assert.equal(status.status,'score_received');
+        assert.equal(status.recordId,response.recordId);
+        assert.equal(Object.hasOwn(status,'scoreMetrics'),false);
         return opened.repositories.participantManualMetricClaims.listReviewQueue({eventId:'e1'})
           .find(item => item.submissionId === response.recordId);
       };

@@ -52,6 +52,7 @@ async function start() {
     if (!pending || !session || el('submit-score').disabled) return;
     el('submit-score').disabled = true;
     try {
+      setReference(pending.submissionId);
       const receipt = await call('/v1/measurements','POST',pending,session.token);
       if (draft !== pending) return;
       if (receipt.status !== 'score_received' || receipt.submissionId !== pending.submissionId ||
@@ -133,6 +134,7 @@ async function start() {
       if (replay ? !/\.wowsreplay$/i.test(file.name) || !starts([18,50,52,17]) :
           !(file.type==='image/png' && /\.png$/i.test(file.name) && starts([137,80,78,71,13,10,26,10]) ||
             file.type==='image/jpeg' && /\.jpe?g$/i.test(file.name) && starts([255,216,255]))) throw Error('File type');
+      const retry = Boolean(uploadId);
       uploadId ||= crypto.randomUUID();
       const id = uploadId;
       const headers = {'x-dwbot-reader':'1',authorization:'Bearer '+current.token,'x-dwbot-idempotency-key':id};
@@ -149,14 +151,28 @@ async function start() {
         headers['x-dwbot-screenshot-kind']=choice.id;
         if (related) headers['x-dwbot-related-submission-id']=related;
       }
-      const hash = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',await file.arrayBuffer())),
+      const digest = async blob => Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',await blob.arrayBuffer())),
         byte=>byte.toString(16).padStart(2,'0')).join('');
+      const hash = await digest(file);
       if (session !== current || selected() !== choice || !el('confirm').checked) return;
-      const response = await fetch('/v1/events/'+current.eventCode+'/'+(replay?'replay-submissions':'screenshot-evidence'),
-        {method:'POST',headers,body,signal:AbortSignal.timeout(120000),redirect:'error',credentials:'omit'});
-      const receipt = await response.json();
+      if (replay) setReference(id);
+      let receipt;
+      if (replay && retry) {
+        const requestSha256 = await digest(body);
+        if (session !== current || selected() !== choice) return;
+        try {
+          receipt = await call('/v1/receipt-status','POST',{eventCode:current.eventCode,submissionId:id,requestSha256},current.token);
+        } catch (error) { if (error.status !== 404) throw error; }
+      }
+      if (session !== current || selected() !== choice || !el('confirm').checked) return;
+      if (!receipt || receipt.status === 'pending') {
+        const response = await fetch('/v1/events/'+current.eventCode+'/'+(replay?'replay-submissions':'screenshot-evidence'),
+          {method:'POST',headers,body,signal:AbortSignal.timeout(120000),redirect:'error',credentials:'omit'});
+        if (!response.ok) throw Error('Unconfirmed');
+        receipt = await response.json();
+      }
       if (session !== current || choice !== selected()) return;
-      if (!response.ok || receipt.sha256 !== hash || (replay ?
+      if (receipt.sha256 !== hash || (replay ?
           receipt.status !== 'replay_received' || receipt.submissionId !== id || receipt.gameId !== choice.gameId || !receipt.recordId :
           receipt.status !== 'review_required' || receipt.uploadId !== id)) throw Error('Invalid receipt');
       if (replay) { clearManual(); el('record').value = receipt.recordId; }
@@ -166,6 +182,37 @@ async function start() {
     } catch {
       if (current === session) el('file-status').textContent = 'Delivery unconfirmed. Check the selected category, file type and connection.';
     } finally { sending = false; el('evidence').inert = false; }
+  };
+  let receiptRevision = 0;
+  function setReference(id) {
+    receiptRevision++;
+    el('reference').value = id;
+    el('delivery').textContent = '';
+  }
+  el('reference').oninput = () => { receiptRevision++; el('delivery').textContent = ''; };
+  el('receipt').onsubmit = async event => {
+    event.preventDefault();
+    if (!session) return;
+    const revision = ++receiptRevision;
+    const submissionId = el('reference').value.trim();
+    const output = el('delivery');
+    output.textContent = 'Checking delivery…';
+    try {
+      const receipt = await call('/v1/receipt-status','POST',{eventCode:session.eventCode,submissionId},session.token);
+      if (revision !== receiptRevision) return;
+      if (receipt.submissionId !== submissionId) throw Error('Reference mismatch');
+      if (receipt.status === 'pending') { output.textContent = 'Pending confirmation. Keep this reference and check again.'; return; }
+      if (receipt.status === 'score_rejected') { output.textContent = 'Score declined. Check the scheduled game with the organizer.'; return; }
+      if (!['replay_received','score_received'].includes(receipt.status) || !receipt.recordId) throw Error('Invalid receipt');
+      const score = receipt.scoreStatus === 'current' && Number.isSafeInteger(receipt.totalMicrounits)
+        ? 'Score ' + receipt.totalMicrounits / 1000000 : 'No current score';
+      output.textContent = [receipt.status === 'replay_received' ? 'Replay received' : 'Measurement received',
+        'Organizer submission '+receipt.recordId,receipt.submissionStatus.replaceAll('_',' '),score].join(' · ');
+    } catch (error) {
+      if (revision === receiptRevision) output.textContent = error.status === 404 ?
+        'No receipt found for this reference in your tournament. Check the reference before retrying.' :
+        'Could not verify delivery. Check your connection and try again.';
+    }
   };
   let manualRevision = 0, retryKey;
   const manualStatus = text => { el('manual-status').textContent = text; };
@@ -251,6 +298,7 @@ async function start() {
       if (session !== current) return;
       const policy = snapshot.view?.evidenceRequirements;
       offerEvidence(policy);
+      el('receipt').hidden = !current.replayUploadAvailable;
       const eligible = (policy?.scoreGames || policy?.occurrences || []).filter(game =>
         ['damage','kills'].includes(game.logScoreMetric) && (game.items || policy.items).some(item =>
           item.id === 'python_log' && ['required','optional'].includes(item.status)));
@@ -316,6 +364,8 @@ async function start() {
     invalidate();
     games = [];
     replayRecords.clear();
+    setReference('');
+    el('receipt').hidden = true;
     clearManual();
     el('record').value = '';
     resetFile();

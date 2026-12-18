@@ -6,7 +6,7 @@ import { createHash, generateKeyPairSync } from 'node:crypto';
 import { createParticipantReadOnlyGateway } from '../src/application/participant-read-only-gateway.js';
 import { createSignedPublicSnapshot, verifySignedPublicSnapshot } from '../src/feed/signed-public-snapshot.js';
 
-function fixture({ registration = false, readerMetrics = null, signer = null, acceptReplaySubmission = null, sessionStore = null } = {}) {
+function fixture({ readReaderReceipt = null, registration = false, readerMetrics = null, signer = null, acceptReplaySubmission = null, sessionStore = null } = {}) {
   let now = registration ? Date.now() : 1_800_000_000_000;
   let entropy = 0;
   const audit = [];
@@ -19,13 +19,13 @@ function fixture({ registration = false, readerMetrics = null, signer = null, ac
     } : null },
     projection: { buildPreview: ({ eventId }) => { projections.push(eventId); return { schemaVersion: registration ? 4 : 3, view: {
       ...(registration ? {evidenceRequirements:{scope:'tournament_wide',
-        items:['personal_score','team_score','detailed_report','credits_xp','replay','python_log'].map(id=>({id,status:id==='python_log'?'required':'not_collected'})),
+        items:['personal_score','team_score','detailed_report','credits_xp','replay','python_log'].map(id=>({id,status:id==='python_log'?'required':id==='replay' && readReaderReceipt?'optional':'not_collected'})),
         scoreGames:[{gameId:'game',roundNumber:1,gameNumber:1,logScoreMetric:'damage'}]}} : {}),
       pageIds: ['standings'], publicFieldIds: ['overall_standing', 'total_score'] }, event: { eventCode: 'YOLO-1', name: null, format: null, timezone: null, status: null, startsAt: null, endsAt: null }, sourceVersion: 1, dataAsOf: '2026-11-13T12:00:00.000Z', publishedAt: '2026-11-13T12:00:00.000Z', standings: [], schedule: [] }; } },
     auditRepository: { append: (entry) => audit.push(entry) },
     signer,
     sessionStore,
-    acceptReplaySubmission,readerMetrics,
+    acceptReplaySubmission,readerMetrics,readReaderReceipt,
     getRouteStatus: () => ({ state: 'ready', routeState: 'ready' }),
     clock: () => now,
     randomBytes: (size) => Buffer.alloc(size, ++entropy),
@@ -270,11 +270,25 @@ test('an enrolled session survives gateway restart and revocation still holds', 
     assert.equal(db.prepare('SELECT digest FROM participant_gateway_sessions').get().digest,
       createHash('sha256').update(token).digest('hex'));
     original.close();
-    const reopened = fixture({ sessionStore: createParticipantSessionStore(db) }).gateway;
+    let reads = 0;
+    const options = {
+      acceptReplaySubmission:()=>assert.fail('receipt lookup must not deliver evidence'),
+      readReaderReceipt:input=>{
+        reads++;
+        assert.deepEqual(input,{eventId:'event-1',participantId:'player-1',eventCode,submissionId:'recovered-request-id'});
+        return {status:'pending'};
+      }
+    };
+    const lookup = {method:'POST',pathname:'/v1/receipt-status',headers:{authorization},
+      body:{eventCode,submissionId:'recovered-request-id'}};
+    const reopened = fixture({ ...options,sessionStore: createParticipantSessionStore(db) }).gateway;
+    assert.equal((await reopened.dispatch(lookup)).body.status,'pending');
     assert.equal((await reopened.readSnapshot({ eventCode, authorization })).snapshot.sourceVersion, 1);
     reopened.revokeViewerSession({ authorization });
     reopened.close();
-    const afterRevoke = fixture({ sessionStore: createParticipantSessionStore(db) }).gateway;
+    const afterRevoke = fixture({ ...options,sessionStore: createParticipantSessionStore(db) }).gateway;
+    assert.equal((await afterRevoke.dispatch(lookup)).status,401);
+    assert.equal(reads,1);
     assert.throws(() => afterRevoke.readSnapshot({ eventCode, authorization }), { status: 401 });
   } finally {
     db.close();
@@ -342,13 +356,22 @@ test('browser-only Reader registers, redeems, verifies signed standings, rejects
   const publicDer = publicKey.export({type:'spki',format:'der'});
   const keyId = createHash('sha256').update(publicDer).digest('hex').slice(0,24);
   let sequence = 0;
-  let received,manual;
-  const {gateway} = fixture({registration:true,readerMetrics:async request => {
+  let received,manual,replayReceipt,replayDigest,uploads=0;
+  const {gateway} = fixture({registration:true,readReaderReceipt:input=>input.requestSha256 && input.requestSha256===replayDigest ? replayReceipt : ({
+    status:'score_received',recordId:'score-1',submissionStatus:'completed',scoreStatus:'current',totalMicrounits:2500000
+  }),readerMetrics:async request => {
     if (!request.values) return {required:['capture_points'],definitions:[{id:'capture_points',label:'Capture points',valueShape:'pair'}]};
     manual=request.values;
     return {recorded:true,metrics:Object.keys(manual)};
   },acceptReplaySubmission:async request => {
     const bytes = await request.readReplayPackage(4096);
+    if (!request.gameId) {
+      uploads++;
+      replayDigest=createHash('sha256').update(bytes).digest('hex');
+      replayReceipt={status:'replay_received',recordId:'test-replay',gameId:null,
+        sha256:createHash('sha256').update(bytes.subarray(12+bytes.readUInt32BE(8))).digest('hex')};
+      return {status:503,body:{error:'lost_response'}};
+    }
     received = JSON.parse(bytes.subarray(12).toString());
     return {status:202,body:{status:'score_received',submissionId:request.submissionId,
       gameId:request.gameId,scoreMetrics:received.scoreMetrics}};
@@ -361,8 +384,13 @@ test('browser-only Reader registers, redeems, verifies signed standings, rejects
   assert.equal(foreign.status,403);
   const actor = {role:'administrator',identity:'test-owner'};
   // A loopback test proxy appends the UI driver only to the test browser's script.
+  // Keep the load event open until the driver finishes, even while Chromium
+  // is waiting for file reads and WebCrypto on a busy test machine.
+  const finished = Promise.withResolvers();
   const proxy = createServer(async (req,res) => {
     try {
+      if (req.url === '/finished') { finished.resolve(); res.end(); return; }
+      if (req.url === '/hold.js') { await finished.promise; res.writeHead(200,{'content-type':'application/javascript'}).end(); return; }
       if (req.url === '/approve') {
         const [request] = gateway.listRegistrations(actor);
         const invite = await gateway.decideRegistration(actor,{id:request.id,participantId:'player-1'});
@@ -376,7 +404,8 @@ test('browser-only Reader registers, redeems, verifies signed standings, rejects
       const response = await fetch(server.baseUrl+req.url,{method:req.method,headers,
         ...(req.method==='POST'?{body:req,duplex:'half'}:{})});
       let content = await response.text();
-      if (req.url === '/reader.js') content += '\n' + drive.toString() + '\ndrive().catch(e=>document.getElementById("status").textContent=e.name);';
+      if (req.url === '/reader') content += '<script async src="/hold.js"></script>';
+      if (req.url === '/reader.js') content += '\n' + drive.toString() + '\ndrive().catch(e=>document.getElementById("status").textContent=e.name).finally(()=>fetch("/finished"));';
       if (req.url.endsWith('/snapshot') && sequence === 2) {
         const body = JSON.parse(content);
         body.signedSnapshot.snapshot.sourceVersion++;
@@ -407,6 +436,16 @@ test('browser-only Reader registers, redeems, verifies signed standings, rejects
     if (!el('preview').textContent.includes('Ship XP 72')) return;
     await el('submit-score').onclick();
     if (!el('preview').textContent.includes('Received for review')) return;
+    await el('receipt').onsubmit({preventDefault(){}});
+    if (!el('delivery').textContent.includes('Score 2.5')) return;
+    const replay = new DataTransfer();
+    replay.items.add(new File([Uint8Array.of(18,50,52,17,0)],'test.wowsreplay'));
+    el('attachment').files=replay.files;
+    el('confirm').checked=true;
+    await el('evidence').onsubmit({preventDefault(){}});
+    if (!el('file-status').textContent.includes('unconfirmed')) return;
+    await el('evidence').onsubmit({preventDefault(){}});
+    if (el('record').value!=='test-replay') { el('status').textContent=el('file-status').textContent; return; }
     el('record').value='submission_1';
     await el('lookup').onsubmit({preventDefault(){}});
     const inputs = el('fields').querySelectorAll('input');
@@ -424,15 +463,16 @@ test('browser-only Reader registers, redeems, verifies signed standings, rejects
     if (el('status').textContent === 'Disconnected.') document.body.dataset.test='passed';
   }
   await new Promise(resolve=>proxy.listen(0,'127.0.0.1',resolve));
-  t.after(()=>proxy.close());
+  t.after(()=>{finished.resolve();proxy.close();});
   const profile = await mkdtemp(join(tmpdir(),'dwbot-browser-reader-'));
   t.after(()=>rm(profile,{recursive:true,force:true,maxRetries:10,retryDelay:100}));
   const {stdout} = await promisify(execFile)(browser,[
     '--headless','--disable-background-networking','--no-first-run','--no-default-browser-check',
     '--disable-component-update','--disable-sync','--disable-extensions','--disable-gpu',
     '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1','--user-data-dir='+profile,
-    '--virtual-time-budget=8000','--dump-dom','http://127.0.0.1:'+proxy.address().port+'/reader#key='+encodeURIComponent(publicDer.toString('base64')),
+    '--dump-dom','http://127.0.0.1:'+proxy.address().port+'/reader#key='+encodeURIComponent(publicDer.toString('base64')),
   ],{timeout:30000,windowsHide:true});
+  assert.equal(uploads,1);
   assert.ok(stdout.includes('data-test="passed"'),stdout.match(/id="status"[^>]*>([^<]+)/)?.[1] || 'Reader did not start');
   assert.equal(sequence,3);
   assert.deepEqual(manual,{capture_points:{earned:4,total:6}});
