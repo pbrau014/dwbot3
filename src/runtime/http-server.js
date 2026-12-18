@@ -2,8 +2,9 @@ import { createPilotSetupService } from '../application/pilot-setup.js';
 import { recordActiveLoopbackPort } from '../participant-viewer/stable-origin-port.js';
 import { createEvidenceRetentionService } from '../application/evidence-retention.js';
 import { createCorrectionService } from '../application/corrections.js';
-import { createLogResultReviewService } from '../application/log-result-review.js';
 import { PARTICIPANT_LIVE_GATEWAY_ENABLED } from '../config/runtime-feature-state.js';
+import { openCommunicationSettings } from './communication-settings.js';
+import { participantEndpoint } from '../domain/participant-endpoint.js';
 import { createRoundCalculationService } from '../application/round-calculation.js';
 import { createRoundScoringPreviewService } from '../application/round-scoring-preview.js';
 import { loadBundledShipCatalogs } from '../replay/bundled-ship-catalogs.js';
@@ -33,7 +34,6 @@ import { createSubmissionArtifactService } from '../application/submission-artif
 import { createSubmissionEvidenceService } from '../application/submission-evidence.js';
 import { createParticipantScreenshotEvidenceService } from '../application/participant-screenshot-evidence.js';
 import { createParticipantManualRewardClaimReviewService } from '../application/participant-manual-reward-claim-review.js';
-import { createPythonLogCandidateReconciliationService } from '../application/python-log-candidate-reconciliation.js';
 import { createReplaySubmissionService } from '../application/replay-submissions.js';
 import { createReplayParser } from '../replay/parser.js';
 import { approveOrganizerLogEvidence, importOrganizerLogEvidence } from '../application/organizer-log-evidence.js';
@@ -44,15 +44,14 @@ import { createPythonLogCandidateParser } from '../replay/python-log-candidate-p
 import { acquireInstanceLock } from './instance-lock.js';
 import { startOwnerInterfaceActivation } from './owner-interface-activation.js';
 import { canAccessOperation } from '../application/role-access-policy.js';
-import { createPublicationCredentialRuntime, downloadDiscordAttachment, DISCORD_REPLAY_WEBHOOK_CREDENTIAL_NAME } from './publication-credential-runtime.js';
+import { createPublicationCredentialRuntime, downloadDiscordAttachment } from './publication-credential-runtime.js';
 import { collectReaderDiscordHistory } from '../application/reader-discord-history.js';
-import { createDiscordReplayRelay } from '../feed/discord-replay-relay.js';
 import { createPublicationRefreshToken } from '../persistence/publication-outbox-repository.js';
 import { formatPublicTournamentMessage } from '../discord/public-tournament-message.js';
 import { publicSnapshotSha256 } from '../feed/public-feed-contract.js';
 import { createPublicTournamentProjectionService } from '../application/public-tournament-projection.js';
 import { createParticipantReadOnlyGateway } from '../application/participant-read-only-gateway.js';
-import { createParticipantReplayDelivery, createReplayEvidenceAuthorizer } from '../application/participant-replay-delivery.js';
+import { createDirectReplayIntake, createParticipantReplayDelivery, createReplayEvidenceAuthorizer } from '../application/participant-replay-delivery.js';
 import { createParticipantLogScoreIntake } from '../application/participant-log-score-intake.js';
 import { startParticipantReadOnlyGatewayServer } from './participant-read-only-gateway-server.js';
 import { startDirectCommunicationServer } from './direct-communication-server.js';
@@ -475,7 +474,6 @@ export async function startLocalServer(options = {}) {
   let participantGateway;
   let participantGatewayServer;
   let directCommunicationServer;
-  let participantReplayHistoryClient;
   let postMatchWatcher;
   let ownerInterfaceActivation;
   let participantGatewayRouteReadiness;
@@ -494,15 +492,39 @@ export async function startLocalServer(options = {}) {
   let participantGatewayPublicUrl = PARTICIPANT_LIVE_GATEWAY_ENABLED
     ? options.participantGatewayPublicUrl || options.env?.DWBOT_PARTICIPANT_GATEWAY_PUBLIC_URL || process.env.DWBOT_PARTICIPANT_GATEWAY_PUBLIC_URL || null
     : null;
+  let customEndpoint = false;
   const participantGatewayRouteConfigPath = path.join(opened.dataDir, 'participant-gateway-route.json');
   if (PARTICIPANT_LIVE_GATEWAY_ENABLED && !participantGatewayPublicUrl) {
     try {
       const savedRoute = JSON.parse(await readFile(participantGatewayRouteConfigPath, 'utf8'));
-      const parsed = new URL(savedRoute.publicUrl);
-      if (savedRoute.schemaVersion === 1 && parsed.protocol === 'https:' && !parsed.username && !parsed.password && parsed.pathname === '/' && !parsed.search && !parsed.hash && !parsed.port) {
+      const parsed = participantEndpoint(savedRoute.publicUrl,{custom:savedRoute.custom === true});
+      if (savedRoute.schemaVersion === 1 && parsed) {
+        customEndpoint = savedRoute.custom === true;
         participantGatewayPublicUrl = parsed.origin;
       }
     } catch {}
+  }
+  let communication;
+  try {
+    communication = await openCommunicationSettings({
+      dataDir: opened.dataDir, writeQueue: opened.writeQueue,
+      defaults: {
+        discord: opened.repositories.discordWorkspaces.listWorkspaces().length > 0 ||
+          runtimeEnv.DWBOT_ENABLE_DISCORD_VIEWER_GATEWAY === '1' || runtimeEnv.DWBOT_ENABLE_DISCORD_REPLAY_INTAKE === '1',
+        tunnel: Boolean(participantGatewayPublicUrl || runtimeEnv.DWBOT_DIRECT_COMMUNICATIONS_ENABLED === '1'),
+        existing: opened.repositories.events.listEvents({limit:1}).events.length > 0,
+      },
+    });
+  } catch (error) {
+    if (ownsPersistence) opened.close();
+    throw error;
+  }
+  const { discord: discordEnabled, tunnel: tunnelEnabled, offline } = communication.active;
+  if (!tunnelEnabled) participantGatewayPublicUrl = null;
+  if (!discordEnabled) options.publicationCredentialStore = null;
+  if (offline) {
+    const denyNetwork = async () => { throw new Error('Offline mode disables network requests.'); };
+    options.fetchImpl = options.updateFetchImpl = options.participantGatewayFetchImpl = denyNetwork;
   }
   let participantGatewayPublicHost = null;
   try {
@@ -546,7 +568,7 @@ export async function startLocalServer(options = {}) {
     maxReplayBytes: maxReplayUploadBytes, writeQueue: options.writeQueue,
   });
   const apiServices = { ...(options.apiServices || {}) };
-  const directCommunicationEnabled = !simulationMode &&
+  const directCommunicationEnabled = tunnelEnabled && !simulationMode &&
     (options.directCommunicationEnabled === true || runtimeEnv.DWBOT_DIRECT_COMMUNICATIONS_ENABLED === '1');
   const directCommunicationApplicationHandlerEnabled = directCommunicationEnabled &&
     (options.directCommunicationApplicationHandlerEnabled === true ||
@@ -612,8 +634,6 @@ export async function startLocalServer(options = {}) {
         actor?.identity === verified.identity && verified.identity === 'windows:' + os.userInfo().username;
   };
   if (!apiServices.corrections) apiServices.corrections = createCorrectionService({ opened, reconciliationMethod: 'record-specific', authorizeLocalAdministrator });
-  if (!apiServices.logResultReview) apiServices.logResultReview = createLogResultReviewService({opened,authorizeLocalAdministrator});
-  if (!apiServices.pythonLogCandidateReconciliation) apiServices.pythonLogCandidateReconciliation = createPythonLogCandidateReconciliationService({ opened, authorizeLocalAdministrator });
   let localMapModeOcrReadiness = IMAGE_PROCESSING_HOLD ? 'on_hold' : 'unavailable';
   if (!IMAGE_PROCESSING_HOLD && !apiServices.localMapModeCorroboration && LOCAL_MAP_MODE_OCR_ENABLED && consentNoticeVersion) {
     const { createTesseractJsReader } = await import('../ocr/adapters/tesseract-js.js');
@@ -670,7 +690,7 @@ export async function startLocalServer(options = {}) {
     const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
     apiServices.participantViewerPackageExport = createParticipantViewerPackageExportService({
       eventsRepository: opened.repositories.events,
-      gatewayUrl: participantGatewayPublicUrl,
+      gatewayUrl: () => participantGatewayPublicUrl,
       getGatewayStatus: () => participantGatewayRouteReadiness?.getStatus?.() || ({ state: 'pending', routeState: 'pending' }),
       projection: apiServices.publicTournamentProjection,
       auditRepository: apiServices.adminAuditHistory || opened.repositories.adminAudit,
@@ -701,55 +721,23 @@ export async function startLocalServer(options = {}) {
   }
   participantGatewayRouteReadiness = options.participantGatewayRouteReadiness || createParticipantGatewayRouteReadiness({
     gatewayUrl: participantGatewayPublicUrl,
+    custom: customEndpoint,
     getGatewayStatus: () => participantGateway?.getStatus?.() || null,
     fetchImpl: options.participantGatewayFetchImpl || options.fetchImpl || globalThis.fetch,
     clock: options.participantGatewayRouteClock || (() => new Date()),
     ...(options.participantGatewayRouteRandomBytes ? { randomBytes: options.participantGatewayRouteRandomBytes } : {}),
   });
-  let participantReplayRelay = options.participantReplayRelay;
-  let replayWorkspaceStillEnabled = () => true;
-  if (!participantReplayRelay && PARTICIPANT_LIVE_GATEWAY_ENABLED && options.credentialStore) {
-    const workspaces = opened.repositories.discordWorkspaces.listWorkspaces();
-    const workspace = workspaces.length === 1 ? workspaces[0] : null;
-    const intake = workspace?.channels['replay-intake'];
-    if (workspace?.replayRelayEnabled && intake?.visibility === 'private') {
-      try {
-        const webhookUrl = await options.credentialStore.get(DISCORD_REPLAY_WEBHOOK_CREDENTIAL_NAME);
-        if (webhookUrl) {
-          const botToken = await options.credentialStore.get('discord-bot-token');
-          if (botToken) participantReplayHistoryClient = createDiscordRestClient({ botToken, fetchImpl: options.fetchImpl });
-          participantReplayRelay = createDiscordReplayRelay({
-            webhookUrl,
-            expectedChannelId: intake.channelId,
-            fetchImpl: options.fetchImpl,
-            listChannelMessages: participantReplayHistoryClient ? ({ after, limit }) => {
-              if (!replayWorkspaceStillEnabled()) return [];
-              return participantReplayHistoryClient.listChannelMessages({ channelId: intake.channelId, after, limit });
-            } : null,
-          });
-          replayWorkspaceStillEnabled = () => {
-            const current = opened.repositories.discordWorkspaces.listWorkspaces();
-            const currentIntake = current[0]?.channels['replay-intake'];
-            return current.length === 1 && current[0].workspaceId === workspace.workspaceId && current[0].replayRelayEnabled &&
-              currentIntake?.visibility === 'private' && currentIntake.channelId === intake.channelId;
-          };
-        }
-      } catch {
-        // Keep the Reader available in read-only mode when intake credentials are unavailable.
-      }
-    }
-  }
   const authorizeReplayEvidence = options.authorizeParticipantReplayEvidence || createReplayEvidenceAuthorizer({
     projection: apiServices.publicTournamentProjection,
     eventGames: opened.repositories.eventGames,
   });
   const scoreRelay = options.participantScoreRelay ?? (PARTICIPANT_LIVE_GATEWAY_ENABLED ? createParticipantLogScoreIntake(opened) : null);
-  const acceptReplaySubmission = participantReplayRelay || typeof scoreRelay?.forwardScore === 'function'
+  const acceptReplaySubmission = typeof scoreRelay?.forwardScore === 'function'
     ? createParticipantReplayDelivery({
       repository: opened.repositories.participantReplayDelivery,
-      replayRelay: participantReplayRelay,
+      replayRelay: createDirectReplayIntake({service:replaySubmissionService,submissions:opened.repositories.submissions}),
       scoreRelay,
-      authorizeEvidence: (request) => replayWorkspaceStillEnabled() && authorizeReplayEvidence(request),
+      authorizeEvidence: request => !request.hasBattleLog && authorizeReplayEvidence(request),
       clock: options.participantGatewayClock || Date.now,
     })
     : null;
@@ -781,19 +769,25 @@ export async function startLocalServer(options = {}) {
   }
   participantGateway = options.participantReadOnlyGateway || createParticipantReadOnlyGateway({
     sessionStore: opened.repositories.participantSessions,
+    participantAccounts: opened.repositories.participantGameAccounts,
+    enrollReader: input => opened.writeQueue.run(() => {
+      if (!canAccessOperation(input.actor,'enroll-event-participant')) throw Error('Roster access required');
+      return opened.repositories.events.enrollReader(input);
+    }),
     eventsRepository: opened.repositories.events,
     projection: apiServices.publicTournamentProjection,
     auditRepository: apiServices.adminAuditHistory || opened.repositories.adminAudit,
     signer: participantSnapshotSigner,
     acceptReplaySubmission,
-    readDiscordHistory: async (eventId, eventCode) => {
+    acceptScreenshot: input => apiServices.screenshotEvidence.submit(input),
+    readDiscordHistory: !discordEnabled ? null : async (eventId, eventCode) => {
       const { publicKeyPem, keyId } = await participantSnapshotSigner.getPublicKey();
       const event = opened.repositories.events.getEventDetails({ eventId })?.event;
       if (event?.eventCode !== eventCode) throw new Error('Event identity changed.');
       return readManagedDiscordHistory(eventId, { schemaVersion: 1, eventCode, displayName: event.name,
         snapshotPublicKeyPem: publicKeyPem, snapshotKeyId: keyId, manifestVersion: 1 });
     },
-    replayEnabled: replayWorkspaceStillEnabled,
+    replayEnabled: () => tunnelEnabled,
     getRouteStatus: () => participantGatewayServer?.getStatus?.() || ({ state: 'pending', routeState: 'pending' }),
     routeReadiness: participantGatewayRouteReadiness,
     clock: options.participantGatewayClock || (() => Date.now()),
@@ -809,7 +803,7 @@ export async function startLocalServer(options = {}) {
       authorize: (actor, context) => canAccessOperation(actor, context.operation),
     });
   }
-  if (!apiServices.credentialSetup && options.credentialStore) {
+  if (discordEnabled && !apiServices.credentialSetup && options.credentialStore) {
     apiServices.credentialSetup = createCredentialSetupService({
       store: options.credentialStore,
       audit: apiServices.adminAuditHistory,
@@ -818,7 +812,8 @@ export async function startLocalServer(options = {}) {
     });
   }
   const prerequisitesProvider = options.organizerSetupPrerequisitesProvider || createOrganizerSetupPrerequisitesProvider({
-      credentialSetup: apiServices.credentialSetup,
+      credentialSetup: discordEnabled ? apiServices.credentialSetup : null,
+      discordEnabled,
       simulationMode,
       getBackupSchedulerStatus: () => backupScheduler?.getStatus?.() || null,
       getEvidenceRetentionStatus: () => apiServices.evidenceRetention.getStatus(),
@@ -894,9 +889,9 @@ export async function startLocalServer(options = {}) {
       executable, pythonExecutable: options.replayPythonExecutable ?? runtimeEnv.DWBOT_REPLAY_PYTHON_EXECUTABLE,
     }) : null;
     postMatchWatcher = createPostMatchWatcher({
-      opened, gameDirectory, parser: options.postMatchReplayParser ?? replayParser, logParser: pythonLogCandidateParser,
+      opened, gameDirectory, parser: options.postMatchReplayParser ?? replayParser,
       replayInbox: options.postMatchReplayInbox ?? runtimeEnv.DWBOT_POST_MATCH_REPLAY_INBOX,
-      publishReports: runtimeEnv.DWBOT_TOURNAMENT_REPORT_CHANNEL_ID ? createPostMatchPublication({
+      publishReports: discordEnabled && runtimeEnv.DWBOT_TOURNAMENT_REPORT_CHANNEL_ID ? createPostMatchPublication({
         opened, channelId: runtimeEnv.DWBOT_TOURNAMENT_REPORT_CHANNEL_ID, baseUrl: runtimeEnv.DWBOT_ADMIN_BASE_URL,
         credentialStore: options.credentialStore, fetchImpl: options.fetchImpl,
         pythonExecutable: options.replayPythonExecutable ?? runtimeEnv.DWBOT_REPLAY_PYTHON_EXECUTABLE,
@@ -922,7 +917,7 @@ export async function startLocalServer(options = {}) {
     });
     await publicationRuntime.start();
   }
-  const pilotSetup = createPilotSetupService({ opened, simulationMode, setup: apiServices.organizerSetup,
+  const pilotSetup = createPilotSetupService({ opened, simulationMode, discordEnabled, setup: apiServices.organizerSetup,
     readiness: apiServices.organizerSetupReadiness, applicationReadiness:apiServices.applicationReadiness, now: options.now,
     getSigningKey: () => participantSnapshotSigner?.getPublicKey(),
     checkAccess: async target => (options.checkDiscordBotGuildPermissions || publicationRuntime?.checkDiscordBotGuildPermissions)(target),
@@ -954,6 +949,10 @@ export async function startLocalServer(options = {}) {
 
   try {
     runtimeStore.recover(() => { lock = acquireInstanceLock(opened.dataDir, { ownerBuild: options.ownerBuild }); });
+    // Persist first-run intent before later setup changes the detection inputs.
+    if (!simulationMode && communication.active.revision === 0) {
+      await communication.save({ mode: communication.active.mode, revision: 0 });
+    }
     if (directCommunicationEnabled) {
       apiServices.directCommunicationRegistry ||= runtimeStore.createDirectCommunicationRegistry(createDeviceEnrollmentRegistry, {
         requireApproval: true,
@@ -997,7 +996,7 @@ export async function startLocalServer(options = {}) {
         ? String(options.env?.DWBOT_PARTICIPANT_GATEWAY_ALLOWED_HOSTS || process.env.DWBOT_PARTICIPANT_GATEWAY_ALLOWED_HOSTS || '').split(',').map((value) => value.trim()).filter(Boolean)
         : participantGatewayPublicHost ? [participantGatewayPublicHost] : []),
     });
-    if (PARTICIPANT_LIVE_GATEWAY_ENABLED) {
+    if (tunnelEnabled && PARTICIPANT_LIVE_GATEWAY_ENABLED) {
       participantGatewayServer = options.participantReadOnlyGatewayServer || (Number.isInteger(options.participantGatewayPort)
         ? await startGateway(options.participantGatewayPort)
         : await startWithPersistedParticipantGatewayPort({ dataDir: opened.dataDir, start: startGateway }));
@@ -1049,7 +1048,7 @@ export async function startLocalServer(options = {}) {
     }
     apiServices.participantTunnelControl ||= createParticipantTunnelControl({
       runCommand: options.tailscaleCommandRunner || createTailscaleFunnelCommandRunner(),
-      cloudflareLifecycle: !simulationMode && runtimeEnv.DWBOT_TEST_MODE !== '1' ? createManagedCloudflareTunnel({
+      cloudflareLifecycle: tunnelEnabled && !simulationMode && runtimeEnv.DWBOT_TEST_MODE !== '1' ? createManagedCloudflareTunnel({
         store: options.credentialStore,
         environment: runtimeEnv,
         getGatewayStatus: () => participantGatewayServer?.address?.address === '127.0.0.1'
@@ -1206,6 +1205,11 @@ export async function startLocalServer(options = {}) {
       }
 
       const url = new URL(request.url || '/', expectedOrigin);
+      if ((!tunnelEnabled && (url.pathname.startsWith('/api/setup/participant-gateway/') ||
+          url.pathname.startsWith('/api/admin/direct-comms/'))) ||
+          (!discordEnabled && (url.pathname.startsWith('/api/setup/discord-') || url.pathname === '/api/setup/credentials'))) {
+        sendJson(response, 409, {error:'communication_channel_disabled'}); return;
+      }
       if (!PARTICIPANT_LIVE_GATEWAY_ENABLED && url.pathname.startsWith('/api/setup/participant-gateway/')) {
         sendJson(response, 409, { error: 'participant_live_gateway_on_hold_use_discord_signed_updates' }); return;
       }
@@ -1495,7 +1499,7 @@ export async function startLocalServer(options = {}) {
       if (url.pathname === '/api/health' && request.method === 'GET') {
         const version = opened.schemaVersion;
         const discordGateway = publicationRuntime?.discordGatewayStatus || Object.freeze({
-          state: 'not_configured', lastConnectedAt: null, reconnectAttempt: 0,
+          state: discordEnabled ? 'not_configured' : 'disabled', lastConnectedAt: null, reconnectAttempt: 0,
         });
         let replayParserStatus = { state: 'unknown' };
         try {
@@ -1807,6 +1811,54 @@ export async function startLocalServer(options = {}) {
       const pythonLogCandidateReconcileMatch = /^\/api\/python-log-candidates\/([A-Za-z0-9_-]{1,100})\/reconcile$/.exec(url.pathname);
       const participantRewardClaimQueueMatch = url.pathname === '/api/participant-reward-claims' && request.method === 'GET';
       const artifactContentMatch = /^\/api\/artifacts\/([A-Fa-f0-9-]{36})\/content$/.exec(url.pathname);
+      if (url.pathname === '/api/setup/participant-gateway/registrations' && ['GET','POST'].includes(request.method)) {
+        if (!tunnelEnabled || !PARTICIPANT_LIVE_GATEWAY_ENABLED) { sendJson(response,409,{error:'gateway_disabled'}); return; }
+        const access = await resolveApiActor({options, request, expectedOrigin, sessionEstablished, sessionToken,
+          operation:'issue-participant-viewer-invite', details:{}});
+        if (access.error || access.actor?.role !== 'administrator') {
+          sendJson(response,access.status || 403,{error:'not_authorized'}); return;
+        }
+        try {
+          if (request.method === 'GET') {
+            let readerUrl = null;
+            if (participantGatewayPublicUrl && participantGatewayServer?.getStatus?.().routeState === 'ready') {
+              try {
+                const { publicKeyPem } = await participantSnapshotSigner.getPublicKey();
+                const key = publicKeyPem.replace(/-----[^-]+-----|\s/g,'');
+                readerUrl = new URL('/reader',participantGatewayPublicUrl).href + '#key=' + encodeURIComponent(key);
+              } catch { /* Registration review remains available if the signing store is offline. */ }
+            }
+            sendJson(response,200,{requests:participantGateway.listRegistrations(access.actor),readerUrl});
+          }
+          else {
+            const input = await readJsonBody(request,512);
+            if (!hasOnlyKeys(input,['id','participantId'],['id','participantId'])) throw new Error('Invalid decision');
+            sendJson(response,200,await participantGateway.decideRegistration(access.actor,input));
+          }
+        } catch { sendJson(response,409,{error:'registration_unavailable'}); }
+        return;
+      }
+      if (url.pathname === '/api/setup/communication-mode' && ['GET','POST'].includes(request.method)) {
+        const access = await resolveApiActor({ options, request, expectedOrigin, sessionEstablished, sessionToken,
+          operation: 'manage-organizer-setup', details: {} });
+        if (access.error || access.actor?.role !== 'administrator') {
+          sendJson(response, access.status || 403, {error:access.error || 'not_authorized'}); return;
+        }
+        try {
+          if (request.method === 'GET') sendJson(response, 200, await communication.read());
+          else {
+            const input = await readJsonBody(request, 1024);
+            if (!hasOnlyKeys(input,['mode','revision'],['mode','revision']) || !Number.isSafeInteger(input.revision)) {
+              sendJson(response,400,{error:'invalid_communication_mode'}); return;
+            }
+            sendJson(response,200,await communication.save(input));
+          }
+        } catch(error) {
+          const status = error instanceof RangeError ? 400 : [400,409,413].includes(error.status) ? error.status : 503;
+          sendJson(response,status,{error:status===409?'communication_mode_changed':'communication_mode_unavailable'});
+        }
+        return;
+      }
       if (url.pathname === '/api/setup/application-preferences' && ['GET','POST'].includes(request.method)) {
         const access = await resolveApiActor({ options, request, expectedOrigin, sessionEstablished, sessionToken,
           operation: 'manage-organizer-setup', details: {} });
@@ -2298,6 +2350,7 @@ export async function startLocalServer(options = {}) {
               await writeFileAtomically(participantGatewayRouteConfigPath, JSON.stringify({ schemaVersion: 1, publicUrl }));
               apiServices.participantGatewayRouteReadiness?.setGatewayUrl?.(publicUrl);
               participantGatewayServer.setAllowedHosts([parsedPublicUrl.host.toLowerCase()]);
+              participantGatewayPublicUrl = publicUrl;
               addressSaved = true;
             } catch { addressSaved = false; }
           }
@@ -2345,22 +2398,25 @@ export async function startLocalServer(options = {}) {
         }
         try {
           const body = await readJsonBody(request, 2048);
-          if (!hasOnlyKeys(body, ['publicUrl'], ['publicUrl']) || typeof body.publicUrl !== 'string') {
+          if (!hasOnlyKeys(body, ['publicUrl','custom'], ['publicUrl']) || typeof body.publicUrl !== 'string' ||
+              (Object.hasOwn(body,'custom') && typeof body.custom !== 'boolean')) {
             sendJson(response, 400, { error: 'invalid_gateway_route_configuration' }); return;
           }
           if (body.publicUrl !== body.publicUrl.trim() || body.publicUrl.includes('?') || body.publicUrl.includes('#')) {
             sendJson(response, 400, { error: 'invalid_gateway_route_configuration' }); return;
           }
-          const parsed = new URL(body.publicUrl);
-          if (parsed.protocol !== 'https:' || parsed.username || parsed.password || parsed.pathname !== '/' || parsed.search || parsed.hash || parsed.port) {
+          const custom = body.custom === true;
+          const parsed = participantEndpoint(body.publicUrl,{custom});
+          if (!parsed) {
             sendJson(response, 400, { error: 'invalid_gateway_route_configuration' }); return;
           }
           const readiness = apiServices.participantGatewayRouteReadiness;
           if (typeof readiness?.setGatewayUrl !== 'function' || typeof participantGatewayServer?.setAllowedHosts !== 'function') {
             sendJson(response, 503, { error: 'gateway_route_configuration_unavailable' }); return;
           }
-          await writeFileAtomically(participantGatewayRouteConfigPath, JSON.stringify({ schemaVersion: 1, publicUrl: parsed.origin }));
-          readiness.setGatewayUrl(parsed.origin);
+          await writeFileAtomically(participantGatewayRouteConfigPath, JSON.stringify({ schemaVersion: 1, publicUrl: parsed.origin, ...(custom ? {custom} : {}) }));
+          readiness.setGatewayUrl(parsed.origin,{custom});
+          participantGatewayPublicUrl = parsed.origin;
           participantGatewayServer.setAllowedHosts([parsed.host.toLowerCase()]);
           await apiServices.adminAuditHistory.append({ actor: access.actor, action: 'participant.gateway_route.configure',
             targetType: 'participant_gateway', targetId: 'owner_gateway', after: { routeHost: parsed.host.toLowerCase(), routeState: 'pending' } });
@@ -3508,7 +3564,7 @@ if (publicationTargetMatch && request.method === 'GET') {
         return;
       }
       if (viewerInviteMatch && request.method === 'POST') {
-        if (!PARTICIPANT_LIVE_GATEWAY_ENABLED) {
+        if (!tunnelEnabled || !PARTICIPANT_LIVE_GATEWAY_ENABLED) {
           sendJson(response, 409, { error: 'live_viewer_invites_on_hold_use_signed_discord_updates' }); return;
         }
         const eventId = viewerInviteMatch[1]; const participantId = viewerInviteMatch[2];
@@ -3730,7 +3786,12 @@ if (publicationTargetMatch && request.method === 'GET') {
           const body = await readJsonBody(request, 4096);
           if (!hasOnlyKeys(body, ['decision','reason','sourceComparisonReviewed'], ['decision','reason','sourceComparisonReviewed']) || !['accepted_for_score','accepted_supplemental','rejected'].includes(body.decision) ||
               typeof body.reason !== 'string' || !body.reason.trim() || body.reason.length > 500 || typeof body.sourceComparisonReviewed !== 'boolean') { sendJson(response, 400, { error: 'invalid_reward_claim_review' }); return; }
-          const result = await apiServices.participantManualRewardClaimReview.review({ claimId, decision: body.decision, reason: body.reason,
+          const metrics = opened.repositories.participantManualMetricClaims;
+          const localReader = !simulationMode && access.actor.identity?.startsWith('windows:') &&
+            await authorizeLocalAdministrator(access.actor) && metrics.getReaderEvidenceState({ claimId });
+          const result = localReader ? await opened.writeQueue.run(() => metrics.reviewReaderClaim({
+            claimId, ...body, actor:access.actor, reviewedAt:new Date().toISOString(),
+          })) : await apiServices.participantManualRewardClaimReview.review({ claimId, decision: body.decision, reason: body.reason,
             sourceComparisonReviewed: body.sourceComparisonReviewed, actor: access.actor });
           if (!result) { sendJson(response, 404, { error: 'participant_reward_claim_not_found' }); return; }
           sendJson(response, 200, result);
@@ -3751,6 +3812,7 @@ if (publicationTargetMatch && request.method === 'GET') {
               typeof body.reason !== 'string' || !body.reason.trim() || body.reason.length > 500 || body.sourceComparisonReviewed !== true) {
             sendJson(response, 400, { error: 'invalid_python_log_reconciliation' }); return;
           }
+          if (!apiServices.pythonLogCandidateReconciliation) { sendJson(response,410,{error:"legacy_log_review_retired"}); return; }
           const result = await apiServices.pythonLogCandidateReconciliation.reconcile({ candidateId, ...body, actor: access.actor });
           sendJson(response, 200, result);
         } catch (error) { const result = routeError(error); sendJson(response, result.status, { error: result.error }); }
@@ -3762,7 +3824,20 @@ if (publicationTargetMatch && request.method === 'GET') {
           operation: 'list-participant-reward-claims', details: { eventId: url.searchParams.get('eventId') || null } });
         if (access.error) { sendJson(response, access.status, { error: access.error }); return; }
         if ([...url.searchParams.keys()].some((key) => key !== 'eventId') || url.searchParams.getAll('eventId').length > 1) { sendJson(response, 400, { error: 'invalid_reward_claim_queue_query' }); return; }
-        try { sendJson(response, 200, { items: apiServices.participantManualRewardClaimReview.listReviewQueue({ actor: access.actor, eventId: url.searchParams.get('eventId') || null }) }); }
+        try {
+          const eventId = url.searchParams.get('eventId') || null;
+          if (!simulationMode && access.actor.identity?.startsWith('windows:') && await authorizeLocalAdministrator(access.actor)) {
+            const metrics = opened.repositories.participantManualMetricClaims;
+            const items = metrics.listReviewQueue({eventId}).flatMap(claim => {
+              const state = metrics.getReaderEvidenceState(claim);
+              return state ? [{...claim, readerEvidenceVerified:state.verified, canAcceptForScore:state.verified,
+                sourceComparison:state.verified ? 'matches' : 'unresolved',
+                sourceCandidate:{status:state.verified ? 'mapped' : 'unavailable',value:state.verified ? claim.value : null,unit:claim.unit}}] : [];
+            });
+            sendJson(response,200,{items}); return;
+          }
+          sendJson(response, 200, { items: apiServices.participantManualRewardClaimReview.listReviewQueue({ actor: access.actor, eventId }) });
+        }
         catch (error) { const result = routeError(error); sendJson(response, result.status, { error: result.error }); }
         return;
       }
@@ -3829,17 +3904,18 @@ if (publicationTargetMatch && request.method === 'GET') {
         if (access.error || !await authorizeLocalAdministrator(access.actor)) {
           sendJson(response, access.status || 403, { error: access.error || 'not_authorized' }); return;
         }
-        const [eventId, participantId, gameId, realm, filename] = ['eventId', 'participantId', 'gameId', 'realm', 'filename']
-          .map(key => url.searchParams.get(key));
-        if (![eventId, participantId, gameId].every(value => /^[A-Za-z0-9_-]{1,80}$/.test(value ?? '')) ||
-            !['NA', 'EU', 'ASIA'].includes(realm) || !/^python(?:_[0-9]+)?\.log$/i.test(filename ?? '') ||
-            request.headers['content-type'] !== 'application/octet-stream') {
-          sendJson(response, 400, { error: 'invalid_organizer_log_import' }); return;
+        if (request.headers['content-type']?.split(';')[0].trim() !== 'application/json' || url.search) {
+          sendJson(response, 415, { error: 'measurement_json_required' }); return;
         }
         try {
-          const bytes = await readBody(request, 16 * 1024 * 1024);
+          const input = await readJsonBody(request, 1024);
+          if (!hasOnlyKeys(input, ['eventId','participantId','gameId','realm','measurement'], ['eventId','participantId','gameId','realm','measurement']) ||
+              ![input.eventId,input.participantId,input.gameId].every(v => typeof v === 'string' && /^[A-Za-z0-9_-]{1,80}$/.test(v)) ||
+              !['NA','EU','ASIA'].includes(input.realm)) {
+            sendJson(response, 400, { error: 'invalid_measurement' }); return;
+          }
           const result = await importOrganizerLogEvidence({ opened, parser: replayParser, authorizeLocalAdministrator,
-            actor: access.actor, eventId, participantId, gameId, submissionId, realm, logFile: new File([bytes], filename) });
+            actor: access.actor, submissionId, ...input });
           sendJson(response, result.duplicate ? 200 : 201, result);
         } catch (error) {
           const code = /^organizer_log_[a-z_]+$/.test(error?.code ?? '') ? error.code : 'organizer_log_import_failed';
@@ -3877,6 +3953,7 @@ if (publicationTargetMatch && request.method === 'GET') {
         if(access.error){sendJson(response,access.status,{error:access.error});return;}
         try {
           const body=await readJsonBody(request,4096);
+          if (!apiServices.logResultReview) { sendJson(response,410,{error:'legacy_log_review_retired'}); return; }
           if(logApprovalMatch[2]==='replace-log-assignment') {
             const keys=['reason','previousSubmissionId'];
             if(!hasOnlyKeys(body,keys,['reason'])){sendJson(response,400,{error:'invalid_log_assignment_replacement'});return;}
@@ -4005,7 +4082,6 @@ if (publicationTargetMatch && request.method === 'GET') {
           participantGatewayServer,
           participantTunnelControl: apiServices.participantTunnelControl,
           directCommunicationServer,
-          participantReplayHistoryClient,
           postMatchWatcher,
           backupScheduler,
           activeSessionSleepGuard,
@@ -4029,7 +4105,6 @@ if (publicationTargetMatch && request.method === 'GET') {
         participantGatewayServer,
         participantTunnelControl: apiServices.participantTunnelControl,
         directCommunicationServer,
-        participantReplayHistoryClient,
         postMatchWatcher,
         backupScheduler,
         activeSessionSleepGuard,
@@ -4055,7 +4130,6 @@ async function closeLocalServerResources({
   participantGatewayServer,
   participantTunnelControl,
   directCommunicationServer,
-  participantReplayHistoryClient,
   postMatchWatcher,
   backupScheduler,
   server,
@@ -4081,7 +4155,6 @@ async function closeLocalServerResources({
   await attempt('Owned participant tunnel cleanup', () => participantTunnelControl?.cleanup?.());
   await attempt('Participant gateway cleanup', () => participantGatewayServer?.close?.());
   await attempt('Direct communication server cleanup', () => directCommunicationServer?.close?.());
-  await attempt('Replay reconciliation client cleanup', () => participantReplayHistoryClient?.clear());
   await attempt('Post-match replay watcher cleanup', () => postMatchWatcher?.close());
   await attempt('Backup scheduler cleanup', () => backupScheduler?.stop());
   if (server?.listening) {

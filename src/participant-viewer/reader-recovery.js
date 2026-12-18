@@ -49,7 +49,7 @@ export function createReaderRecovery(db, { listProfiles, writeProfile }) {
   }
   function recordReceipt(event, receipt) {
     const { submissionId, receivedAt, status } = receipt;
-    if (!/^[A-Za-z0-9_-]{16,100}$/.test(submissionId || '') || !utc(receivedAt) || !['score_received','forwarded'].includes(status)) {
+    if (!/^[A-Za-z0-9_-]{16,100}$/.test(submissionId || '') || !utc(receivedAt) || !['score_received','replay_received','forwarded'].includes(status)) {
       throw new Error('reader_recovery_receipt_invalid');
     }
     const prior = db.prepare('SELECT received,status FROM reader_recovery_receipts WHERE event=? AND submission=?').get(event, submissionId);

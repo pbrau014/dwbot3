@@ -1,0 +1,263 @@
+const decode = text => Uint8Array.from(atob(text.replaceAll('-', '+').replaceAll('_', '/')), c => c.charCodeAt(0));
+
+export async function verifyBrowserUpdate(envelope, key, eventCode, previous) {
+  const {schemaVersion, updateSequence, signature, snapshot} = envelope;
+  if (schemaVersion !== 2 || !Number.isSafeInteger(updateSequence) || updateSequence < 1 ||
+      snapshot?.event?.eventCode !== eventCode || !Array.isArray(snapshot.standings) ||
+      (previous && (updateSequence < previous.updateSequence ||
+        (updateSequence === previous.updateSequence && signature !== previous.signature)))) throw Error('Invalid update');
+  const bytes = new TextEncoder().encode(JSON.stringify({snapshot,updateSequence}));
+  if (!await crypto.subtle.verify('Ed25519',key,decode(signature),bytes)) throw Error('Invalid signature');
+  return snapshot;
+}
+
+async function start() {
+  const el = id => document.getElementById(id);
+  const report = text => { el('status').textContent = text; };
+  let session, previous, key;
+  let draft, games = [], generation = 0;
+  function invalidate() {
+    generation++;
+    draft = null;
+    el('submit-score').disabled = true;
+    el('preview').textContent = '';
+  }
+  el('measurement').oninput = invalidate;
+  el('measurement').onsubmit = async event => {
+    event.preventDefault();
+    invalidate();
+    const revision = generation;
+    const game = games.find(item => item.gameId === el('game').value);
+    const arenaId = el('arena').value;
+    const file = el('file').files[0];
+    el('file').value = '';
+    if (!game || !session || !file) return;
+    try {
+      const {extractBattleMeasurements,measurementLabels} = await import('/reader-log.js');
+      const values = await extractBattleMeasurements(file,arenaId);
+      if (revision !== generation) return;
+      const metric = game.logScoreMetric;
+      if (!Number.isSafeInteger(values?.[metric])) throw Error('Missing measurement');
+      draft = {eventCode:session.eventCode,gameId:game.gameId,arenaId,metric,value:values[metric],submissionId:crypto.randomUUID()};
+      el('preview').textContent = 'Review ' + metric + ' · ' + values[metric] + ' for battle ' + arenaId +
+        '. Only this score will be sent. Local preview · ' +
+        Object.entries(values).map(([id,value]) => measurementLabels[id] + ' ' + value).join(' · ');
+      el('submit-score').disabled = false;
+    } catch {
+      if (revision === generation) el('preview').textContent = 'No unambiguous measurement found. Check the log and battle ID.';
+    }
+  };
+  el('submit-score').onclick = async () => {
+    const pending = draft;
+    if (!pending || !session || el('submit-score').disabled) return;
+    el('submit-score').disabled = true;
+    try {
+      const receipt = await call('/v1/measurements','POST',pending,session.token);
+      if (draft !== pending) return;
+      if (receipt.status !== 'score_received' || receipt.submissionId !== pending.submissionId ||
+          receipt.gameId !== pending.gameId || receipt.scoreMetrics?.[pending.metric] !== pending.value) throw Error('Invalid receipt');
+      invalidate();
+      el('preview').textContent = 'Received for review · ' + receipt.submissionId;
+    } catch {
+      if (draft === pending) {
+        el('submit-score').disabled = false;
+        report('Delivery unconfirmed. Retry with the same reference or contact the organizer.');
+      }
+    }
+  };
+  try {
+    key = await crypto.subtle.importKey('spki',decode(new URLSearchParams(location.hash.slice(1)).get('key')),
+      'Ed25519',false,['verify']);
+  } catch {
+    el('access').hidden = true;
+    report('Open the complete organizer link in a browser that supports signed updates.');
+    return;
+  }
+  async function call(path, method, body, token) {
+    const headers = {'x-dwbot-reader':'1'};
+    if (body) headers['content-type'] = 'application/json';
+    if (token) headers.authorization = 'Bearer ' + token;
+    const response = await fetch(path,{method,headers,signal:AbortSignal.timeout(15000),body:JSON.stringify(body),redirect:'error',credentials:'omit',cache:'no-store'});
+    if (!response.ok) throw Object.assign(Error('Request failed'), {status:response.status});
+    return response.json();
+  }
+  let categories = [], uploadId, sending = false;
+  const replayRecords = new Map();
+  const labels = {replay:'Complete replay',personal_score:'Personal score',team_score:'Team score',
+    detailed_report:'Detailed report',credits_xp:'Credits and XP'};
+  const selected = () => categories[Number(el('kind').value)];
+  function resetFile() {
+    el('attachment').value = '';
+    el('attachment').accept = selected()?.id === 'replay' ? '.wowsreplay' : 'image/png,image/jpeg';
+    el('confirm').checked = false;
+    el('file-status').textContent = '';
+    uploadId = null;
+  }
+  el('kind').onchange = resetFile;
+  el('attachment').onchange = () => { el('confirm').checked = false; uploadId = null; };
+  function offerEvidence(policy) {
+    const next = [];
+    const groups = policy?.scope === 'per_occurrence_override' ? policy.occurrences : [policy];
+    for (const group of groups || []) {
+      for (const item of group?.items || []) {
+        if (!Object.hasOwn(labels,item.id) || (item.status !== 'required' &&
+            !(item.id === 'replay' && item.status === 'optional'))) continue;
+        next.push({id:item.id,gameId:group.gameId || null,label:(group.gameId ?
+          'Round '+group.roundNumber+' · Game '+group.gameNumber+' · ' : '')+labels[item.id]});
+      }
+    }
+    if (JSON.stringify(categories) !== JSON.stringify(next)) {
+      categories = next;
+      el('kind').replaceChildren(...next.map((item,i)=>new Option(item.label,String(i))));
+      resetFile();
+    }
+    el('evidence').hidden = !session.replayUploadAvailable || !categories.length;
+  }
+  el('evidence').onsubmit = async event => {
+    event.preventDefault();
+    const current = session, choice = selected(), file = el('attachment').files[0];
+    if (sending || !current || !choice || !file || !el('confirm').checked) return;
+    sending = true;
+    el('evidence').inert = true;
+    try {
+      const replay = choice.id === 'replay';
+      const related = replayRecords.get(choice.gameId);
+      if (!replay && choice.gameId && !related) {
+        el('file-status').textContent = 'Submit the matching game replay first.'; return;
+      }
+      if (!file.size || file.size > (replay ? 64 : 20)*1024*1024) throw Error('File size');
+      const prefix = new Uint8Array(await file.slice(0,8).arrayBuffer());
+      const starts = bytes => bytes.every((v,i)=>prefix[i]===v);
+      if (replay ? !/\.wowsreplay$/i.test(file.name) || !starts([18,50,52,17]) :
+          !(file.type==='image/png' && /\.png$/i.test(file.name) && starts([137,80,78,71,13,10,26,10]) ||
+            file.type==='image/jpeg' && /\.jpe?g$/i.test(file.name) && starts([255,216,255]))) throw Error('File type');
+      uploadId ||= crypto.randomUUID();
+      const id = uploadId;
+      const headers = {'x-dwbot-reader':'1',authorization:'Bearer '+current.token,'x-dwbot-idempotency-key':id};
+      if (choice.gameId) headers['x-dwbot-occurrence-id'] = choice.gameId;
+      let body = file;
+      if (replay) {
+        const {buildReplayUpload} = await import('/reader-package.js');
+        body = buildReplayUpload(new File([file],'battle.wowsreplay'),null,null,choice.gameId);
+        headers['content-type']='application/vnd.dwbot.replay-package';
+        headers['x-dwbot-confirm-replay']='yes';
+      } else {
+        headers['content-type']=file.type;
+        headers['x-dwbot-private-evidence-ack']='true';
+        headers['x-dwbot-screenshot-kind']=choice.id;
+        if (related) headers['x-dwbot-related-submission-id']=related;
+      }
+      const hash = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',await file.arrayBuffer())),
+        byte=>byte.toString(16).padStart(2,'0')).join('');
+      if (session !== current || selected() !== choice || !el('confirm').checked) return;
+      const response = await fetch('/v1/events/'+current.eventCode+'/'+(replay?'replay-submissions':'screenshot-evidence'),
+        {method:'POST',headers,body,redirect:'error',credentials:'omit'});
+      const receipt = await response.json();
+      if (session !== current || choice !== selected()) return;
+      if (!response.ok || receipt.sha256 !== hash || (replay ?
+          receipt.status !== 'replay_received' || receipt.submissionId !== id || receipt.gameId !== choice.gameId || !receipt.recordId :
+          receipt.status !== 'review_required' || receipt.uploadId !== id)) throw Error('Invalid receipt');
+      if (replay && choice.gameId) replayRecords.set(choice.gameId,receipt.recordId);
+      resetFile();
+      el('file-status').textContent = 'Received for organizer review · '+id;
+    } catch {
+      if (current === session) el('file-status').textContent = 'Delivery unconfirmed. Check the selected category, file type and connection.';
+    } finally { sending = false; el('evidence').inert = false; }
+  };
+  let timer, failures = 0;
+  window.addEventListener('online', () => { if (session) void refresh(); });
+  async function refresh() {
+    const current = session;
+    if (!current || el('refresh').disabled) return;
+    clearTimeout(timer);
+    el('refresh').disabled = true;
+    try {
+      const {signedSnapshot} = await call('/v1/events/' + current.eventCode + '/snapshot','GET',undefined,current.token);
+      const snapshot = await verifyBrowserUpdate(signedSnapshot,key,current.eventCode,previous);
+      if (session !== current) return;
+      const policy = snapshot.view?.evidenceRequirements;
+      offerEvidence(policy);
+      const eligible = (policy?.scoreGames || policy?.occurrences || []).filter(game =>
+        ['damage','kills'].includes(game.logScoreMetric) && (game.items || policy.items).some(item =>
+          item.id === 'python_log' && ['required','optional'].includes(item.status)));
+      if (JSON.stringify(eligible) !== JSON.stringify(games)) {
+        invalidate();
+        games = eligible;
+        el('game').replaceChildren(...games.map(game =>
+          new Option('Round ' + game.roundNumber + ' · Game ' + game.gameNumber,game.gameId)));
+      }
+      el('measurement').hidden = !games.length || !current.replayUploadAvailable;
+      previous = signedSnapshot;
+      failures = 0;
+      el('results').replaceChildren(...snapshot.standings.map(row => {
+        const item = document.createElement('li');
+        item.textContent = [row.rank, row.displayName, row.team,
+          row.scoreTotalMicrounits == null ? null : row.scoreTotalMicrounits / 1e6].filter(v => v != null).join(' · ');
+        return item;
+      }));
+      report(current.eventCode + ' · Verified update ' + signedSnapshot.updateSequence +
+        (snapshot.standings.length ? '' : ' · No standings published yet.'));
+    } catch (error) {
+      if (session !== current) return;
+      if (error.status === 401 || error.status === 403) {
+        disconnect();
+        report('Session expired or revoked. Request a new invitation.');
+        return;
+      }
+      failures++;
+      report('Unable to verify a new update. Previous results may be stale. Retrying automatically.');
+    } finally {
+      el('refresh').disabled = false;
+      if (session === current) timer = setTimeout(refresh, failures ? Math.min(60000,5000 * 2 ** (failures-1)) : 25000);
+    }
+  }
+  for (const id of ['register','connect']) el(id).onsubmit = async event => {
+    event.preventDefault();
+    const eventCode = el('event').value.trim().toUpperCase();
+    if (!/^[A-Z0-9][A-Z0-9_-]{0,39}$/.test(eventCode)) { report('Enter the tournament event code.'); return; }
+    el('access').inert = true;
+    try {
+      if (id === 'register') {
+        await call('/v1/registration-requests','POST',{eventCode,name:el('name').value,realm:el('realm').value});
+        report('Request sent. Contact your organizer privately to receive a code.');
+      } else {
+        const code = el('code').value.trim();
+        el('code').value = '';
+        const reply = await call('/v1/viewer-sessions','POST',{eventCode,code});
+        if (reply.eventCode !== eventCode || !reply.token) throw Error('Invalid session');
+        session = reply;
+        el('access').hidden = true;
+        el('connected').hidden = false;
+        await refresh();
+      }
+    } catch { report('Check your event code, invitation and connection, then try again.'); }
+    finally { el('access').inert = false; }
+  };
+  el('refresh').onclick = refresh;
+  function disconnect() {
+    clearTimeout(timer);
+    failures = 0;
+    categories = [];
+    session = previous = null;
+    invalidate();
+    games = [];
+    replayRecords.clear();
+    resetFile();
+    el('evidence').hidden = true;
+    el('measurement').reset();
+    el('measurement').hidden = true;
+    el('results').replaceChildren();
+    el('connected').hidden = true;
+    el('access').hidden = false;
+  }
+  el('leave').onclick = async () => {
+    const current = session;
+    disconnect();
+    try {
+      await call('/v1/viewer-sessions','DELETE',undefined,current.token);
+      if (!session) report('Disconnected.');
+    } catch { if (!session) report('Disconnected locally. The server could not confirm revocation.'); }
+  };
+}
+
+if (typeof document !== 'undefined') start();

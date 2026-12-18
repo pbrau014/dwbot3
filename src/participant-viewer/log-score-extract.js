@@ -1,9 +1,37 @@
 const RESULT_MARKER = '[SysMessagesFactory] Got message: ';
 const FIELDS = Object.freeze({ damage: 'damage', kills: 'shipsKilled' });
+const ECONOMY = Object.freeze({ credits: 'credits', ship_xp: 'exp', free_xp: 'freeXP' });
+export const measurementLabels = Object.freeze({
+  damage:'Damage', kills:'Kills', credits:'Credits', ship_xp:'Ship XP', free_xp:'Free XP'
+});
+
+function economicValues(entries) {
+  const result = {};
+  if (!Array.isArray(entries)) return result;
+  for (const [id, subtype] of Object.entries(ECONOMY)) {
+    const matches = entries.filter(item => item?.subtype === subtype);
+    if (matches.length !== 1) continue;
+    const value = matches[0].amount;
+    if (Number.isSafeInteger(value) && value >= 0) result[id] = value;
+  }
+  return result;
+}
+
 const MAX_LINE = 1024 * 1024;
 
 /** Scan a participant-selected local file, rejecting conflicting matches. */
 export async function extractScoreFromLog(file, metric, arenaId) {
+  if (typeof metric !== 'string' || !Object.hasOwn(FIELDS, metric)) return null;
+  return scanMeasurements(file, arenaId, [metric]);
+}
+
+export async function extractBattleMeasurements(file, arenaId) {
+  if (/\.wowsreplay$/i.test(file?.name)) return extractReplayMeasurements(file,arenaId);
+  return scanMeasurements(file, arenaId, [...Object.keys(FIELDS), 'economy']);
+}
+
+async function scanMeasurements(file, arenaId, metrics) {
+  if (typeof arenaId !== 'string' || !/^[0-9]{1,40}$/.test(arenaId)) return null;
   if (typeof file?.name !== 'string' || !/^python(?:_[0-9]+)?\.log$/i.test(file.name) || !Number.isSafeInteger(file.size) ||
       file.size < 1 || file.size > 16 * 1024 * 1024 || typeof file.stream !== 'function') {
     throw new Error('Choose a nonempty Python log (python.log or a rotated copy) no larger than 16 MiB.');
@@ -24,10 +52,13 @@ export async function extractScoreFromLog(file, metric, arenaId) {
     let suffix;
     try { suffix = decoder.decode(Uint8Array.from(candidateBytes)); }
     catch { throw new Error('The score record in python.log is not valid UTF-8. Choose the original file.'); }
-    const score = extractBattleScore(RESULT_MARKER + suffix, metric, arenaId);
-    if (!score) return;
-    if (result && result[metric] !== score[metric]) throw new Error('The battle log contains conflicting scores for this battle.');
-    result = score;
+    for (const metric of metrics) {
+      const score = extractBattleScore(RESULT_MARKER + suffix, metric, arenaId);
+      if (!score) continue;
+      if (result && Object.keys(score).some(id => Object.hasOwn(result,id) && result[id] !== score[id]))
+        throw new Error('The battle log contains conflicting scores for this battle.');
+      result = { ...result, ...score };
+    }
   };
   const resetLine = () => { markerMatch = 0; candidateBytes = null; };
   try {
@@ -58,7 +89,8 @@ export async function extractScoreFromLog(file, metric, arenaId) {
 
 /** Scan a local result line without decoding or copying unrelated values into a result. */
 export function extractBattleScore(line, metric, arenaId) {
-  if (!Object.hasOwn(FIELDS, metric) || !/^[0-9]{1,40}$/.test(arenaId) ||
+  if (typeof metric !== 'string' || (metric !== 'economy' && !Object.hasOwn(FIELDS, metric)) ||
+      typeof arenaId !== 'string' || !/^[0-9]{1,40}$/.test(arenaId) ||
       typeof line !== 'string' || line.length > MAX_LINE) return null;
   const marker = line.indexOf(RESULT_MARKER);
   if (marker < 0) return null;
@@ -67,6 +99,9 @@ export function extractBattleScore(line, metric, arenaId) {
   const stack = [];
   const values = new Map();
   let dataDepth = 0;
+  let currencyDepth = 0;
+  const entries = [];
+  let entry, field, phase;
   let state = 'key';
   let key;
   const take = () => {
@@ -77,6 +112,24 @@ export function extractBattleScore(line, metric, arenaId) {
   if (take() !== '{') return null;
   stack.push('}');
   for (let token; (token = take());) {
+    if (currencyDepth && stack.length === currencyDepth && token === '{') {
+      entry = {};
+      phase = 'key';
+      entries.push(entry);
+    } else if (currencyDepth && stack.length === currencyDepth + 1 && entry) {
+      if (phase === 'key') field = /^['"](amount|subtype)['"]$/.exec(token)?.[1];
+      if (phase === 'value' && field) {
+        if (Object.hasOwn(entry,field)) return null;
+        const end = tokens.lastIndex;
+        if (![',','}'].includes(take())) return null;
+        tokens.lastIndex = end;
+        entry[field] = field === 'subtype' ? /^['"](credits|exp|freeXP)['"]$/.exec(token)?.[1]
+          : Number(/^([0-9]+)L?$/.exec(token)?.[1]);
+      }
+      phase = token === ':' ? 'value' : token === ',' ? 'key' : 'other';
+      if (token === '}') entry = null;
+    }
+    if (currencyDepth === stack.length && token === ']') currencyDepth = 0;
     if (stack.length === 1 || (dataDepth && stack.length === dataDepth)) {
       if (state === 'key' && /^['"][A-Za-z]+['"]$/.test(token)) key = token.slice(1, -1);
       else if (state === 'key') key = null;
@@ -87,6 +140,11 @@ export function extractBattleScore(line, metric, arenaId) {
         if (![',', '}'].includes(take())) return null;
         tokens.lastIndex = next;
         values.set(key, token);
+      }
+      if (metric === 'economy' && state === 'value' && stack.length === dataDepth && key === 'economicCurrency') {
+        if (values.has(key) || token !== '[') return null;
+        values.set(key,true);
+        currencyDepth = dataDepth + 1;
       }
       if (state === 'value' && stack.length === 1 && key === 'data' && token === '{') {
         if (dataDepth || values.has('data')) return null;
@@ -108,7 +166,50 @@ export function extractBattleScore(line, metric, arenaId) {
     /^, builder: (?:[\w]+\.)*BattleResultsMessageBuilder;/.test(line.slice(tokens.lastIndex));
   if (!legacyResult && !currentResult) return null;
   const arena = /^(?:([0-9]{1,40})L?|['"]([0-9]{1,40})['"])$/.exec(values.get('arenaUniqueID') || '');
+  if (metric === 'economy') {
+    const scores = economicValues(entries);
+    return (arena?.[1] || arena?.[2]) === arenaId && Object.keys(scores).length ? scores : null;
+  }
   const raw = /^([0-9]+)L?$/.exec(values.get(FIELDS[metric]) || '');
   const value = raw ? Number(raw[1]) : NaN;
   return (arena?.[1] || arena?.[2]) === arenaId && Number.isSafeInteger(value) ? { [metric]: value } : null;
+}
+
+/** Only explicit, arena-bound personal results in local JSON blocks are eligible.
+ * Encrypted packet streams, team lists and player identities are never submitted.
+ */
+async function extractReplayMeasurements(file, arenaId) {
+  if (typeof arenaId !== 'string' || !/^[0-9]{1,40}$/.test(arenaId) ||
+      file.size < 12 || file.size > 64 * 1024 * 1024) return null;
+  const header = new DataView(await file.slice(0,8).arrayBuffer());
+  if (header.getUint32(0) !== 0x12323411) return null;
+  const count = header.getUint32(4,true);
+  if (!count || count > 16) return null;
+  const scores = {};
+  let offset = 8;
+  for (let index=0;index<count;index++) {
+    if (offset + 4 > file.size) return null;
+    const length = new DataView(await file.slice(offset,offset+4).arrayBuffer()).getUint32(0,true);
+    offset += 4;
+    if (!length || length > 8*1024*1024 || offset+length > file.size) return null;
+    let block;
+    try {
+      const bytes = await file.slice(offset,offset+length).arrayBuffer();
+      block = JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes), (key,value,context) =>
+        key === 'arenaUniqueID' && typeof value === 'number' ? context?.source ?? (Number.isSafeInteger(value)?String(value):null) : value);
+    } catch { return null; }
+    offset += length;
+    if (block?.type !== 'BattleResults' || block.data?.arenaUniqueID !== arenaId) continue;
+    for (const [metric,value] of Object.entries(economicValues(block.data.economicCurrency))) {
+      if (Object.hasOwn(scores,metric) && scores[metric] !== value) return null;
+      scores[metric] = value;
+    }
+    for (const [metric,field] of Object.entries(FIELDS)) {
+      const value = block.data[field];
+      if (!Number.isSafeInteger(value) || value < 0) continue;
+      if (Object.hasOwn(scores,metric) && scores[metric] !== value) return null;
+      scores[metric] = value;
+    }
+  }
+  return Object.keys(scores).length ? scores : null;
 }

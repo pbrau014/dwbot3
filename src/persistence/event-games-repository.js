@@ -1,7 +1,7 @@
 import { inspectOrganizerLogAssignment } from '../application/organizer-log-evidence.js';
 import { matchesCurrentRoundEvidence, commonRoundEvidence, computeRoundAssignmentSha256, readRoundPolicySha256 } from './round-evidence-receipt.js';
 import { fourNightScoringRosterPredicate } from './scoring-roster.js';
-import { inspectRequiredReplay, inspectRequiredScreenshot, inspectRetainedPythonLog } from './physical-evidence-integrity.js';
+import { inspectRequiredReplay, inspectRequiredScreenshot } from './physical-evidence-integrity.js';
 import { readFrozenReplayIntakeAdmission } from './frozen-admission-policy.js';
 import { captureGameOpeningSnapshot, readGameOpeningSnapshot } from './game-opening-snapshot.js';
 import { resolveRoundOpeningAuthority, readClosedRoundOpeningAuthority, matchesRoundOpeningInputs } from './round-opening-authority.js';
@@ -346,11 +346,7 @@ export function createEventGamesRepository({db,adminAudit,artifactsPath}) {
      let receipt=null,reason='required_evidence_integrity_unavailable';
      if(item.id==='replay')receipt=inspectRequiredReplay({db,artifactsPath,submissionId:row.submission_id});
      else if(item.id==='python_log'){
-       // Legacy retained logs must pass physical verification. Score-only
-       // claims are not represented as raw log artifacts.
-       if (!row.evidence_reference?.startsWith('organizer-log:')) {
-        receipt=inspectRetainedPythonLog({db,artifactsPath,submissionId:row.submission_id,expectedSha256:metadata.battle_log_sha256});
-       }
+       // Only an approved, revalidated measurement receipt can clear this blocker below.
      }else if(['personal_score','team_score','detailed_report','credits_xp'].includes(item.id)){
        const result=inspectRequiredScreenshot({db,artifactsPath,eventId,participantId:row.participant_id,
          submissionId:row.submission_id,gameId:row.game_id,category:item.id,scope:policy.scope});
@@ -368,9 +364,9 @@ export function createEventGamesRepository({db,adminAudit,artifactsPath}) {
      if (organizerLog) {
       assignment.organizerLogEvidence = organizerLog;
       const logBlocker = blockers.findIndex(item => item.category === 'python_log');
-      if (organizerLog.original && logBlocker !== -1) {
+      if (organizerLog.verifiedMeasurement && logBlocker !== -1) {
        blockers.splice(logBlocker, 1);
-       physicalEvidence.push(organizerLog.original);
+       physicalEvidence.push({ category: "python_log", kind: "measurement", sha256: organizerLog.sha256, receiptId: organizerLog.receiptId });
        physicalEvidence.sort((left, right) =>
         policy.items.findIndex(item => item.id === left.category) -
         policy.items.findIndex(item => item.id === right.category));

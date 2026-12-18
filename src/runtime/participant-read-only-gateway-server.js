@@ -1,4 +1,5 @@
 import http from 'node:http';
+import { readFile } from 'node:fs/promises';
 import { randomInt } from 'node:crypto';
 
 const MAX_BODY_BYTES = 16 * 1024;
@@ -66,19 +67,44 @@ export async function startParticipantReadOnlyGatewayServer({ gateway, host = '1
     const requestHost = String(request.headers.host || '').toLowerCase();
     if (requestHost !== localHostHeader && !allowed.has(requestHost)) { send(response, 421, { error: 'unexpected_host' }); return; }
     const origin = request.headers.origin;
-    if (origin) { send(response, 403, { error: 'browser_origin_not_allowed' }); return; }
+    const localOrigin = 'http://' + localHostHeader;
+    const browser = ((request.method === 'GET' && ['/reader.js','/reader-log.js','/reader-package.js'].includes(request.url)) ||
+      (request.headers['x-dwbot-reader'] === '1' &&
+      (['/v1/viewer-sessions','/v1/registration-requests','/v1/measurements'].includes(request.url) ||
+        /^\/v1\/events\/[A-Z0-9_-]+\/(screenshot-evidence|replay-submissions)$/.test(request.url)))) &&
+      (origin === localOrigin || [...allowed].some(host => origin === 'https://' + host));
+    if (origin && !browser) { send(response, 403, { error: 'browser_origin_not_allowed' }); return; }
+    if (request.method === 'GET' && ['/reader','/reader.js','/reader-log.js','/reader-package.js'].includes(request.url)) {
+      const script = request.url !== '/reader';
+      try {
+        const data = await readFile(new URL(request.url === '/reader-package.js' ? '../participant-viewer/evidence-recovery.js' :
+          request.url === '/reader-log.js' ? '../participant-viewer/log-score-extract.js' :
+          script ? '../participant-viewer/browser-transport.js' :
+          '../participant-viewer/browser-reader.html', import.meta.url));
+        response.writeHead(200, {
+          'content-type':script ? 'text/javascript; charset=utf-8' : 'text/html; charset=utf-8',
+          'cache-control':'no-store','referrer-policy':'no-referrer','x-content-type-options':'nosniff',
+          'content-security-policy':"default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'unsafe-inline'; frame-ancestors 'none'; form-action 'none'; base-uri 'none'",
+        });
+        response.end(data);
+      } catch { send(response,503,{error:'reader_unavailable'}); }
+      return;
+    }
     let url;
     try { url = new URL(request.url || '/', 'http://127.0.0.1'); }
     catch { send(response, 400, { error: 'invalid_request' }); return; }
     let body = null;
     const replayUpload = request.method === 'POST' && /^\/v1\/events\/[A-Z0-9][A-Z0-9_-]{0,39}\/replay-submissions$/.test(url.pathname);
-    if (request.method === 'POST' && !replayUpload) {
+    if (replayUpload && request.headers['x-dwbot-confirm-replay'] !== 'yes') { send(response,415,{error:'confirm_replay_required'}); return; }
+    const screenshot = request.method === 'POST' && /^\/v1\/events\/[A-Z0-9_-]{1,40}\/screenshot-evidence$/.test(url.pathname);
+    if (request.method === 'POST' && !replayUpload && !screenshot) {
       try { body = await readJson(request); }
       catch (error) { send(response, error.status || 400, { error: error.code || 'invalid_request' }); return; }
     }
     let outcome;
     try {
       outcome = await gateway.dispatch({ method: request.method, pathname: url.pathname, headers: request.headers, body,
+        readScreenshot: screenshot ? () => readBody(request,20*1024*1024) : undefined,
         readReplayPackage: replayUpload ? (maxBytes) => {
           if (request.headers['content-type'] !== 'application/vnd.dwbot.replay-package') {
             throw Object.assign(new Error('Unsupported content type.'), { status: 415 });

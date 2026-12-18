@@ -1,3 +1,4 @@
+import { inspectOrganizerLogAssignment } from '../application/organizer-log-evidence.js';
 import { readGameOpeningSnapshot } from './game-opening-snapshot.js';
 import { randomUUID } from 'node:crypto';
 import { METRIC_CATALOG, isSupportedPrimaryMetric } from '../scoring/metric-catalog.js';
@@ -20,13 +21,16 @@ function checkedTime(value, label) {
   return value;
 }
 
-export function createParticipantManualMetricClaimsRepository({ db, adminAudit = null, simulationMode = false } = {}) {
+export function createParticipantManualMetricClaimsRepository({ db, adminAudit = null, simulationMode = false, artifactsPath } = {}) {
   if (!db || typeof db.prepare !== 'function' || typeof db.exec !== 'function') throw new Error('An open DWBOT manual-metric database is required.');
   const ownership = db.prepare("SELECT s.submission_id, p.discord_user_id FROM submissions s JOIN event_participants ep ON ep.event_id=s.event_id AND ep.participant_id=s.participant_id JOIN participants p ON p.participant_id=s.participant_id WHERE s.submission_id=? AND s.event_id=? AND s.participant_id=? AND p.deletion_state='active'");
   const byIdempotency = db.prepare('SELECT metric_code,value_json,request_hash FROM participant_manual_metric_claims WHERE event_id=? AND participant_id=? AND submission_id=? AND idempotency_key=? ORDER BY metric_code');
   const insert = db.prepare("INSERT INTO participant_manual_metric_claims (claim_id,event_id,participant_id,submission_id,metric_code,value_json,unit,source_kind,evidence_state,actor_identity,reason,request_id,idempotency_key,request_hash,entered_at,source_review_acknowledged) VALUES (?,?,?,?,?,?,?,'participant_entered_claim',?,?,?,?,?,?,?,?)");
 
-  function recordClaims(input = {}) {
+  function recordClaims(input = {}) { return persistClaims(input, false); }
+  function recordReaderClaims(input) { return persistClaims(input, true); }
+
+  function persistClaims(input, fromReader) {
     const eventId = checkedText(input.eventId, ID, 'Event ID');
     const participantId = checkedText(input.participantId, ID, 'Participant ID');
     const submissionId = checkedText(input.submissionId, ID, 'Submission ID');
@@ -35,7 +39,8 @@ export function createParticipantManualMetricClaimsRepository({ db, adminAudit =
     const requestHash = checkedText(input.requestHash, HASH, 'Request hash');
     const owner = ownership.get(submissionId, eventId, participantId);
     const localPrefix = 'pilot:' + eventId + ':';
-    const localIdentity = simulationMode && input.actorIdentity === owner?.discord_user_id &&
+    if (fromReader && (!owner || input.actorIdentity !== owner.discord_user_id)) throw new Error('Reader claim owner mismatch.');
+    const localIdentity = (simulationMode || fromReader) && input.actorIdentity === owner?.discord_user_id &&
       typeof input.actorIdentity === 'string' && input.actorIdentity.startsWith(localPrefix) &&
       ID.test(input.actorIdentity.slice(localPrefix.length)) && input.actorIdentity.length <= 120;
     const actorIdentity = localIdentity ? input.actorIdentity : checkedText(input.actorIdentity, /^\d{17,24}$/, 'Participant identity');
@@ -118,25 +123,26 @@ export function createParticipantManualMetricClaimsRepository({ db, adminAudit =
         opening.snapshot.configurationSha256 !== metadata.reader_opening?.configuration_sha256 ||
         opening.snapshot.primaryMetric !== claim.metric_code ||
         !opening.snapshot.roster.some(member => member.participantId === claim.participant_id)) return null;
-    const matches = db.prepare(`SELECT c.candidate_id AS candidateId, s.submission_id AS submissionId
+    const matches = db.prepare(`SELECT a.game_id,a.submission_id,a.evidence_reference,s.participant_id,
+        r.record_id,f.field_name,f.review_state,f.selected_value_json
       FROM submission_game_assignments a
       JOIN submissions s ON s.submission_id=a.submission_id
       JOIN reconciled_records r ON r.submission_id=s.submission_id
       JOIN reconciled_fields f ON f.record_id=r.record_id
-      JOIN python_log_field_candidates c ON c.candidate_id=f.selected_python_log_candidate_id AND c.submission_id=s.submission_id
-      JOIN evidence_records e ON e.evidence_id=c.evidence_id AND e.submission_id=s.submission_id
       WHERE a.game_id=? AND s.event_id=? AND s.participant_id=? AND s.status='completed'
-        AND r.status IN ('complete','corrected')
+        AND r.status IN ('complete','corrected') AND a.evidence_reference LIKE 'organizer-log:%'
         AND NOT EXISTS (SELECT 1 FROM reconciled_records newer WHERE newer.submission_id=s.submission_id
           AND newer.record_id<>r.record_id AND newer.selected_at>=r.selected_at)
-        AND f.field_name=? AND c.field_code=f.field_name AND c.candidate_status='mapped'
-        AND c.arena_unique_id=? AND c.normalized_value_json=? AND f.selected_value_json=c.normalized_value_json
-        AND c.event_configuration_id=? AND c.event_configuration_sha256=?
-        AND e.evidence_type='participant_python_log' AND e.deletion_state='present' AND e.content_sha256=c.evidence_sha256
-        AND EXISTS (SELECT 1 FROM replay_artifacts replay WHERE replay.submission_id=s.submission_id AND replay.deletion_state='present')
-      LIMIT 2`).all(gameId, claim.event_id, claim.participant_id, claim.metric_code, metadata.reader_arena_id,
-        claim.value_json, opening.snapshot.configurationId, opening.snapshot.configurationSha256);
-    return matches.length === 1 ? { ...matches[0], gameId, snapshotSha256: opening.snapshotSha256 } : null;
+        AND f.field_name=? LIMIT 2`).all(gameId,claim.event_id,claim.participant_id,claim.metric_code);
+    if (matches.length !== 1 || matches[0].selected_value_json !== claim.value_json) return null;
+    const [row] = matches;
+    try {
+      const receipt = inspectOrganizerLogAssignment({db,artifactsPath,eventId:claim.event_id,
+        assignment:{...row,fields:[row]}});
+      if (!receipt?.verifiedMeasurement || receipt.arenaId !== metadata.reader_arena_id ||
+          receipt.metric !== claim.metric_code) return null;
+      return {receiptId:receipt.receiptId,submissionId:row.submission_id,gameId,snapshotSha256:opening.snapshotSha256};
+    } catch { return null; }
   }
 
   function getReaderEvidenceState({ claimId }) {
@@ -149,10 +155,13 @@ export function createParticipantManualMetricClaimsRepository({ db, adminAudit =
     return { verified: Boolean(findVerifiedReaderEvidence(claim, metadata)) };
   }
 
-  function reviewClaim({ claimId, decision, actor, reason, reviewedAt, sourceComparisonReviewed = false } = {}) {
+  function reviewClaim(input) { return persistReview(input, false); }
+  function reviewReaderClaim(input) { return persistReview(input, true); }
+  function persistReview({ claimId, decision, actor, reason, reviewedAt, sourceComparisonReviewed = false } = {}, readerOwner) {
     const localReview = simulationMode && /^windows:[^\u0000-\u001f\u007f]{1,90}$/.test(actor?.identity || '');
-    if (!adminAudit || actor?.role !== 'administrator' || (!localReview && !/^\d{17,24}$/.test(actor.identity || '')) ||
-        (!localReview && !ID.test(actor.participantId || '')) || !ID.test(claimId || '') || !['accepted_for_score','accepted_supplemental','rejected'].includes(decision) ||
+    const ownerReview = readerOwner && !simulationMode && /^windows:[^\u0000-\u001f\u007f]{1,90}$/.test(actor?.identity || '');
+    if (!adminAudit || actor?.role !== 'administrator' || (!ownerReview && !localReview && !/^\d{17,24}$/.test(actor.identity || '')) ||
+        (!ownerReview && !localReview && !ID.test(actor.participantId || '')) || !ID.test(claimId || '') || !['accepted_for_score','accepted_supplemental','rejected'].includes(decision) ||
         typeof reason !== 'string' || !reason.trim() || reason.trim().length > 500 || typeof sourceComparisonReviewed !== 'boolean') throw new Error('Manual metric review request is invalid or unauthorized.');
     checkedTime(reviewedAt, 'Manual metric review time');
     const claim = db.prepare('SELECT c.*,s.event_id AS submission_event_id,s.participant_id AS submission_participant_id,s.status AS submission_status,s.event_metadata_json FROM participant_manual_metric_claims c JOIN submissions s ON s.submission_id=c.submission_id WHERE c.claim_id=?').get(claimId);
@@ -162,7 +171,8 @@ export function createParticipantManualMetricClaimsRepository({ db, adminAudit =
     if (localReview && !claim.actor_identity.startsWith('pilot:' + claim.event_id + ':')) throw new Error('Only local pilot claims can be reviewed in Simulation Mode.');
     const role = db.prepare('SELECT event_role FROM event_participants WHERE event_id=? AND participant_id=?').get(claim.event_id, actor.participantId ?? null);
     const admin = db.prepare("SELECT discord_user_id FROM participants WHERE participant_id=? AND deletion_state='active'").get(actor.participantId ?? null);
-    if (!localReview && (role?.event_role !== 'administrator' || admin?.discord_user_id !== actor.identity)) throw Object.assign(new Error('A verified event administrator is required.'), { code: 'not_authorized' });
+    if (readerOwner && (!ownerReview || !JSON.parse(claim.event_metadata_json).source_types?.includes('participant_log_score'))) throw new Error('Expected a Reader claim.');
+    if (!ownerReview && !localReview && (role?.event_role !== 'administrator' || admin?.discord_user_id !== actor.identity)) throw Object.assign(new Error('A verified event administrator is required.'), { code: 'not_authorized' });
     db.exec('BEGIN IMMEDIATE');
     try {
       const prior = db.prepare('SELECT review_state,reviewer_identity,reviewed_at,reason,source_comparison_reviewed FROM participant_manual_metric_claim_reviews WHERE claim_id=?').get(claimId);
@@ -204,5 +214,5 @@ export function createParticipantManualMetricClaimsRepository({ db, adminAudit =
     return Object.freeze({ claimId,reviewState:decision,reused:false,scoreEligible:decision==='accepted_for_score',sourceComparisonReviewed });
   }
 
-  return Object.freeze({ recordClaims,listForSubmission,listForOperation,listReviewQueue,getReaderEvidenceState,reviewClaim });
+  return Object.freeze({ recordClaims,recordReaderClaims,listForSubmission,listForOperation,listReviewQueue,getReaderEvidenceState,reviewClaim,reviewReaderClaim });
 }

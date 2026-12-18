@@ -45,6 +45,23 @@ export function createReplayEvidenceAuthorizer({ projection, eventGames }) {
   };
 }
 
+export function createDirectReplayIntake({service, submissions}) {
+  async function receive({eventId,participantId,submissionId,gameId,replay}, recovering = false) {
+    const idempotencyKey = 'reader-replay:' + createHash('sha256')
+      .update(JSON.stringify([eventId,participantId,submissionId])).digest('hex');
+    if (recovering && !submissions.findByIdempotencyKey({idempotencyKey})) return null;
+    const result = await service.submitScoreCollection({eventId,participantId,gameId,replay,
+      intakeSource:'participant_viewer',idempotencyKey});
+    const record = submissions.findByIdempotencyKey({idempotencyKey});
+    if (!record || record.submissionId !== result.submissionId || record.eventId !== eventId ||
+        record.participantId !== participantId || record.replaySha256 !== replay.sha256 ||
+        (record.eventMetadata?.occurrence_game_id ?? null) !== gameId) throw new Error('Direct replay receipt mismatch');
+    return {submissionId,gameId,recordId:record.submissionId,receivedAt:record.receivedAt,
+      status:'replay_received',sha256:record.replaySha256,battleLogSha256:null};
+  }
+  return Object.freeze({forwardReplay:receive,reconcileReplay:request => receive(request,true)});
+}
+
 export function createParticipantReplayDelivery({ repository, replayRelay, authorizeEvidence, scoreRelay, clock = Date.now }) {
   const supportsScores = typeof scoreRelay?.forwardScore === 'function';
   const supportsReplays = typeof replayRelay?.forwardReplay === 'function';
@@ -93,7 +110,7 @@ export function createParticipantReplayDelivery({ repository, replayRelay, autho
         const request = { eventCode, participantId, submissionId, gameId, createdAt: claim.createdAt, ...evidence };
         const receipt = evidence.scoreMetrics
           ? await scoreRelay.reconcileScore?.({ ...request, eventId })
-          : await replayRelay.reconcileReplay?.(request);
+          : await replayRelay.reconcileReplay?.({ ...request, eventId });
         if (receipt) {
           repository.saveReceipt({ ...key, receipt });
           return { status: 202, body: { ...receipt, duplicate: true } };
@@ -106,7 +123,7 @@ export function createParticipantReplayDelivery({ repository, replayRelay, autho
     try {
       receipt = evidence.scoreMetrics
         ? await scoreRelay.forwardScore({ ...request, eventId })
-        : await replayRelay.forwardReplay(request);
+        : await replayRelay.forwardReplay({ ...request, eventId });
     } catch (error) {
       // Only the explicit local pre-persistence denial may be recorded as
       // rejected. A generic 403/error, relay timeout or prior pending delivery

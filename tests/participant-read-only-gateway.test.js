@@ -6,17 +6,22 @@ import { createHash, generateKeyPairSync } from 'node:crypto';
 import { createParticipantReadOnlyGateway } from '../src/application/participant-read-only-gateway.js';
 import { createSignedPublicSnapshot, verifySignedPublicSnapshot } from '../src/feed/signed-public-snapshot.js';
 
-function fixture({ signer = null, acceptReplaySubmission = null, sessionStore = null } = {}) {
-  let now = 1_800_000_000_000;
+function fixture({ registration = false, signer = null, acceptReplaySubmission = null, sessionStore = null } = {}) {
+  let now = registration ? Date.now() : 1_800_000_000_000;
   let entropy = 0;
   const audit = [];
   const projections = [];
   const gateway = createParticipantReadOnlyGateway({
-    eventsRepository: { getEventDetails: ({ eventId }) => eventId === 'event-1' ? {
+    participantAccounts: {getActive: ({realm}) => realm === 'NA' ? {} : null},
+    eventsRepository: { findActiveEventByCode: ({eventCode}) => eventCode === 'YOLO-1' ? {eventCode,eventId:'event-1'} : null, getEventDetails: ({ eventId }) => eventId === 'event-1' ? {
       event: { eventId, eventCode: 'YOLO-1', status: 'active' },
-      participants: [{ participantId: 'player-1', eventRole: 'participant', displayName: 'Synthetic Player' }],
+      participants: [{ participantId: 'player-1', eventRole: 'participant', displayName: registration ? 'SyntheticPlayer' : 'Synthetic Player' }],
     } : null },
-    projection: { buildPreview: ({ eventId }) => { projections.push(eventId); return { schemaVersion: 3, view: { pageIds: ['standings'], publicFieldIds: ['overall_standing', 'total_score'] }, event: { eventCode: 'YOLO-1', name: null, format: null, timezone: null, status: null, startsAt: null, endsAt: null }, sourceVersion: 1, dataAsOf: '2026-11-13T12:00:00.000Z', publishedAt: '2026-11-13T12:00:00.000Z', standings: [], schedule: [] }; } },
+    projection: { buildPreview: ({ eventId }) => { projections.push(eventId); return { schemaVersion: registration ? 4 : 3, view: {
+      ...(registration ? {evidenceRequirements:{scope:'tournament_wide',
+        items:['personal_score','team_score','detailed_report','credits_xp','replay','python_log'].map(id=>({id,status:id==='python_log'?'required':'not_collected'})),
+        scoreGames:[{gameId:'game',roundNumber:1,gameNumber:1,logScoreMetric:'damage'}]}} : {}),
+      pageIds: ['standings'], publicFieldIds: ['overall_standing', 'total_score'] }, event: { eventCode: 'YOLO-1', name: null, format: null, timezone: null, status: null, startsAt: null, endsAt: null }, sourceVersion: 1, dataAsOf: '2026-11-13T12:00:00.000Z', publishedAt: '2026-11-13T12:00:00.000Z', standings: [], schedule: [] }; } },
     auditRepository: { append: (entry) => audit.push(entry) },
     signer,
     sessionStore,
@@ -274,4 +279,153 @@ test('an enrolled session survives gateway restart and revocation still holds', 
   } finally {
     db.close();
   }
+});
+
+import { startParticipantReadOnlyGatewayServer } from '../src/runtime/participant-read-only-gateway-server.js';
+import { startParticipantViewer } from '../src/participant-viewer/server.js';
+
+test('direct Reader request, private roster approval and one-use exchange without Discord', async t => {
+  const {gateway, advance} = fixture({registration:true});
+  const server = await startParticipantReadOnlyGatewayServer({gateway});
+  t.after(() => server.close());
+  const reader = await startParticipantViewer({gatewayUrl:'https://reader.example.test',eventCode:'YOLO-1',
+    fetchImpl:(url,init)=>fetch(server.baseUrl + new URL(url).pathname,init)});
+  t.after(() => reader.close());
+  const post = (path,body) => fetch(reader.origin + '/api/' + path, {method:'POST',
+    headers:{'content-type':'application/json','x-dwbot-viewer-launch-token':reader.launchUrl.split('#launch=')[1]},
+    body:JSON.stringify(body)});
+  const request = {name:'SyntheticPlayer',realm:'NA',eventCode:'YOLO-1'};
+  const actor = {role:'administrator',identity:'local'};
+  assert.equal((await post('registration-requests',{...request,participantId:'player-1'})).status,400);
+  for (let i=0;i<2;i++) {
+    const response = await post('registration-requests',request);
+    assert.equal(response.status,202);
+    assert.deepEqual(await response.json(),{status:'received'});
+  }
+  assert.equal(gateway.getStatus().activeSessionCount,0);
+  assert.throws(() => gateway.listRegistrations({role:'participant'}));
+  const pending = gateway.listRegistrations(actor);
+  assert.equal(pending.length,1);
+  const [{id,candidates}] = pending;
+  assert.equal(candidates[0].match,true);
+  await assert.rejects(gateway.decideRegistration(actor,{id,participantId:'unknown'}));
+  const decision = {id,participantId:'player-1'};
+  const invite = await gateway.decideRegistration(actor,decision);
+  await assert.rejects(gateway.decideRegistration(actor,decision));
+  const exchange = {eventCode:request.eventCode,code:invite.code};
+  const connected = await post('exchange',exchange);
+  assert.equal(connected.status,201);
+  assert.equal((await connected.json()).snapshot.event.eventCode,request.eventCode);
+  assert.equal((await post('exchange',exchange)).status,403);
+  await post('registration-requests',request);
+  advance(31*60_000);
+  assert.deepEqual(gateway.listRegistrations(actor),[]);
+});
+
+import { createServer } from 'node:http';
+import { existsSync } from 'node:fs';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+const browser = process.env.DWBOT_TEST_BROWSER || [
+  'C:/Program Files/Google/Chrome/Application/chrome.exe',
+  'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
+].find(existsSync);
+
+test('browser-only Reader registers, redeems, verifies signed standings, rejects tampering and disconnects', {
+  skip: browser ? false : 'Set DWBOT_TEST_BROWSER to run Chromium',
+},async t => {
+  const {publicKey,privateKey} = generateKeyPairSync('ed25519');
+  const publicDer = publicKey.export({type:'spki',format:'der'});
+  const keyId = createHash('sha256').update(publicDer).digest('hex').slice(0,24);
+  let sequence = 0;
+  let received;
+  const {gateway} = fixture({registration:true,acceptReplaySubmission:async request => {
+    const bytes = await request.readReplayPackage(4096);
+    received = JSON.parse(bytes.subarray(12).toString());
+    return {status:202,body:{status:'score_received',submissionId:request.submissionId,
+      gameId:request.gameId,scoreMetrics:received.scoreMetrics}};
+  },signer:{sign:snapshot =>
+    createSignedPublicSnapshot(snapshot,{privateKey,keyId,updateSequence:++sequence})}});
+  const server = await startParticipantReadOnlyGatewayServer({gateway});
+  t.after(() => server.close());
+  const foreign = await fetch(server.baseUrl+'/v1/registration-requests',{method:'POST',
+    headers:{origin:'https://foreign.example','x-dwbot-reader':'1','content-type':'application/json'},body:'{}'});
+  assert.equal(foreign.status,403);
+  const actor = {role:'administrator',identity:'test-owner'};
+  // A loopback test proxy appends the UI driver only to the test browser's script.
+  const proxy = createServer(async (req,res) => {
+    try {
+      if (req.url === '/approve') {
+        const [request] = gateway.listRegistrations(actor);
+        const invite = await gateway.decideRegistration(actor,{id:request.id,participantId:'player-1'});
+        res.end(invite.code);
+        return;
+      }
+      const headers = {...req.headers};
+      delete headers["accept-encoding"];
+      delete headers.host;
+      if (headers.origin) headers.origin = server.baseUrl;
+      const response = await fetch(server.baseUrl+req.url,{method:req.method,headers,
+        ...(req.method==='POST'?{body:req,duplex:'half'}:{})});
+      let content = await response.text();
+      if (req.url === '/reader.js') content += '\n' + drive.toString() + '\ndrive().catch(e=>document.getElementById("status").textContent=e.name);';
+      if (req.url.endsWith('/snapshot') && sequence === 2) {
+        const body = JSON.parse(content);
+        body.signedSnapshot.snapshot.sourceVersion++;
+        content = JSON.stringify(body);
+      }
+      res.writeHead(response.status,{'content-type':response.headers.get('content-type'),
+        'content-security-policy':response.headers.get('content-security-policy')});
+      res.end(content);
+    } catch { res.writeHead(500).end(); }
+  });
+  async function drive() {
+    const el = id => document.getElementById(id);
+    el('status').textContent='Browser script started';
+    for (let i=0;!el('register').onsubmit && i<100;i++) await new Promise(r=>setTimeout(r,10));
+    el('event').value='YOLO-1';
+    el('name').value='SyntheticPlayer';
+    await el('register').onsubmit({preventDefault(){}});
+    if (!el('status').textContent.includes('Request sent')) return;
+    el('code').value = await (await fetch('/approve')).text();
+    await el('connect').onsubmit({preventDefault(){}});
+    if (!el('status').textContent.includes('Verified update 1')) return;
+    if (el('measurement').hidden) return;
+    const transfer = new DataTransfer();
+    transfer.items.add(new File(["private-machine\n[SysMessagesFactory] Got message: {'type':'BattleResults','data':{'arenaUniqueID':42,'damage':300,'economicCurrency':[{'subtype':'exp','amount':72}],'account':'private-name'}}"],'python.log'));
+    el('file').files=transfer.files;
+    el('arena').value='42';
+    await el('measurement').onsubmit({preventDefault(){}});
+    if (!el('preview').textContent.includes('Ship XP 72')) return;
+    await el('submit-score').onclick();
+    if (!el('preview').textContent.includes('Received for review')) return;
+    await el('refresh').onclick();
+    if (!el('status').textContent.includes('Unable to verify')) return;
+    window.dispatchEvent(new Event('online'));
+    for (let i=0;i<60 && el('refresh').disabled;i++) await new Promise(resolve=>setTimeout(resolve,50));
+    if (!el('status').textContent.includes('Verified update 3')) return;
+    await el('leave').onclick();
+    if (el('status').textContent === 'Disconnected.') document.body.dataset.test='passed';
+  }
+  await new Promise(resolve=>proxy.listen(0,'127.0.0.1',resolve));
+  t.after(()=>proxy.close());
+  const profile = await mkdtemp(join(tmpdir(),'dwbot-browser-reader-'));
+  t.after(()=>rm(profile,{recursive:true,force:true,maxRetries:10,retryDelay:100}));
+  const {stdout} = await promisify(execFile)(browser,[
+    '--headless','--disable-background-networking','--no-first-run','--no-default-browser-check',
+    '--disable-component-update','--disable-sync','--disable-extensions','--disable-gpu',
+    '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1','--user-data-dir='+profile,
+    '--virtual-time-budget=8000','--dump-dom','http://127.0.0.1:'+proxy.address().port+'/reader#key='+encodeURIComponent(publicDer.toString('base64')),
+  ],{timeout:30000,windowsHide:true});
+  assert.ok(stdout.includes('data-test="passed"'),stdout.match(/id="status"[^>]*>([^<]+)/)?.[1] || 'Reader did not start');
+  assert.equal(sequence,3);
+  assert.deepEqual(received.scoreMetrics,{damage:300});
+  assert.equal(received.battleLogLength,0);
+  assert.equal(received.arenaId,'42');
+  assert.doesNotMatch(JSON.stringify(received),/private-machine|private-name|python\.log/);
+  assert.equal(gateway.getStatus().activeSessionCount,0);
 });

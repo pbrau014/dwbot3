@@ -21,7 +21,7 @@ export function createParticipantViewerPackageExportService({ eventsRepository, 
     if (!details || !['scheduled', 'active', 'paused', 'closed', 'archived'].includes(details.event?.status)) throw new Error('Participant viewer packages require a configured readable event.');
     if (!EVENT_CODE.test(details.event.eventCode || '')) throw new Error('The event does not have a valid public event code.');
     const signingTrust = typeof signer?.getPublicKey === 'function' ? await signer.getPublicKey() : null;
-    const publicGatewayUrl = await readyGatewayUrl(gatewayUrl, getGatewayStatus);
+    const publicGatewayUrl = await readyGatewayUrl(typeof gatewayUrl === 'function' ? gatewayUrl() : gatewayUrl, getGatewayStatus);
     if (!signingTrust && !publicGatewayUrl) throw new Error('A protected event signing key or a fully verified participant gateway is required before building the viewer package.');
     let initialSnapshotEnvelope = null;
     let initialSnapshotSha256 = null;
@@ -105,6 +105,7 @@ async function readyGatewayUrl(value, getStatus) {
   if (status?.state !== 'ready' || status?.routeState !== 'ready' || typeof value !== 'string') return null;
   let url;
   try { url = new URL(value); } catch { return null; }
-  if (url.protocol !== 'https:' || url.username || url.password || url.pathname !== '/' || url.search || url.hash || url.port) return null;
+  if (url.protocol !== 'https:' || url.username || url.password || url.pathname !== '/' || url.search || url.hash ||
+      ((url.port || status.routeHost) && status.routeHost !== url.host)) return null;
   return url.origin;
 }

@@ -130,12 +130,67 @@ export function paintPilotProgress(root, { issues, accepted, workspaceReady, app
   action.disabled = busy;
 }
 
+export function communicationControl(request, initial) {
+  const section = document.createElement('section');
+  const label = document.createElement('label');
+  const select = document.createElement('select');
+  select.id = 'communication-mode';
+  label.textContent = 'Communication mode';
+  label.append(select);
+  const modes = new Map([
+    ['hybrid','Hybrid (Discord and tunnel)'], ['tunnel','Tunnel only'],
+    ['discord','Discord only'], ['offline','Offline (local only)'],
+  ]);
+  for (const [value,text] of modes) {
+    const option = document.createElement('option');
+    option.value = value;
+    option.textContent = text;
+    select.append(option);
+  }
+  const save = document.createElement('button');
+  save.type = 'button';
+  save.textContent = 'Save communication mode';
+  save.className = 'button secondary';
+  const message = document.createElement('p');
+  message.setAttribute('role','status');
+  section.append(label,save,message);
+  let state;
+  function paint(next) {
+    state = next;
+    if (!modes.has(state?.activeMode) || !modes.has(state?.mode)) {
+      message.textContent = 'Could not read the active mode. Reopen settings to retry.';
+      select.disabled = save.disabled = true;
+      return;
+    }
+    select.value = state.mode;
+    select.disabled = save.disabled = false;
+    message.textContent = 'Active mode: ' + modes.get(state.activeMode) + '. ' +
+      (state.restartRequired ? 'Restart DWBot to apply ' + modes.get(state.mode) + '. Current connections remain active until restart.'
+        : 'Mode changes take effect after restarting DWBot.');
+  }
+  paint(initial);
+  save.onclick = async () => {
+    if (save.disabled) return;
+    select.disabled = save.disabled = true;
+    try {
+      paint(await request('/api/setup/communication-mode', {method:'POST',
+        body:JSON.stringify({mode:select.value,revision:state.revision})}));
+    } catch {
+      message.textContent = 'Save could not be confirmed. Reopen settings to check the current mode.';
+    }
+  };
+  return section;
+}
+
 export async function mountPilotSetup(options) {
   const {root,request,initialState}=options;
   const preferencesPath = '/api/setup/application-preferences';
   async function showApplicationSettings(returnToOrganizer = null, draftDefaults = null) {
     const returningToOrganizer = typeof returnToOrganizer === 'function' && returnToOrganizer !== choose;
     let preferences = await request(preferencesPath);
+    const mode = await request('/api/setup/communication-mode').catch(() => null);
+    const discordEnabled = !['offline','tunnel'].includes(mode?.activeMode);
+    const communication = communicationControl(request,mode);
     const heading = document.createElement('h1');
     heading.textContent = 'DWBOT application settings';
     heading.tabIndex = -1;
@@ -191,14 +246,14 @@ export async function mountPilotSetup(options) {
     legend.textContent = 'What evidence would you like to collect?';
     const evidenceHelp = document.createElement('p');
     evidenceHelp.className = 'help';
-    evidenceHelp.textContent = 'Select at least one evidence type. Local python.log reports supply score candidates; screenshots support manual review. Full log uploads are unavailable. Automated OCR and replay score extraction remain on hold.';
+    evidenceHelp.textContent = 'Select at least one evidence type. The Reader extracts battle measurements locally. Only the confirmed score and battle reference are submitted. Screenshots support manual review. Automated OCR and replay score extraction remain on hold.';
     evidenceGroup.append(legend, evidenceHelp);
     const evidenceInputs = new Map();
     for (const [key, name] of EVIDENCE) {
       const label = document.createElement('label');
       const input = document.createElement('input'); input.type = 'checkbox'; input.name = key;
       input.setAttribute('form', form.id);
-      label.append(input,document.createTextNode(key === 'python_log' ? 'python.log report · used for log-derived scoring' : 'Screenshot attachment · ' + name));
+      label.append(input,document.createTextNode(key === 'python_log' ? 'Verified battle measurement from local python.log' : 'Screenshot attachment · ' + name));
       evidenceGroup.append(label); evidenceInputs.set(key,input);
     }
     function paintDataPreferences() {
@@ -520,7 +575,7 @@ export async function mountPilotSetup(options) {
       }
     };
     discord.append(workspaceHeading,workspaceStatus,channels,editWorkspace,workspaceForm);
-    void refreshWorkspace().catch(()=>{workspaceStatus.textContent='Could not load the saved Discord workspace. Refresh application settings to retry.';});
+    if (discordEnabled) void refreshWorkspace().catch(()=>{workspaceStatus.textContent='Could not load the saved Discord workspace. Refresh application settings to retry.';});
     const storage = document.createElement('section'); storage.className = 'application-backup-status';
     const storageHeading = document.createElement('h3');
     storageHeading.textContent = 'Automatic local protection';
@@ -551,7 +606,12 @@ export async function mountPilotSetup(options) {
     if (typeof options.attachMaintenance === 'function') retentionSettings.append(maintenance);
     dataSettings.append(retentionSettings,evidenceGroup);
     options.parkMaintenance?.();
-    root.replaceChildren(heading,readiness,discord,dataSettings,usage,form);
+    root.replaceChildren(heading,communication,readiness,discord,dataSettings,usage,form);
+    if (!discordEnabled) {
+      const note = document.createElement('p');
+      note.textContent = 'Discord is disabled in the active mode.';
+      discord.replaceChildren(note);
+    }
     options.attachMaintenance?.(maintenance);
     if (typeof options.attachMaintenance === 'function') { heading.focus(); globalThis.window?.addEventListener('beforeunload',warnUnsavedDefaults); }
     let releaseSection = null;
@@ -608,7 +668,7 @@ export async function mountPilotSetup(options) {
       for (const check of readinessState.checks) {
         const item = document.createElement('li'); item.dataset.state = check.status;
         const title = document.createElement('strong');
-        title.textContent = `${check.label}: ${check.status === 'ready' ? 'Ready' : check.status === 'blocked' ? 'Needs attention' : 'Pending'}`;
+        title.textContent = `${check.label}: ${check.status === 'ready' ? 'Ready' : check.status === 'not_applicable' ? 'Not applicable' : check.status === 'blocked' ? 'Needs attention' : 'Pending'}`;
         item.append(title);
         if (check.detail) {
           const detail = document.createElement('p'); detail.textContent = check.detail; item.append(detail);
@@ -676,7 +736,7 @@ export async function mountPilotSetup(options) {
       checkWorkspace.disabled = !verifiedDiscordCredential;
       prepareWorkspace.disabled = !verifiedDiscordCredential;
     }
-    await refreshDiscordStatus().catch(() => {
+    if (discordEnabled) await refreshDiscordStatus().catch(() => {
       discordStatus.textContent = 'Could not read Discord credential status. Reopen application settings to retry.';
       checkWorkspace.disabled = true;
       prepareWorkspace.disabled = true;

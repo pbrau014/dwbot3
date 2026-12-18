@@ -247,3 +247,34 @@ test('shared frozen admission resolver reads actual migrated opening and rejects
     assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(),[]);
   });
 });
+
+import { createParticipantReadOnlyGateway } from '../src/application/participant-read-only-gateway.js';
+import { startParticipantReadOnlyGatewayServer } from '../src/runtime/participant-read-only-gateway-server.js';
+
+test('tunnel accepts only confirmed required screenshots and deduplicates retries', async () => {
+  await withScreenshotFixture(async ({opened,service}) => {
+    const gateway = createParticipantReadOnlyGateway({
+      eventsRepository:opened.repositories.events, auditRepository:{append(){}},
+      projection:{buildPreview:()=>({view:{evidenceRequirements:{scope:'tournament_wide',items:eventEvidenceItems}}})},
+      getRouteStatus:()=>({state:'ready',routeState:'ready'}),acceptScreenshot:input=>service.submit(input)
+    });
+    const invite = await gateway.issueInvite({actor:{role:'administrator',identity:'owner'},eventId:'e1',participantId:'p1'});
+    const session = await gateway.exchangeViewerCode({eventCode:invite.eventCode,code:invite.code});
+    const server = await startParticipantReadOnlyGatewayServer({gateway});
+    try {
+      const image = syntheticPng(640,480);
+      const send = (kind,ack='true',body=image) => fetch(server.baseUrl+'/v1/events/SYN1/screenshot-evidence',{
+        method:'POST',body,headers:{authorization:'Bearer '+session.token,'content-type':'image/png',
+          'x-dwbot-private-evidence-ack':ack,'x-dwbot-screenshot-kind':kind,'x-dwbot-idempotency-key':'upload-synthetic-0099'}
+      });
+      assert.equal((await send('personal_score')).status,403);
+      assert.equal((await send('credits_xp','false')).status,403);
+      assert.ok((await send('credits_xp','true',Buffer.from('invalid'))).status >= 400);
+      for (let i=0;i<2;i++) {
+        const response = await send('credits_xp');
+        assert.equal(response.status,202);
+        assert.equal((await response.json()).sha256,createHash('sha256').update(image).digest('hex'));
+      }
+    } finally { await server.close(); }
+  });
+});

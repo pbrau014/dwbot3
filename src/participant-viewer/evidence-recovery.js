@@ -1,4 +1,4 @@
-const DB_NAME = 'dwbot-participant-evidence-v1';
+const DB_NAME = 'dwbot-participant-scores-only-v3';
 const STORE_NAME = 'pendingEvidence';
 const MAX_REPLAY_BYTES = 64 * 1024 * 1024;
 const MAX_LOG_BYTES = 16 * 1024 * 1024;

@@ -76,6 +76,13 @@
       </section>
       <form id="access-form" hidden>
         <label for="event-code">Selected tournament code</label><input id="event-code" autocomplete="off" maxlength="40" readonly>
+        <details>
+          <summary>Request an invitation</summary>
+          <p>Enter your game name and realm for organizer review. These details are separate from battle measurements. Requests expire in 30 minutes or when the organizer restarts.</p>
+          <label>Game name <input id="registration-name" maxlength="40" autocomplete="off"></label>
+          <label>Realm <select id="registration-realm"><option>NA</option><option>EU</option><option>ASIA</option></select></label>
+          <button type="button" id="registration-request">Request review</button>
+        </details>
         <label for="viewer-code">One-use code from your tournament administrator</label><input id="viewer-code" autocomplete="off" spellcheck="false" maxlength="64" aria-describedby="status">
         <button type="submit">Connect to tournament</button>
       </form>
@@ -201,7 +208,7 @@
       </section>
       <section class="card replay-upload-card" hidden aria-labelledby="replay-upload-title">
         <div class="section-heading"><div><p class="eyebrow">YOUR BATTLE RESULT</p><h2 id="replay-upload-title">Send allowed battle evidence</h2></div></div>
-        <p>Select your World of Warships installation folder to find an allowed replay. Use the separate screenshot section for result screen images.</p>
+        <p>Choose a local replay or python.log to extract a score. Your log stays local. You can separately confirm sending a complete replay or a required screenshot.</p>
         <p class="hint">Full battle logs are not accepted. Use the private score form when available for your event.</p>
         <aside class="score-evidence-warning" role="note" aria-labelledby="score-evidence-warning-title">
           <h3 id="score-evidence-warning-title">Important: enter each reward value separately</h3>
@@ -223,7 +230,7 @@
             <label>Game <select id="first-log-score-game" required><option value="">Choose a game</option></select></label>
             <p>The log stays on this computer. Check the extracted value before sending it for review.</p>
             <label>Battle ID <input id="first-log-score-arena" inputmode="numeric" pattern="[0-9]{1,40}" required></label>
-            <label>Local battle log <input id="first-log-score-file" type="file" accept=".log" required></label>
+            <label>Local battle log or replay <input id="first-log-score-file" type="file" accept=".log,.wowsreplay" required></label>
             <button type="submit">Find score</button>
             <button id="first-log-score-send" type="button" disabled>Send reviewed value</button>
             <p id="first-log-score-status" role="status"></p>
@@ -244,10 +251,10 @@
           <button id="screenshot-evidence-send" type="submit">Send screenshot privately</button>
         </form>
         <p id="screenshot-evidence-status" class="status" role="status" aria-live="polite">Sign in to send screenshot evidence.</p>
-        <p id="screenshot-evidence-help" class="hint">The receipt confirms delivery to the private Discord intake. An administrator reviews the saved evidence separately. Uploading a screenshot does not by itself enter or verify a score.</p>
+        <p id="screenshot-evidence-help" class="hint">The receipt confirms delivery to the organizer. An administrator reviews the saved evidence separately. Uploading a screenshot does not by itself enter or verify a score.</p>
       </section>
         <div class="actions replay-actions">
-          <button id="choose-replay" type="button" disabled>Find allowed replay and send</button>
+          <button id="choose-replay" type="button" disabled>Select replay for organizer parsing</button>
           <button id="copy-replay-instructions" class="quiet" type="button" disabled>Copy instructions</button>
           <button id="copy-replay-receipt" class="quiet" type="button" hidden>Copy submission receipt</button>
         </div>
@@ -265,7 +272,6 @@
         </section>
         <section class="next-steps" aria-labelledby="replay-next-steps-title">
           <h3 id="replay-next-steps-title">What to do next</h3>
-          <p>Choose the game installation folder when prompted. If the checklist allows a replay, the viewer selects the newest <code>.wowsreplay</code> file for evidence; replay score extraction is on hold. To send a score, choose your local <code>python.log</code> in the private score form above, enter the battle ID, and check the extracted value. Your original log stays in the game folder; the Reader removes older saved upload copies and sends only the configured Damage or Kills value for review. Use the separate screenshot section for each Required or Optional screenshot; it sends the original privately for administrator review. The owner’s DWBOT stores submitted evidence locally.</p>
           <label for="replay-instructions">Submission instructions</label>
           <textarea id="replay-instructions" class="copy-text" readonly aria-label="Replay submission instructions to copy"></textarea>
         </section>

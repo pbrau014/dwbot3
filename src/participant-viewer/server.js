@@ -120,8 +120,7 @@ export async function startParticipantViewer({ gatewayUrl = null, eventCode = nu
   if (typeof protocolV1Enabled !== 'boolean' || typeof protocolV1ClientFactory !== 'function') throw new Error('Participant protocol-v1 configuration is invalid.');
   if (replayOutbox !== null && (typeof replayOutbox.enqueue !== 'function' || typeof replayOutbox.saveReceipt !== 'function' ||
       typeof replayOutbox.listPending !== 'function' || typeof replayOutbox.readPackage !== 'function' || typeof replayOutbox.lookup !== 'function' || typeof replayOutbox.clearPending !== 'function')) throw new Error('Participant replay outbox is invalid.');
-  if (replayOutboxDirectory !== null) replayOutbox ||= createParticipantReplayDiskOutbox({ directory: replayOutboxDirectory });
-  if (typeof replayOutbox?.purgeLegacyRawLogs === 'function') await replayOutbox.purgeLegacyRawLogs();
+  if (replayOutboxDirectory !== null) replayOutbox ||= createParticipantReplayDiskOutbox({ directory: path.join(replayOutboxDirectory, 'confirmed-evidence-v3') });
   if (!Number.isSafeInteger(maxReplayBytes) || maxReplayBytes < 5 || maxReplayBytes > 64 * 1024 * 1024) throw new Error('Participant replay upload limit is invalid.');
   if (!Number.isSafeInteger(maxScreenshotBytes) || maxScreenshotBytes < 1024 || maxScreenshotBytes > MAX_SCREENSHOT_EVIDENCE_BYTES) throw new Error('Participant screenshot upload limit is invalid.');
   const hasSignedUpdateTrust = typeof snapshotPublicKeyPem === 'string' && typeof snapshotKeyId === 'string';
@@ -432,13 +431,28 @@ export async function startParticipantViewer({ gatewayUrl = null, eventCode = nu
   }
   async function forwardReplay({ replay, battleLog, submissionId, gameId = null, scoreMetrics, arenaId }) {
     if (!session || session.expiresAt <= Date.now()) { session = null; throw new Error('viewer_session_expired'); }
-    const packageBytes = encodeReplaySubmissionPackage({ replay, battleLog, gameId, scoreMetrics, arenaId });
-    const activeRoot = getRoot(session.eventCode); if (!activeRoot) throw new Error('event_feed_unavailable');
-    const response = await fetchImpl(activeRoot + '/v1/events/' + encodeURIComponent(session.eventCode) + '/replay-submissions', {
-      method: 'POST', redirect: 'error', signal: AbortSignal.timeout(135_000),
-      headers: { authorization: 'Bearer ' + session.token, 'content-type': 'application/vnd.dwbot.replay-package',
-        'x-dwbot-idempotency-key': submissionId, ...(gameId?{'x-dwbot-occurrence-id':gameId}:{}) },
-      body: packageBytes,
+    if (replay && !battleLog && !scoreMetrics) {
+      const root = getRoot(session.eventCode);
+      const response = await fetchImpl(root + '/v1/events/' + session.eventCode + '/replay-submissions',{
+        method:'POST',redirect:'error',signal:AbortSignal.timeout(135000),
+        headers:{authorization:'Bearer '+session.token,'content-type':'application/vnd.dwbot.replay-package',
+          'x-dwbot-confirm-replay':'yes','x-dwbot-idempotency-key':submissionId,...(gameId?{'x-dwbot-occurrence-id':gameId}:{})},
+        body:encodeReplaySubmissionPackage({replay:{filename:'battle.wowsreplay',bytes:replay.bytes},gameId}),
+      });
+      const result = await boundedJson(response,8192);
+      if (!response.ok || result.status !== 'replay_received' || result.submissionId !== submissionId ||
+          result.gameId !== gameId || result.sha256 !== replay.sha256 || result.battleLogSha256 !== null ||
+          !/^[a-f0-9-]{36}$/.test(result.recordId) || !Number.isFinite(Date.parse(result.receivedAt))) throw Error('invalid_replay_receipt');
+      return result;
+    }
+    if (replay || battleLog || !scoreMetrics || Object.keys(scoreMetrics).length !== 1) throw Error('files_not_allowed');
+    const [metric] = Object.keys(scoreMetrics);
+    const activeRoot = getRoot(session.eventCode);
+    if (!activeRoot) throw Error('event_feed_unavailable');
+    const response = await fetchImpl(activeRoot + '/v1/measurements', {
+      method:'POST',redirect:'error',signal:AbortSignal.timeout(30000),
+      headers:{authorization:'Bearer '+session.token,'content-type':'application/json'},
+      body:JSON.stringify({eventCode:session.eventCode,submissionId,gameId,arenaId,metric,value:scoreMetrics[metric]}),
     });
     const result = await boundedJson(response, 8192);
     if (!response.ok) throw Object.assign(new Error(result.error || 'replay_upload_failed'), {
@@ -447,33 +461,27 @@ export async function startParticipantViewer({ gatewayUrl = null, eventCode = nu
         scoreRejection: { status: result.status, error: result.error, submissionId, gameId },
       } : {}),
     });
-    const expectedReplayHash = replay ? createHash('sha256').update(replay.bytes).digest('hex') : null;
-    const expectedLogHash = battleLog ? createHash('sha256').update(battleLog.bytes).digest('hex') : null;
-    const scoreMatches = scoreMetrics && result.gameId === gameId &&
-      JSON.stringify(result.scoreMetrics) === JSON.stringify(scoreMetrics);
     const receivedAt = typeof result.receivedAt === 'string' ? Date.parse(result.receivedAt) : NaN;
-    const validDestination = scoreMetrics
-      ? result.status === 'score_received'
-      : result.status === 'forwarded' && /^\d{17,24}$/.test(result.discordMessageId || '');
-    if (result.submissionId !== submissionId || !validDestination || result.sha256 !== expectedReplayHash || result.battleLogSha256 !== expectedLogHash ||
-        (scoreMetrics ? !scoreMatches : !expectedReplayHash && !expectedLogHash) ||
+    if (result.submissionId !== submissionId || result.status !== 'score_received' || result.gameId !== gameId ||
+        result.sha256 != null || result.battleLogSha256 != null || JSON.stringify(result.scoreMetrics) !== JSON.stringify(scoreMetrics) ||
         !Number.isFinite(receivedAt) || new Date(receivedAt).toISOString() !== result.receivedAt) throw new Error('replay_upload_receipt_invalid');
     return result;
   }
   async function forwardScreenshot({ bytes, filename, declaredMediaType, screenshotKind, privacyAcknowledged, uploadId, gameId = null, relatedSubmissionId }) {
     if (!session || session.expiresAt <= Date.now()) { session = null; throw new Error('viewer_session_expired'); }
-    const packageBytes = encodeScreenshotEvidencePackage({ bytes, filename, declaredMediaType, screenshotKind, privacyAcknowledged, maxBytes: maxScreenshotBytes });
+    const policy = lastSnapshot?.snapshot?.view?.evidenceRequirements;
+    const items = policy?.scope === 'per_occurrence_override' ? policy.occurrences?.find(g=>g.gameId===gameId)?.items : policy?.items;
+    if (!privacyAcknowledged || !items?.some(item=>item.id===screenshotKind && item.status==='required')) throw Error('Required screenshot only');
     const activeRoot = getRoot(session.eventCode); if (!activeRoot) throw new Error('event_feed_unavailable');
     const response = await fetchImpl(activeRoot + '/v1/events/' + encodeURIComponent(session.eventCode) + '/screenshot-evidence', {
       method: 'POST', redirect: 'error', signal: AbortSignal.timeout(45_000),
-      headers: { authorization: 'Bearer ' + session.token, 'content-type': 'application/vnd.dwbot.screenshot-package',
+      headers: { authorization: 'Bearer ' + session.token, 'content-type':declaredMediaType,'x-dwbot-private-evidence-ack':'true',
         'x-dwbot-screenshot-kind': screenshotKind, 'x-dwbot-idempotency-key': uploadId,
-        'x-dwbot-related-submission-id': relatedSubmissionId, ...(gameId?{'x-dwbot-occurrence-id':gameId}:{}) }, body: packageBytes,
+        'x-dwbot-related-submission-id': relatedSubmissionId, ...(gameId?{'x-dwbot-occurrence-id':gameId}:{}) }, body: bytes,
     });
     const result = await boundedJson(response, 8192);
     if (!response.ok) throw Object.assign(new Error(result.error || 'screenshot_upload_failed'), { status: response.status });
-    if (result.uploadId !== uploadId || result.status !== 'forwarded' || result.sha256 !== createHash('sha256').update(bytes).digest('hex') ||
-        !/^\d{17,24}$/.test(result.discordMessageId || '')) throw new Error('screenshot_upload_receipt_invalid');
+    if (result.uploadId !== uploadId || result.status !== 'review_required' || result.sha256 !== createHash('sha256').update(bytes).digest('hex')) throw new Error('screenshot_upload_receipt_invalid');
     return result;
   }
   server = http.createServer({ headersTimeout: 15000, requestTimeout: 120000 }, async (request, response) => {
@@ -530,7 +538,9 @@ export async function startParticipantViewer({ gatewayUrl = null, eventCode = nu
     }
     const optedInReplayUpload = request.method === 'POST' && url.pathname === '/api/replay-submissions' &&
       session?.replayUploadAvailable === true;
-    if (isReadOnlyWriteRoute(url.pathname) && !optedInReplayUpload) {
+    const optedInScreenshot = request.method === 'POST' && url.pathname === '/api/screenshot-evidence' &&
+      session?.replayUploadAvailable && request.headers['x-dwbot-private-evidence-ack'] === 'true';
+    if (isReadOnlyWriteRoute(url.pathname) && !optedInReplayUpload && !optedInScreenshot) {
       send(response, 409, { error: 'participant_write_operations_use_discord' }); return;
     }
     if (url.pathname === '/api/diagnostics/export' && request.method === 'GET') {
@@ -862,6 +872,26 @@ export async function startParticipantViewer({ gatewayUrl = null, eventCode = nu
       } catch (error) { send(response, error?.status === 409 ? 409 : 400, { error: error?.status === 409 ? error.message : 'signed_update_invalid_or_untrusted' }); }
       return;
     }
+    if (url.pathname === '/api/registration-requests' && request.method === 'POST') {
+      if (!PARTICIPANT_LIVE_GATEWAY_ENABLED || !secretMatches(request.headers['x-dwbot-viewer-launch-token'], launchToken)) {
+        send(response,403,{error:'registration_disabled'}); return;
+      }
+      try {
+        const body = await readBody(request);
+        if (!exactKeys(body,['eventCode','name','realm']) || !safeEventCode(body.eventCode) ||
+            typeof body.name !== 'string' || !/^[a-zA-Z0-9_]{1,40}$/.test(body.name) ||
+            !['NA','EU','ASIA'].includes(body.realm)) {
+          send(response,400,{error:'invalid_registration'}); return;
+        }
+        const target = getRoot(body.eventCode);
+        if (!target) { send(response,404,{error:'event_gateway_not_configured'}); return; }
+        const reply = await feedRequest(target + '/v1/registration-requests', {
+          method:'POST', headers:{'content-type':'application/json'}, body:JSON.stringify(body)});
+        if (reply.status !== 'received') throw new Error('Registration unavailable');
+        send(response,202,{status:'received'});
+      } catch { send(response,502,{error:'registration_unavailable'}); }
+      return;
+    }
     if (url.pathname === '/api/exchange' && request.method === 'POST') {
       if (!PARTICIPANT_LIVE_GATEWAY_ENABLED) { send(response, 409, { error: 'live_gateway_on_hold_use_signed_discord_update' }); return; }
       if (!secretMatches(request.headers['x-dwbot-viewer-launch-token'], launchToken)) { send(response, 403, { error: 'invalid_launch_session' }); return; }
@@ -1048,6 +1078,7 @@ export async function startParticipantViewer({ gatewayUrl = null, eventCode = nu
       try {
         const bytes = await readReplayBody(request, maxReplayBytes);
         const { replay, battleLog, gameId, scoreMetrics, arenaId } = decodeReplaySubmissionPackage({ bytes, maxReplayBytes, maxBattleLogBytes, rejectRawLog: true, allowScoreMetrics: true });
+        if (battleLog || (replay ? scoreMetrics || request.headers['x-dwbot-confirm-replay'] !== 'yes' : !scoreMetrics || !arenaId)) { send(response,415,{error:'files_not_allowed'}); return; }
         const requestedGameId=String(request.headers['x-dwbot-occurrence-id']||'')||null;
         if(gameId!==requestedGameId)throw Object.assign(new Error('occurrence_mismatch'),{statusCode:400});
         if (session !== uploadSession) { send(response, 401, { error: 'viewer_session_expired' }); return; }
@@ -1102,7 +1133,7 @@ export async function startParticipantViewer({ gatewayUrl = null, eventCode = nu
     if (url.pathname === '/api/screenshot-evidence' && request.method === 'POST') {
       if (!secretMatches(request.headers['x-dwbot-viewer-launch-token'], launchToken)) { send(response, 403, { error: 'invalid_launch_session' }); return; }
       if (!session || session.expiresAt <= Date.now()) { session = null; send(response, 401, { error: 'viewer_session_expired' }); return; }
-      if (activeProfileIsReadOnlyGateway()) { send(response, 409, { error: 'read_only_gateway' }); return; }
+      if (!optedInScreenshot) { send(response,409,{error:'read_only_gateway'}); return; }
       try {
         const kind = String(request.headers['x-dwbot-screenshot-kind'] || '');
         const gameId=String(request.headers['x-dwbot-occurrence-id']||'')||null;

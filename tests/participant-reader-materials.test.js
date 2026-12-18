@@ -108,7 +108,8 @@ test('participant reader copy distinguishes read-only results from enabled priva
   assert.doesNotMatch(html, /This viewer does not upload files/);
   assert.match(html, /can submit evidence or send private participant messages only when those options are enabled/);
   assert.match(html, /Connect to the tournament to see whether evidence submission is available/);
-  assert.match(js, /Choose the game installation folder to find and send an allowed replay/);
+  assert.match(html, /separately confirm sending a complete replay or a required screenshot/);
+  assert.match(js, /Send the complete replay .*allow retries/);
   assert.match(js, /File or folder selection was cancelled/);
   assert.match(html, /The full log stays on this computer; only the configured Damage or Kills value is sent to DWBOT for review/);
   assert.match(html, /id="first-log-score-file"/);

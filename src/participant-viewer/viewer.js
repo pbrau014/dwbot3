@@ -1,7 +1,7 @@
 import { allowsPairedReplayUpload, buildEvidencePolicyInstructions, evidenceChecklistEntries, evidenceItemsForOccurrence, hasScreenshotEvidenceChoice } from './evidence-policy.js';
 import { clearAllParticipantDrafts, loadParticipantDraft, saveParticipantDraft, monitorReaderConnection } from './session-recovery.js';
-import { scoreDeliveryFailure, buildReplayUpload, clearPendingEvidence, decodeReplayUploadPackage, loadPendingEvidence as loadPendingEvidenceUnchecked, loadPendingEvidenceQueue as loadPendingEvidenceQueueUnchecked, markPendingEvidenceQueued as markPendingEvidenceQueuedUnchecked, purgeLegacyPendingLogs, savePendingEvidence as savePendingEvidenceUnchecked } from './evidence-recovery.js';
-import { extractScoreFromLog } from './log-score-extract.js';
+import { scoreDeliveryFailure, buildReplayUpload, clearPendingEvidence, decodeReplayUploadPackage, loadPendingEvidence, loadPendingEvidenceQueue, markPendingEvidenceQueued, savePendingEvidence } from './evidence-recovery.js';
+import { measurementLabels, extractBattleMeasurements, extractScoreFromLog } from './log-score-extract.js';
 import { installParticipantBrowserDiagnostics } from './browser-diagnostics.js';
 import { createEvidenceTabSync } from './evidence-tab-sync.js';
 import { publicStandingColumns, visiblePublicStandingFields } from './public-standings.js';
@@ -119,31 +119,11 @@ document.querySelector('#reader-download-diagnostics').addEventListener('click',
     feedback.textContent = 'Exported ' + report.participantViewerEvents.length + ' redacted events.';
   } catch { feedback.textContent = 'Diagnostics are unavailable. Reopen the local Reader and try again.'; }
 });
-let legacyLogCleanupSucceeded = false;
-let legacyLogCopiesRemoved = 0;
-try {
-  const removed = await purgeLegacyPendingLogs();
-  legacyLogCleanupSucceeded = true;
-  legacyLogCopiesRemoved = removed;
-  if (removed) {
-    participantDiagnostics.record('legacy_raw_log_copies_removed', { count: removed });
-    if (replayRecoveryStatus) replayRecoveryStatus.textContent = `${removed} older saved upload${removed === 1 ? '' : 's'} containing a full battle log ${removed === 1 ? 'was' : 'were'} removed. Your original game files were not changed.`;
-  }
-} catch {
-  participantDiagnostics.record('legacy_raw_log_cleanup_failed');
-  if (replayRecoveryStatus) replayRecoveryStatus.textContent = 'Saved-upload cleanup could not finish. Upload recovery is paused so an older full log cannot be sent. Refresh this page to try again.';
-}
-async function requireLegacyLogCleanup() {
-  if (!legacyLogCleanupSucceeded) throw new Error('legacy_log_cleanup_required');
-}
-async function loadPendingEvidence(...args) { await requireLegacyLogCleanup(); return loadPendingEvidenceUnchecked(...args); }
-async function loadPendingEvidenceQueue(...args) { await requireLegacyLogCleanup(); return loadPendingEvidenceQueueUnchecked(...args); }
-async function markPendingEvidenceQueued(...args) { await requireLegacyLogCleanup(); return markPendingEvidenceQueuedUnchecked(...args); }
-async function savePendingEvidence(...args) { await requireLegacyLogCleanup(); return savePendingEvidenceUnchecked(...args); }
 const eventCodeInput = document.querySelector('#event-code');
 const evidenceChecklistItems = document.querySelector('#evidence-checklist-items');
 const evidenceChecklistScope = document.querySelector('#evidence-checklist-scope');
 const evidenceChecklistLimit = document.querySelector('#evidence-checklist-limit');
+const replayRecordIds = new Map();
 const screenshotEvidenceCard = document.querySelector('#screenshot-evidence-card');
 const screenshotEvidenceForm = document.querySelector('#screenshot-evidence-form');
 const screenshotEvidenceKind = document.querySelector('#screenshot-evidence-kind');
@@ -774,13 +754,17 @@ firstScoreForm.addEventListener('submit', async (event) => {
   for (const field of [file,arenaField,firstScoreGame]) field.disabled = true;
   updateEvidenceCloseWarning();
   try {
-    const values = await extractScoreFromLog(selectedFile, metric, arenaId);
+    const measurements = await extractBattleMeasurements(selectedFile, arenaId);
+    const values = measurements && Object.hasOwn(measurements, metric)
+      ? { [metric]: measurements[metric] } : null;
     if (!values || generation!==participantSessionGeneration || !replayUploadAvailable || eventCode !== currentEvent || gameId !== firstScoreGame.value) {
       firstScoreStatus.textContent = 'No score found for the current selection. Check the game and battle ID.';
       return;
     }
     firstScoreDraft = { eventCode, gameId, arenaId, values, id: crypto.randomUUID() };
-    firstScoreStatus.textContent = `${metric === 'kills' ? 'Kills' : 'Damage'}: ${values[metric]}. Check this value before sending.`;
+    const preview = Object.entries(measurements)
+      .map(([key, value]) => `${measurementLabels[key]}: ${value}`).join(' · ');
+    firstScoreStatus.textContent = `${preview}. Only ${metric} will be sent as a score. Check this value before sending. To share manually, copy only this measurement: ${JSON.stringify({arenaId,metric,value:values[metric]})}`;
     firstScoreSend.disabled = false;
   } catch (error) {
     firstScoreStatus.textContent = localScoreFileError(error);
@@ -1188,25 +1172,12 @@ function updateEvidencePolicyPresentation() {
   const anyScreenshotChoice = !validPolicy ? false : policy.scope === 'per_occurrence_override'
     ? (policy.occurrences || []).some((item) => hasScreenshotEvidenceChoice(item.items))
     : hasScreenshotEvidenceChoice(policy?.items);
-  screenshotEvidenceCard.hidden = readOnlyGatewayMode || !anyScreenshotChoice;
+  screenshotEvidenceCard.hidden = !replayUploadAvailable || !anyScreenshotChoice || !items?.some(item => ['personal_score','team_score','detailed_report','credits_xp'].includes(item.id) && item.status === 'required');
   updateScreenshotCategoryOptions();
   const replayAllowed = allowsPairedReplayUpload(items);
   chooseReplayButton.disabled = !replayUploadAvailable || replayUploadInProgress || !replayAllowed;
-  if (replayUploadAvailable && replayStatus.textContent === 'Connect to the tournament to see whether evidence submission is available.') {
-    replayStatus.textContent = 'Choose the game installation folder to find and send an allowed replay.';
-  }
   evidenceChecklistLimit.hidden = false;
-  if (!replayUploadAvailable) {
-    evidenceChecklistLimit.textContent = !validPolicy ? 'Ask the tournament administrator for the current evidence requirements before submitting.' : !hasOccurrence ? 'Select a scheduled game to see its evidence requirements.' : 'Follow this checklist when submitting evidence through your tournament’s Discord server.';
-    return;
-  }
-  evidenceChecklistLimit.textContent = !validPolicy
-    ? 'No evidence policy is available. Contact the Tournament Administrator before submitting evidence.'
-    : !hasOccurrence
-      ? 'Select a scheduled game to see its checklist. No evidence can be sent until an occurrence is selected.'
-      : replayAllowed
-      ? 'An allowed replay can be sent as evidence. Use the private score form for a configured Damage or Kills value; the full log stays on this computer. Screenshots use the separate control.'
-      : 'No replay is collected for this selection. Use the private score form for a configured score value, or the separate screenshot control if the checklist allows one.';
+  evidenceChecklistLimit.textContent = 'Only confirmed replays and required screenshots can be sent as files. Logs stay on your device.';
   const instructionBase = replayInstructions.value.split(evidenceInstructionsMarker)[0];
   replayInstructions.value = `${instructionBase}${evidenceInstructionsMarker}${buildEvidencePolicyInstructions(policy, evidenceOccurrence.value)}`;
 }
@@ -1221,7 +1192,7 @@ function updateScreenshotCategoryOptions(){
     : null;
   const items=currentEvidencePolicy.scope==='tournament_wide'?currentEvidencePolicy.items:(occurrence?.items||[]);
   const byId=new Map(items.map(item=>[item.id,item]));
-  for(const option of screenshotEvidenceKind.options){const item=byId.get(option.value);option.disabled=!item||item.status==='not_collected';option.textContent=({personal_score:'Personal Score',team_score:'Team Score (Base XP)',detailed_report:'Detailed Report',credits_xp:'Credits and XP (Credits, Ship XP, Free XP)'})[option.value]+(item?' — '+({required:'Required',optional:'Optional',not_collected:'Not collected'})[item.status]:' — unavailable');}
+  for(const option of screenshotEvidenceKind.options){const item=byId.get(option.value);option.disabled=!item||item.status!=='required';option.textContent=({personal_score:'Personal Score',team_score:'Team Score (Base XP)',detailed_report:'Detailed Report',credits_xp:'Credits and XP (Credits, Ship XP, Free XP)'})[option.value]+(item?' — '+({required:'Required',optional:'Optional',not_collected:'Not collected'})[item.status]:' — unavailable');}
   const screenshotAllowed=items.some(item=>['personal_score','team_score','detailed_report','credits_xp'].includes(item.id)&&['required','optional'].includes(item.status));
   screenshotEvidenceSend.disabled=screenshotUploadInProgress||!screenshotAllowed||(currentEvidencePolicy.scope==='per_occurrence_override'&&!occurrence);
 }
@@ -1818,6 +1789,15 @@ async function sendReplay(replayFile, retry = null) {
     return;
   }
   const submissionEvent = currentEvent;
+  const signature = new Uint8Array(await replayFile.slice(0,4).arrayBuffer());
+  if (replayUploadInProgress || currentEvent !== submissionEvent ||
+      !['required','optional'].includes(battleEvidenceStatuses(activeBattleEvidenceItems()).replay) ||
+      (currentEvidencePolicy?.scope === 'per_occurrence_override' ? evidenceOccurrence.value : null) !== gameId) return;
+  if (signature.length !== 4 || ![18,50,52,17].every((byte,i) => signature[i] === byte)) {
+    replayStatus.textContent = 'The selected file does not have a World of Warships replay header.';
+    return;
+  }
+  if (!retry && !window.confirm('Send the complete replay ' + replayFile.name + ' (' + replayFile.size + ' bytes) to the organizer for parsing and allow retries? It can include player names and battle details. No python.log will be sent.')) return;
   const submissionId = retry?.submissionId || crypto.randomUUID();
   if (evidenceAutoRetryBackoff?.submissionId === submissionId &&
       performance.now() < evidenceAutoRetryBackoff.serverRetryAt) {
@@ -1896,7 +1876,7 @@ async function sendReplay(replayFile, retry = null) {
     if (currentEvent !== submissionEvent) return;
     const response = await fetch('/api/replay-submissions', {
       method: 'POST', cache: 'no-store', body: packageBytes, signal: AbortSignal.timeout(155_000),
-      headers: { 'content-type': 'application/vnd.dwbot.replay-package', 'x-dwbot-viewer-launch-token': launchToken,
+      headers: { 'content-type': 'application/vnd.dwbot.replay-package', 'x-dwbot-confirm-replay':'yes', 'x-dwbot-viewer-launch-token': launchToken,
         'x-dwbot-event-code': submissionEvent, 'x-dwbot-idempotency-key': submissionId,
         ...(keepForRecovery || retry ? { 'x-dwbot-recovery-consent': 'true' } : {}), ...(gameId?{'x-dwbot-occurrence-id':gameId}:{}) },
     });
@@ -1911,7 +1891,8 @@ async function sendReplay(replayFile, retry = null) {
       }
     }
     if (!response.ok) throw Object.assign(new Error(body.error || 'replay_upload_failed'), { status: response.status });
-    if (body?.status !== 'forwarded' || body.submissionId !== submissionId) throw new Error('replay_upload_receipt_invalid');
+    if (body?.status !== 'replay_received' || body.submissionId !== submissionId) throw new Error('replay_upload_receipt_invalid');
+    if (gameId) replayRecordIds.set(submissionEvent + ':' + gameId, body.recordId);
     participantDiagnostics.record('evidence_retry_succeeded');
     const storedPending = await loadPendingEvidence(submissionEvent, { submissionId });
     const recoveryStored = storedPending?.submissionId === submissionId;
@@ -1946,7 +1927,7 @@ async function sendReplay(replayFile, retry = null) {
     }
     replayReceiptCard.hidden = false;
     participantResultSubmission.value = body.submissionId;
-    replayStatus.textContent = 'Replay sent to the private intake. Follow the event checklist for any additional evidence.';
+    replayStatus.textContent = 'The organizer received your complete replay. Follow the event checklist for any additional evidence.';
     copyReplayReceiptButton.hidden = false;
     if (cleared && remainingQueue.length) setTimeout(() => { void drainQueuedEvidence(); }, 0);
   } catch (error) {
@@ -2020,7 +2001,7 @@ async function recoverDiskEvidence(eventCode, sessionMatches) {
     }
     if (!sessionMatches()) return;
     const queue = await loadPendingEvidenceQueue(eventCode, { diskOrder: items.map((item) => item.submissionId) });
-    if (sessionMatches() && replayRecoveryStatus && !legacyLogCopiesRemoved) replayRecoveryStatus.textContent = '';
+    if (sessionMatches() && replayRecoveryStatus) replayRecoveryStatus.textContent = '';
     if (sessionMatches() && !selectedGameFiles && queue.length) await restorePendingEvidence(eventCode, queue[0]);
   } catch (error) {
     if (!sessionMatches()) return;
@@ -2245,11 +2226,13 @@ screenshotEvidenceForm.addEventListener('submit', async (event) => {
   const gameId=currentEvidencePolicy?.scope==='per_occurrence_override'?evidenceOccurrence.value:null;
   const effectiveItems=currentEvidencePolicy?.scope==='per_occurrence_override'?(currentEvidencePolicy.occurrences||[]).find(item=>item.gameId===gameId)?.items:currentEvidencePolicy?.items;
   const effectiveStatus=effectiveItems?.find(item=>item.id===kind)?.status;
-  if (!currentEvent || !file || !screenshotEvidenceAck.checked || (currentEvidencePolicy?.scope==='per_occurrence_override'&&!gameId) || !['required','optional'].includes(effectiveStatus)) { screenshotEvidenceStatus.textContent = 'Choose an enabled occurrence and screenshot category, then acknowledge the private evidence notice.'; return; }
+  if (!currentEvent || !file || !screenshotEvidenceAck.checked || (currentEvidencePolicy?.scope==='per_occurrence_override'&&!gameId) || effectiveStatus !== 'required') { screenshotEvidenceStatus.textContent = 'Choose an enabled occurrence and screenshot category, then acknowledge the private evidence notice.'; return; }
   if (!['image/png', 'image/jpeg'].includes(file.type) || file.size < 1 || file.size > 20 * 1024 * 1024) {
     screenshotEvidenceStatus.textContent = 'Choose a PNG or JPEG screenshot no larger than 20 MiB.'; return;
   }
   if (screenshotUploadInProgress) return;
+  const related = replayRecordIds.get(currentEvent + ':' + gameId);
+  if (gameId && !related) { screenshotEvidenceStatus.textContent='Send the matching replay for this game first.'; return; }
   screenshotUploadInProgress = true;
   const submittedEvent = currentEvent;
   const submittedPolicy = currentEvidencePolicy?.scope;
@@ -2264,12 +2247,12 @@ screenshotEvidenceForm.addEventListener('submit', async (event) => {
     const uploadId = screenshotUploadId;
     const response = await fetch('/api/screenshot-evidence', { method: 'POST', cache: 'no-store', body: file,
       headers: { 'content-type': 'application/octet-stream', 'x-dwbot-viewer-launch-token': launchToken,
-        'x-dwbot-screenshot-kind': kind, 'x-dwbot-filename': encodeURIComponent(file.name),
+        'x-dwbot-screenshot-kind': kind, ...(related?{'x-dwbot-related-submission-id':related}:{}), 'x-dwbot-filename': encodeURIComponent(file.name),
         ...(gameId?{'x-dwbot-occurrence-id':gameId}:{}),
         'x-dwbot-media-type': file.type, 'x-dwbot-private-evidence-ack': 'true', 'x-dwbot-idempotency-key': uploadId } });
     let body = {}; try { body = await response.json(); } catch {}
     if (!response.ok) throw new Error(body.error || 'screenshot_upload_failed');
-    if (body.status !== 'forwarded' || body.uploadId !== uploadId || !/^[a-f0-9]{64}$/.test(body.sha256 || '')) throw new Error('screenshot_upload_receipt_invalid');
+    if (body.status !== 'review_required' || body.uploadId !== uploadId || !/^[a-f0-9]{64}$/.test(body.sha256 || '')) throw new Error('screenshot_upload_receipt_invalid');
     if (currentEvent === submittedEvent && currentEvidencePolicy?.scope === submittedPolicy && screenshotUploadId === uploadId) {
       screenshotEvidenceStatus.textContent = `${file.name} was sent to the private intake as ${kind.replaceAll('_', ' ')} evidence. It will be stored on the event owner’s computer for administrator review.`;
       screenshotEvidenceFile.value = ''; screenshotEvidenceAck.checked = false; screenshotUploadId = null;
@@ -2285,6 +2268,20 @@ screenshotEvidenceForm.addEventListener('submit', async (event) => {
     updateEvidencePolicyPresentation(); updateEvidenceCloseWarning();
   }
 });
+document.querySelector('#registration-request')?.addEventListener('click', async event => {
+  const button = event.currentTarget;
+  const name = document.querySelector('#registration-name').value.trim();
+  const realm = document.querySelector('#registration-realm').value;
+  const eventCode = eventCodeInput.value.trim().toUpperCase();
+  if (!/^[a-zA-Z0-9_]{1,40}$/.test(name)) { status('Enter your game name.'); return; }
+  button.disabled = true;
+  try {
+    await api('/api/registration-requests',{method:'POST',body:JSON.stringify({eventCode,name,realm})});
+    status('Request sent. Contact the organizer privately to verify your identity and receive your one-use code.');
+  } catch { status('Request failed. Check the selected event connection and try again.'); }
+  finally { button.disabled = false; }
+});
+
 form.addEventListener('submit', async (event) => {
   event.preventDefault();
   if (signoutButton.disabled) return;

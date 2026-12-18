@@ -1,13 +1,10 @@
 import { createHash, randomUUID } from 'node:crypto';
 import path from 'node:path';
-import { rm } from 'node:fs/promises';
 import { FIELD_NAMES } from '../domain/field-candidate-parser.js';
-import { extractScoreFromLog } from '../participant-viewer/log-score-extract.js';
 import { readGameOpeningSnapshot } from '../persistence/game-opening-snapshot.js';
 import { readFrozenAdmissionPolicy } from '../persistence/frozen-admission-policy.js';
 import { evaluateReplayEventGameMatch } from '../replay/replay-event-match.js';
-import { inspectRequiredReplay, inspectRetainedPythonLog } from '../persistence/physical-evidence-integrity.js';
-import { writeOrganizerBattleLog } from '../replay/replay-artifact-storage.js';
+import { inspectRequiredReplay } from '../persistence/physical-evidence-integrity.js';
 
 function fail(code) {
   throw Object.assign(new Error(code), { code });
@@ -32,9 +29,27 @@ export function matchOrganizerReplayOccurrence({ db, eventId, gameId, configurat
     battleMode: normalizedBattleMode(identity.battleMode), selectedGameId: gameId });
 }
 
+// Match independently submitted numeric claims to the replay and immutable opening.
+function readerValue(db, {eventId, participantId, gameId, metric, arenaUniqueId, openingSha256, configurationSha256}) {
+  const rows = db.prepare(`SELECT DISTINCT c.value_json FROM participant_manual_metric_claims c
+    JOIN submissions s ON s.submission_id=c.submission_id AND s.event_id=c.event_id AND s.participant_id=c.participant_id
+    LEFT JOIN participant_manual_metric_claim_reviews r ON r.claim_id=c.claim_id
+    WHERE c.event_id=? AND c.participant_id=? AND c.metric_code=?
+      AND s.status IN ('review_required','completed')
+      AND (r.review_state IS NULL OR r.review_state IN ('pending_review','accepted_for_score'))
+      AND json_extract(s.event_metadata_json,'$.source_types[0]')='participant_log_score'
+      AND json_extract(s.event_metadata_json,'$.occurrence_game_id')=?
+      AND json_extract(s.event_metadata_json,'$.reader_arena_id')=?
+      AND json_extract(s.event_metadata_json,'$.reader_opening.snapshot_sha256')=?
+      AND json_extract(s.event_metadata_json,'$.reader_opening.configuration_sha256')=?
+    LIMIT 2`).all(eventId,participantId,metric,gameId,arenaUniqueId,openingSha256,configurationSha256);
+  if (rows.length > 1) fail('organizer_log_claim_conflict');
+  return rows.length ? JSON.parse(rows[0].value_json) : null;
+}
+
 async function prepareOrganizerLogImport({
   opened, parser, authorizeLocalAdministrator, actor, eventId, participantId, gameId,
-  submissionId, realm, logFile,
+  submissionId, realm, measurement, logFile,
 }) {
   if (actor?.role !== 'administrator' || await authorizeLocalAdministrator(actor) !== true) {
     fail('organizer_log_import_not_authorized');
@@ -65,14 +80,18 @@ async function prepareOrganizerLogImport({
     fail('organizer_log_occurrence_mismatch');
   }
   if (identity.realm !== realm || identity.accountDbId !== account.account_db_id) fail('organizer_log_account_mismatch');
-  if (!logFile || !/^python(?:_[0-9]+)?\.log$/i.test(logFile.name ?? '') ||
-      !Number.isSafeInteger(logFile.size) || logFile.size < 1 || logFile.size > 16 * 1024 * 1024) {
-    fail('organizer_log_file_invalid');
+  const reader = readerValue(db,{eventId,participantId,gameId,metric,arenaUniqueId:identity.arenaUniqueId,
+    openingSha256:opening.snapshotSha256,configurationSha256:opening.snapshot.configurationSha256});
+  if (measurement === null) {
+    if (reader === null) fail('organizer_log_reader_measurement_missing');
+    measurement = {arenaId:identity.arenaUniqueId,metric,value:reader};
   }
-  const bytes = Buffer.from(await logFile.arrayBuffer());
-  if (bytes.length !== logFile.size) fail('organizer_log_file_invalid');
-  const score = await extractScoreFromLog(new File([bytes], logFile.name), metric, identity.arenaUniqueId);
-  if (!score) fail('organizer_log_arena_unmatched');
+  if (logFile !== undefined || !measurement || Object.keys(measurement).sort().join(',') !== 'arenaId,metric,value' ||
+      measurement.metric !== metric || typeof measurement.arenaId !== 'string' || !/^[0-9]{1,40}$/.test(measurement.arenaId) ||
+      !Number.isSafeInteger(measurement.value) || measurement.value < 0) fail('organizer_log_measurement_invalid');
+  if (measurement.arenaId !== identity.arenaUniqueId) fail('organizer_log_arena_unmatched');
+  const value = measurement.value;
+  if (reader !== null && value !== reader) fail('organizer_log_claim_conflict');
   const currentReplay = inspectRequiredReplay({ db, artifactsPath, submissionId });
   const currentOpening = readGameOpeningSnapshot({ db, eventId, gameId });
   const currentAccount = repositories.participantGameAccounts.getActive({ participantId, realm });
@@ -83,25 +102,20 @@ async function prepareOrganizerLogImport({
     openingSha256: opening.snapshotSha256, configurationSha256: opening.snapshot.configurationSha256,
     accountLinkId: account.game_account_link_id, arenaUniqueId: identity.arenaUniqueId,
     replayMap: identity.mapName, replayMode: identity.battleMode, battleStartUtc: identity.battleStartUtc,
-    metric, value: score[metric],
-    logSha256: createHash('sha256').update(bytes).digest('hex') });
-  return { evidence, original: policy.items.find(item => item.id === 'python_log').status === 'required' ? bytes : null };
+    metric, value, matchedReader:reader !== null, format: 'battle-measurement-v1' });
+  return { evidence };
 }
 
 export async function prepareOrganizerLogEvidence(input) {
   return (await prepareOrganizerLogImport(input)).evidence;
 }
 
-/** Keep the original locally only when the frozen policy requires it. */
 export async function importOrganizerLogEvidence(input) {
-  const { evidence, original } = await prepareOrganizerLogImport(input);
+  const { evidence } = await prepareOrganizerLogImport(input);
   const { opened, actor } = input;
   const { db, repositories, artifactsPath } = opened;
   const digest = createHash('sha256').update(JSON.stringify(evidence)).digest('hex');
   return opened.writeQueue.run(async () => {
-    const evidenceId = original ? randomUUID() : null;
-    const staged = original ? await writeOrganizerBattleLog(artifactsPath, evidenceId, original) : null;
-    let keepStaged = false;
     let transactionStarted = false;
     try {
       db.exec('BEGIN IMMEDIATE');
@@ -120,37 +134,23 @@ export async function importOrganizerLogEvidence(input) {
             identity: { mapName: evidence.replayMap, battleMode: evidence.replayMode, battleStartUtc: evidence.battleStartUtc } }).matches) {
         fail('organizer_log_evidence_changed');
       }
+      verifyReaderValue(db,evidence);
       const action = 'organizer.log_evidence.imported';
       const prior = db.prepare(`SELECT audit_event_id FROM admin_audit_events
         WHERE action=? AND target_id=? AND json_extract(redacted_after_json,'$.evidenceSha256')=?`).get(action, submissionId, digest);
       if (!prior && owner.status !== 'review_required') fail('organizer_log_review_conflict');
-      const retainedOriginal = original && inspectRetainedPythonLog({
-        db, artifactsPath, submissionId, expectedSha256: evidence.logSha256,
-      });
-      if (original && prior && !retainedOriginal) fail('organizer_log_original_log_unavailable');
-      const mustRetain = Boolean(original && !retainedOriginal);
-      if (mustRetain) {
-        repositories.imageArtifacts.insertParticipantBattleLogEvidence({ insideTransaction: true, evidence: {
-          evidenceId, submissionId, providerRequestId: null, storageKey: staged.storageKey,
-          contentSha256: evidence.logSha256, byteLength: original.length, sourceRevision: 'organizer-log-import-v1',
-          sourceMetadata: { gameId, openingSha256: evidence.openingSha256 }, createdAt: new Date().toISOString(),
-        } });
-      }
       const auditEventId = prior?.audit_event_id ?? repositories.adminAudit.insertInTransaction({
         actor, action, targetType: 'submission', targetId: submissionId, occurredAt: new Date().toISOString(),
         after: { evidenceSha256: digest, evidence },
       }).auditEventId;
       db.exec('COMMIT');
       transactionStarted = false;
-      keepStaged = mustRetain;
       return Object.freeze({ status: 'imported_for_review', auditEventId, evidenceSha256: digest, duplicate: !!prior,
         gameId, metric: evidence.metric, value: evidence.value, battleStartUtc: evidence.battleStartUtc,
-        mapName: evidence.replayMap, battleMode: evidence.replayMode, originalRetained: Boolean(original) });
+        mapName: evidence.replayMap, battleMode: evidence.replayMode, matchedReader:evidence.matchedReader, originalRetained: false });
     } catch (error) {
       if (transactionStarted) db.exec('ROLLBACK');
       throw error;
-    } finally {
-      if (staged && !keepStaged) await rm(staged.filePath, { force: true });
     }
   });
 }
@@ -165,7 +165,7 @@ function readImportReceipt(db, receiptId, submissionId) {
     .get(receiptId, IMPORT_ACTION, submissionId);
   const receipt = row && JSON.parse(row.redacted_after_json);
   const evidence = receipt?.evidence;
-  if (!evidence || evidence.submissionId !== submissionId ||
+  if (evidence?.format !== 'battle-measurement-v1' || evidence.submissionId !== submissionId ||
       createHash('sha256').update(JSON.stringify(evidence)).digest('hex') !== receipt.evidenceSha256 ||
       !['damage', 'kills'].includes(evidence.metric) || !Number.isSafeInteger(evidence.value) || evidence.value < 0) {
     fail('organizer_log_receipt_invalid');
@@ -173,7 +173,13 @@ function readImportReceipt(db, receiptId, submissionId) {
   return receipt;
 }
 
+function verifyReaderValue(db,evidence) {
+  const value = readerValue(db,evidence);
+  if ((evidence.matchedReader || value !== null) && value !== evidence.value) fail('organizer_log_claim_conflict');
+}
+
 function verifyReceiptScope({ db, artifactsPath, evidence }) {
+  verifyReaderValue(db,evidence);
   const { eventId, gameId, participantId, submissionId, realm } = evidence;
   const opening = readGameOpeningSnapshot({ db, eventId, gameId });
   const policy = readFrozenAdmissionPolicy({ db, eventId, gameId });
@@ -190,11 +196,7 @@ function verifyReceiptScope({ db, artifactsPath, evidence }) {
     fail('organizer_log_evidence_changed');
   }
   const logStatus = policy.items.find(item => item.id === 'python_log')?.status;
-  if (logStatus === 'optional') return null;
-  if (logStatus !== 'required') fail('organizer_log_policy_unavailable');
-  const original = inspectRetainedPythonLog({ db, artifactsPath, submissionId, expectedSha256: evidence.logSha256 });
-  if (!original) fail('organizer_log_original_log_unavailable');
-  return original;
+  if (!['optional','required'].includes(logStatus)) fail('organizer_log_policy_unavailable');
 }
 
 /** Explicit owner approval creates the scoped, reviewed score input in one transaction. */
@@ -276,6 +278,6 @@ export function inspectOrganizerLogAssignment({ db, artifactsPath, eventId, assi
       assignment.scoreMetricClaims?.some(claim => claim.metricCode === e.metric && claim.value !== e.value)) {
     fail('organizer_log_evidence_changed');
   }
-  const original = verifyReceiptScope({ db, artifactsPath, evidence: e });
-  return Object.freeze({ receiptId, metric: e.metric, sha256: receipt.evidenceSha256, ...(original ? { original } : {}) });
+  verifyReceiptScope({ db, artifactsPath, evidence: e });
+  return Object.freeze({ receiptId, arenaId:e.arenaUniqueId, metric: e.metric, sha256: receipt.evidenceSha256, verifiedMeasurement: true });
 }

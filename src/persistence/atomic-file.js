@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 
 /** Write a complete sibling file before publishing it at its final path. */
 export async function writeFileAtomically(filePath, data, { mode = 0o600, replace = true } = {}) {
@@ -18,7 +19,16 @@ export async function writeFileAtomically(filePath, data, { mode = 0o600, replac
     await handle.sync();
     await handle.close();
     handle = null;
-    if (replace) await fs.rename(temporaryPath, filePath);
+    if (replace) {
+      // Windows can hold the previous manifest briefly after a reader closes it.
+      for (let attempt = 0; ; attempt++) {
+        try { await fs.rename(temporaryPath, filePath); break; }
+        catch (error) {
+          if (process.platform !== 'win32' || !['EPERM','EBUSY','EACCES'].includes(error.code) || attempt >= 7) throw error;
+          await delay(20 * 2 ** attempt);
+        }
+      }
+    }
     else {
       await fs.link(temporaryPath, filePath);
       await fs.unlink(temporaryPath);

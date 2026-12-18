@@ -173,7 +173,7 @@ test('Reader loopback forwards only an exact definite score denial and removes i
  const fetchImpl=async(url,options={})=>{
   if(String(url).endsWith('/v1/viewer-sessions') && options.method==='POST')return new Response(JSON.stringify({eventCode,token:'synthetic-token-long-enough-for-denial-test',expiresAt:Date.now()+60000,replayUploadAvailable:true}),{status:201});
   if(String(url).endsWith('/snapshot')){const {snapshot,sha256}=feedSnapshot(eventCode);return new Response(JSON.stringify({snapshot,sha256,eventCode,dataAsOf:snapshot.dataAsOf,replayUploadAvailable:true}),{status:200});}
-  if(String(url).endsWith('/replay-submissions')){forwards++;return new Response(JSON.stringify(options.headers['x-dwbot-idempotency-key']===submissionId?rejection:{error:'replay_submission_not_authorized'}),{status:403});}
+  if(String(url).endsWith('/v1/measurements')){forwards++;return new Response(JSON.stringify(JSON.parse(options.body).submissionId===submissionId?rejection:{error:'replay_submission_not_authorized'}),{status:403});}
   return new Response(null,{status:204});
  };
  const app=await startParticipantViewer({eventProfileStore:store,fetchImpl,replayOutboxDirectory:path.join(root,'outbox')});
@@ -187,7 +187,7 @@ test('Reader loopback forwards only an exact definite score denial and removes i
   const upload=async(id,consent=true)=>{const response=await fetch(app.origin+'/api/replay-submissions',{method:'POST',headers:{
    'x-dwbot-viewer-launch-token':token,'x-dwbot-event-code':eventCode,'x-dwbot-occurrence-id':gameId,'x-dwbot-idempotency-key':id,
    'content-type':'application/vnd.dwbot.replay-package',...(consent?{'x-dwbot-recovery-consent':'true'}:{})},
-   body:encodeReplaySubmissionPackage({gameId,scoreMetrics:{kills:0}})});
+   body:encodeReplaySubmissionPackage({gameId,scoreMetrics:{kills:0},arenaId:"42"})});
    return {status:response.status,body:await response.json()};};
   assert.deepEqual(await upload(submissionId),{status:403,body:rejection});
   assert.deepEqual(await upload(submissionId),{status:403,body:rejection});

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
-import { mountPilotSetup } from '../src/ui/pilot-setup.js';
+import { mountPilotSetup, communicationControl } from '../src/ui/pilot-setup.js';
 import { SINGLE_NIGHT_PILOT_FORMAT } from '../src/domain/four-night-beta.js';
 
 const preferences = { revision: 1, timezone: 'UTC', publish: true, reader: true,
@@ -16,6 +16,24 @@ class Element {
   addEventListener() {}
   querySelector() { return null; }
 }
+
+test('communication selector distinguishes active connections from a saved mode awaiting restart', async () => {
+  const previous=globalThis.document;
+  globalThis.document={createElement:tag=>new Element(tag)};
+  try {
+    const panel=communicationControl(async(path,input)=>{
+      assert.equal(path,'/api/setup/communication-mode');
+      assert.deepEqual(JSON.parse(input.body),{mode:'offline',revision:2});
+      return {mode:'offline',activeMode:'hybrid',revision:3,restartRequired:true};
+    },{mode:'hybrid',activeMode:'hybrid',revision:2});
+    const [label,save,status]=panel.children;
+    const select=label.children[0];
+    assert.deepEqual(select.children.map(item=>item.value),['hybrid','tunnel','discord','offline']);
+    select.value='offline';
+    await save.onclick();
+    assert.match(status.textContent,/Active mode: Hybrid.*Restart DWBot to apply Offline/);
+  } finally {globalThis.document=previous;}
+});
 
 test('keeps setup errors visible without making an unhandled second request', async () => {
   const previous = { document: globalThis.document, history: globalThis.history, FormData: globalThis.FormData };

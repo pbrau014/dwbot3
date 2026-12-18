@@ -8,6 +8,7 @@
   "active_feature_branch": "feature/dwbot3-direct-comms",
   "agent_may_create_human_approval": false,
   "human_approvals": [
+    {"gate":"GATE_3_IMPLEMENTATION_AUTHORIZED","approved_by":"user","approved_at":"2026-12-18T11:08:21.426Z","scope":"Commit and push the communication changes and tests to codex/tunnel-communication-mode for Windows and Ubuntu CI.","note":"Owner explicitly approved recording this authorization and branch CI. Leave main unchanged."},
     {"gate":"GATE_3_IMPLEMENTATION_AUTHORIZED","approved_by":"user","approved_at":"2026-12-18T08:40:11.0577549Z","scope":"Commit and push the replay handoff to codex/organizer-log-review for Windows and Ubuntu CI.","note":"Owner authorized the approval record and isolated Bremen retry with temporary organizer suspension."},
     {"gate":"GATE_3_IMPLEMENTATION_AUTHORIZED","approved_by":"user","approved_at":"2026-12-18T07:47:10.5973645Z","scope":"Commit and push Checkpoint A on codex/organizer-log-review and run Windows and Ubuntu CI.","note":"Owner approved Checkpoint A and reserved Windows installer build and VM acceptance for separate confirmation."},
     {"gate":"GATE_3_IMPLEMENTATION_AUTHORIZED","approved_by":"user","approved_at":"2026-12-18T07:32:31.7065941Z","scope":"Record approval, commit only the closeout changes and push to codex/organizer-log-review for Windows and Ubuntu CI. Leave main untouched.","note":"Owner approved the verification push. Real participant replay data stays local."},

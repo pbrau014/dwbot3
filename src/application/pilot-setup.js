@@ -12,10 +12,11 @@ const reason = 'Organizer accepted the saved Pilot setup.';
 const fingerprint = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 function fail(code) { throw Object.assign(new Error(code), { code }); }
 
-export function createPilotSetupService({ opened, setup, readiness, applicationReadiness, provisionWorkspace, checkAccess, getSigningKey, simulationMode = false,
+export function createPilotSetupService({ opened, setup, readiness, applicationReadiness, provisionWorkspace, checkAccess, getSigningKey, simulationMode = false, discordEnabled = true,
   now = () => new Date().toISOString() }) {
   if (typeof applicationReadiness?.getStatus !== 'function') throw new Error('Pilot setup requires canonical application readiness.');
   const { db, repositories: repos } = opened;
+  const skipDiscord = simulationMode || !discordEnabled;
   const row = () => db.prepare('SELECT * FROM pilot_setup ORDER BY id DESC LIMIT 1').get();
   let pending = Promise.resolve();
   const serial = fn => { const next = pending.then(fn); pending = next.catch(() => {}); return next; };
@@ -27,7 +28,7 @@ export function createPilotSetupService({ opened, setup, readiness, applicationR
   const participantOptions = () => db.prepare("SELECT participant_id AS id, display_name AS name, discord_user_id AS discordId FROM participants WHERE deletion_state='active' ORDER BY display_name LIMIT 500").all()
     .map(({id,name,discordId}) => ({id,name,linked:/^\d{17,24}$/.test(discordId)}));
   function applyDefaultWorkspace(draft) {
-    if (simulationMode) return { ...draft, publish: false };
+    if (skipDiscord) return { ...draft, publish: false };
     const workspaces = repos.discordWorkspaces.listWorkspaces();
     if (workspaces.length !== 1) return draft;
     const workspace = workspaces[0];
@@ -131,7 +132,7 @@ export function createPilotSetupService({ opened, setup, readiness, applicationR
             AND v.configuration_version=(SELECT MAX(configuration_version) FROM event_configuration_versions WHERE event_id=s.event_id)`).get(existing);
         const workspaces=repos.discordWorkspaces.listWorkspaces();
         return {event:describe({event_id:existing}),catalog,accepted:Boolean(approval),
-          workspaceReady:simulationMode || (workspaces.length===1 && workspaceIsReady(workspaces[0]))};
+          workspaceReady:skipDiscord || (workspaces.length===1 && workspaceIsReady(workspaces[0]))};
       }
       const older=await setup.getCurrentDraft({actor}).catch(error=>{
         if(!String(error.message).includes('catalog version')) throw error;
@@ -331,10 +332,10 @@ export function createPilotSetupService({ opened, setup, readiness, applicationR
       if(reviewKey!==fingerprint({revision,draft,artifacts:preview.artifacts})) fail('pilot_revision_changed');
       if(preview.issues.length) fail('pilot_incomplete');
       const target=discordTarget(draft);
-      const access=simulationMode ? { guildId: null } : await checkAccess(target).catch(()=>null);
-      if(!simulationMode && (!access?.ready||!access.guildId)) fail('pilot_discord_access');
+      const access=skipDiscord ? { guildId: null } : await checkAccess(target).catch(()=>null);
+      if(!skipDiscord && (!access?.ready||!access.guildId)) fail('pilot_discord_access');
       const otherWorkspace=repos.discordWorkspaces.listWorkspaces().some(w=>w.guildId!==access.guildId);
-      if(!simulationMode && otherWorkspace) fail('pilot_discord_workspace_conflict');
+      if(!skipDiscord && otherWorkspace) fail('pilot_discord_workspace_conflict');
       if(getPilotIssues(draft,now()).some(issue=>issue.field==='time')) fail('pilot_incomplete');
       const time=now();
       const eventId=randomUUID();
@@ -365,8 +366,8 @@ export function createPilotSetupService({ opened, setup, readiness, applicationR
         registryVersion:catalog.registryVersion,sourceRuleCatalogVersion:rules.reviewState.sourceRuleCatalogVersion,
         artifactSha256:rules.reviewState.artifactSha256,decision:'approved_for_prerequisites',acknowledgeReview:true,actor});
     }
-    let workspace=simulationMode ? null : repos.discordWorkspaces.getForGuild({guildId:accepted.guildId});
-    if(!simulationMode && !workspace) {
+    let workspace=skipDiscord ? null : repos.discordWorkspaces.getForGuild({guildId:accepted.guildId});
+    if(!skipDiscord && !workspace) {
       try {
         workspace=await provisionWorkspace(accepted.target,actor);
       }catch{fail('pilot_workspace_pending');}
@@ -375,7 +376,7 @@ export function createPilotSetupService({ opened, setup, readiness, applicationR
       db.prepare('UPDATE pilot_setup SET workspace_applied_at=? WHERE id=(SELECT MAX(id) FROM pilot_setup)').run(now());
       current=row();
     }
-    if (!simulationMode && current.workspace_applied_at && retry) {
+    if (!skipDiscord && current.workspace_applied_at && retry) {
       const access = await checkAccess({ guildId: accepted.guildId,
         existingChannelId: workspace.channels['tournament-information']?.channelId }).catch(() => null);
       if (!access?.ready || access.guildId !== accepted.guildId) fail('pilot_discord_access');
@@ -443,7 +444,7 @@ export function createPilotSetupService({ opened, setup, readiness, applicationR
         audit:{actor,action:'event.roster.enroll',targetType:'event_roster',targetId:participantId,occurredAt:time,
           after:{eventId,teamAssignment:slot.team,rosterAssignment:assignment,eventRole}}});
     }
-    if(draft.publish && !db.prepare("SELECT 1 FROM discord_publications WHERE event_id=? AND purpose='participant_hub'").get(eventId)) {
+    if(!skipDiscord && draft.publish && !db.prepare("SELECT 1 FROM discord_publications WHERE event_id=? AND purpose='participant_hub'").get(eventId)) {
       repos.publicationOutbox.configureDiscordPublication({publicationId:'pub_'+eventId.replaceAll('-',''),eventId,
         channelId:workspace.channels['tournament-information'].channelId,enabled:true,enqueueInitial:false,now:time,
         onConfigured:()=>repos.adminAudit.insertInTransaction({actor,action:'publication.configure',
@@ -477,7 +478,7 @@ export function createPilotSetupService({ opened, setup, readiness, applicationR
       const supportedFormat = [SINGLE_NIGHT_PILOT_FORMAT, FOUR_NIGHT_BETA_FORMAT].includes(accepted?.format);
       const workspace = workspaces.find(item => item.guildId === accepted?.guildId);
       const workspaceReady = Boolean(record.workspace_applied_at) && record.event_format === 'pilot' &&
-        supportedFormat && (simulationMode || workspaceIsReady(workspace));
+        supportedFormat && (skipDiscord || workspaceIsReady(workspace));
       return [{ accepted: supportedFormat, workspaceReady, event: { status: record.event_status, eventId: record.event_id, eventCode: record.event_code, name: record.name, format: accepted?.format } }];
     });
   }

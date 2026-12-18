@@ -10,7 +10,7 @@ import { encodeReplaySubmissionPackage } from '../src/domain/replay-submission-p
 import { createParticipantReplayDeliveryRepository } from '../src/persistence/participant-replay-delivery-repository.js';
 import { startParticipantReadOnlyGatewayServer } from '../src/runtime/participant-read-only-gateway-server.js';
 
-test('Reader replay upload reaches durable delivery through the live HTTP gateway and deduplicates retries', async (t) => {
+test('gateway never forwards replay bytes even with a legacy relay configured', async (t) => {
   const root = mkdtempSync(path.join(os.tmpdir(), 'dwbot-replay-http-'));
   const database = new DatabaseSync(path.join(root, 'replay.sqlite'));
   database.exec(readFileSync(new URL('../src/persistence/migrations/0070_participant_replay_delivery.sql', import.meta.url), 'utf8'));
@@ -62,22 +62,14 @@ test('Reader replay upload reaches durable delivery through the live HTTP gatewa
   });
 
   const first = await upload(packageBytes('synthetic participant replay data'));
-  assert.equal(first.status, 202);
-  assert.deepEqual(await first.json(), { submissionId, status: 'forwarded', receiptId: 'synthetic-receipt-1' });
-  const duplicate = await upload(packageBytes('synthetic participant replay data'));
-  assert.equal(duplicate.status, 202);
-  assert.deepEqual(await duplicate.json(), { submissionId, status: 'forwarded', receiptId: 'synthetic-receipt-1', duplicate: true });
-  const conflict = await upload(packageBytes('changed synthetic payload'));
-  assert.equal(conflict.status, 409);
-  assert.deepEqual(await conflict.json(), { error: 'submission_id_conflict' });
-  assert.equal(forwarded.length, 1);
-
+  assert.equal(first.status,415);
+  assert.equal((await upload(packageBytes('retry'))).status,415);
+  assert.equal(forwarded.length,0);
   const revoked = await fetch(`${server.baseUrl}/v1/viewer-sessions`, {
     method: 'DELETE', headers: { authorization: `Bearer ${session.token}` },
   });
   assert.equal(revoked.status, 200);
   const afterRevocation = await upload(packageBytes('unauthorized synthetic payload'));
-  assert.equal(afterRevocation.status, 401);
-  assert.deepEqual(await afterRevocation.json(), { error: 'viewer_session_required' });
-  assert.equal(forwarded.length, 1);
+  assert.equal(afterRevocation.status,415);
+  assert.equal(forwarded.length,0);
 });

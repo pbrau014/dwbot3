@@ -40,7 +40,7 @@ export function createParticipantScreenshotEvidenceService({ opened, maxBytes = 
     return Object.freeze({scope:policy.scope,gameId:gameId||null,statuses});
   }
 
-  async function submit({ eventCode, participantId, uploadId, screenshotKind, filename, bytes, declaredMediaType, privacyAcknowledged, gameId = null, relatedSubmissionId } = {}) {
+  async function submit({ eventCode, participantId, uploadId, screenshotKind, filename, bytes, declaredMediaType, privacyAcknowledged, requiredOnly = false, gameId = null, relatedSubmissionId } = {}) {
     if (!EVENT_CODE.test(eventCode || '') || !ID.test(participantId || '') || typeof uploadId !== 'string' ||
         uploadId.length < 16 || !ID.test(uploadId) || !KINDS.has(screenshotKind)) {
       throw Object.assign(new Error('Screenshot evidence submission metadata is invalid.'), { code: 'screenshot_submission_invalid' });
@@ -74,6 +74,7 @@ export function createParticipantScreenshotEvidenceService({ opened, maxBytes = 
           throw Object.assign(new Error('The screenshot reference must be a replay submission belonging to this participant and event.'), { code: 'related_submission_not_authorized' });
         }
         const effectivePolicy=checkPolicy(event.eventId, screenshotKind, gameId);
+        if (requiredOnly && effectivePolicy.statuses.get(screenshotKind) !== 'required') throw Error('Required screenshot only');
         if (effectivePolicy.gameId) {
           const replayOccurrence = opened.repositories.eventGames?.getEvidenceOccurrenceLink({ submissionId: relatedSubmissionId });
           if (!replayOccurrence || replayOccurrence.eventId !== event.eventId || replayOccurrence.participantId !== participantId || replayOccurrence.gameId !== effectivePolicy.gameId || replayOccurrence.evidenceKind !== 'replay_python_log') {

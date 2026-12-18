@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DWBot · Participant Reader</title>
+<style>
+  :root{color-scheme:dark;font:17px/1.5 system-ui;background:#0b1b2a;color:#f1f7fc}
+  main{max-width:40rem;margin:6vh auto;padding:1.4rem}small{color:#65d9cf;letter-spacing:.13em}
+  form,details,section{background:#132c41;padding:1.2rem;border-radius:.7rem;margin:1rem 0}
+  input,select,button{display:block;box-sizing:border-box;font:inherit;padding:.6rem;border:1px solid #567189;border-radius:.35rem}
+  input,select{width:100%;margin:.3rem 0 1rem;background:#0b1b2a}
+  button{background:#65d9cf;color:#081928;font-weight:600;margin:.8rem 0;cursor:pointer}
+  summary{cursor:pointer}button:disabled{opacity:.5}li{padding:.5rem}#status{color:#bfe7ff}
+</style>
+<main>
+  <small>DWBOT / TOURNAMENTS</small>
+  <h1>Participant Reader</h1>
+  <div id="access">
+    <label>Event code<input id="event" maxlength="40" autocomplete="off"></label>
+    <form id="connect">
+      <label>One-use invitation<input id="code" type="password" autocomplete="off" maxlength="64" required></label>
+      <button>Connect to tournament</button>
+    </form>
+    <details><summary>Need an invitation?</summary>
+      <p>Send your game name and realm for organizer approval. Contact the organizer privately for your code. Requests expire after 30 minutes or an organizer restart.</p>
+      <form id="register">
+        <label>Game name<input id="name" pattern="[A-Za-z0-9_]{1,40}" required></label>
+        <label>Realm<select id="realm"><option>NA</option><option>EU</option><option>ASIA</option></select></label>
+        <button>Request invitation</button>
+      </form>
+    </details>
+  </div>
+  <p id="status" role="status">Use the link supplied by your organizer. Keep this tab open during the event.</p>
+  <section id="connected" hidden>
+    <h2>Standings</h2><ul id="results"></ul>
+    <button id="refresh">Refresh signed standings</button>
+    <form id="measurement" hidden>
+      <h2>Submit a battle measurement</h2>
+      <p>Your log stays on this device. Check the value before sending it with your game and battle reference.</p>
+      <label>Game<select id="game"></select></label>
+      <label>Battle ID<input id="arena" inputmode="numeric" pattern="[0-9]{1,40}" required></label>
+      <label>Local python.log or replay<input id="file" type="file" accept=".log,.wowsreplay" required></label>
+      <button>Preview locally</button>
+      <output id="preview"></output>
+      <button type="button" id="submit-score" disabled>Send reviewed value</button>
+    </form>
+    <form id="evidence" hidden>
+      <h2>Evidence for organizer review</h2>
+      <p>Use the score form for measurements. If a full replay is needed for parsing, it may include player names, battle information and chat. Check required screenshots for private details.</p>
+      <label>Evidence<select id="kind"></select></label>
+      <label>Choose a file<input type="file" id="attachment" required></label>
+      <label><input type="checkbox" id="confirm" required style="display:inline;width:auto"> I reviewed this file and approve sending it in full to the organizer.</label>
+      <button>Send selected evidence</button>
+      <output id="file-status"></output>
+    </form>
+    <button id="leave">Disconnect</button>
+  </section>
+</main>
+<script type="module" src="/reader.js"></script>
+</html>

@@ -70,7 +70,7 @@ export function createParticipantLogScoreIntake(opened, now = () => new Date()) 
           }
           submissions.createReceived({ submissionId: id, eventId, participantId, idempotencyKey: key, receivedAt, eventMetadata: metadata, insideTransaction: true });
           submissions.updateStatus({ submissionId: id, expectedStatus: 'received', nextStatus: 'processing' });
-          participantManualMetricClaims.recordClaims({
+          participantManualMetricClaims.recordReaderClaims({
             eventId, participantId, submissionId: id, requestId: 'act_' + randomUUID().replaceAll('-', ''),
             idempotencyKey: submissionId, requestHash: createHash('sha256').update(JSON.stringify(metadata)).digest('hex'),
             actorIdentity, reason: 'Participant submitted the configured score value from a local battle log.',

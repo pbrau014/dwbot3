@@ -238,6 +238,31 @@ export function createEventsRepository({ db, adminAudit, dataDir, eventGames } =
     }
   }
 
+  function enrollReader({actor,eventId,participantId,name,joinedAt}) {
+    const event = identifier(eventId,'event ID');
+    const id = identifier(participantId,'participant ID');
+    const timestamp = utcTimestamp(joinedAt,'Roster join time');
+    if (actor?.role !== 'administrator' || !/^[a-zA-Z0-9_]{1,40}$/.test(name)) throw Error('Invalid Reader enrollment');
+    const identity = 'pilot:' + event + ':' + id;
+    if (identity.length > 120) throw Error('Reader identity is too long');
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      const details = getEventDetails({eventId:event});
+      if (details?.event.status !== 'active' ||
+          details.participants.some(p => p.displayName.toLowerCase() === name.toLowerCase()))
+        throw Error('Check the active roster before enrolling a new player');
+      const started = db.prepare("SELECT MAX(round_number) AS last FROM event_games WHERE event_id=? AND status IN ('open','closed')").get(event);
+      const first = (started.last || 0) + 1;
+      insertParticipant.run(id,identity,name,timestamp,timestamp);
+      db.prepare("INSERT INTO event_participants (event_id,participant_id,event_role,joined_at,first_eligible_round) VALUES (?,?,'participant',?,?)")
+        .run(event,id,timestamp,first);
+      adminAudit.insertInTransaction({actor,action:'event.roster.enroll',targetType:'event_roster',targetId:id,
+        occurredAt:timestamp,after:{eventId:event,eventRole:'participant',source:'reader',firstEligibleRound:first}});
+      db.exec('COMMIT');
+      return id;
+    } catch (error) { db.exec('ROLLBACK'); throw error; }
+  }
+
   function createAndEnrollDiscordParticipantWithAudit({ participantId, discordUserId, displayName, eventId, rosterAssignment = null,
     teamAssignment = null, eventRole = 'participant', joinedAt, audit } = {}) {
     const newParticipantKey = identifier(participantId, 'participant ID');
@@ -486,6 +511,6 @@ export function createEventsRepository({ db, adminAudit, dataDir, eventGames } =
     findActiveEventParticipant, findParticipantForEnrollment, eventExists, hasActiveEvent,
     findActiveEventByCode, findActiveRosterMemberByParticipantId, findAppealEventByParticipant,
     findParticipantEventByCode, listParticipantEventsByDiscordUserId,
-    enrollParticipantWithAudit, createAndEnrollDiscordParticipantWithAudit, recordRosterAction, setParticipationLimits, listEvents, getEventDetails, transitionStatus,
+    enrollReader, enrollParticipantWithAudit, createAndEnrollDiscordParticipantWithAudit, recordRosterAction, setParticipationLimits, listEvents, getEventDetails, transitionStatus,
   });
 }

@@ -5,6 +5,8 @@ import { createHash, randomUUID } from 'node:crypto';
 import { createTraceId, runWithTraceId } from '../context/trace-context.js';
 import { normalizeReplayResultCandidates } from './replay-results.js';
 
+import { extractBattleScore } from '../participant-viewer/log-score-extract.js';
+
 const POLL_MS = 5_000;
 const REPLAY_LEASE_MS = 90_000;
 const MAX_LOG_BYTES = 16 * 1024 * 1024;
@@ -51,13 +53,10 @@ function digest(value) {
   return createHash('sha256').update(value).digest('hex');
 }
 
-function matchIdentity(metadata) {
+function battleKey(metadata) {
   const values = [metadata?.dateTime, metadata?.mapName, metadata?.clientVersionFromExe];
   if (!values.every(value => typeof value === 'string' && value.length > 0)) return null;
-  const player = String(metadata.playerID ?? '');
-  const name = typeof metadata.playerName === 'string' ? metadata.playerName : '';
-  if (!/^[1-9][0-9]*$/.test(player) && !name) return null;
-  return digest(JSON.stringify([...values, player, metadata.playerVehicle ?? '', name]));
+  return digest(JSON.stringify([...values, metadata.playerVehicle ?? '']));
 }
 
 function timestamp(line) {
@@ -120,7 +119,7 @@ async function readReplayIdentity(file) {
     try {
       const metadata = JSON.parse(bytes.toString('utf8'));
       const start = /^(\d{2})\.(\d{2})\.(\d{4}) (\d{2}:\d{2}:\d{2})$/.exec(metadata?.dateTime ?? '');
-      const key = matchIdentity(metadata);
+      const key = battleKey(metadata);
       const date = start && new Date(`${start[3]}-${start[2]}-${start[1]}T${start[4]}`);
       return key && date && Number.isFinite(date.getTime()) ? { key, at: date.toISOString() } : null;
     }
@@ -133,7 +132,7 @@ async function readReplayIdentity(file) {
   }
 }
 
-function inspectLog(bytes, sourcePath) {
+export function inspectLog(bytes) {
   const lines = bytes.toString('utf8').split('\n');
   lines.pop(); // The final line can still be in flight.
   const matches = new Map();
@@ -144,7 +143,7 @@ function inspectLog(bytes, sourcePath) {
     if (start !== -1) {
       active = null;
       try {
-        const key = matchIdentity(JSON.parse(line.slice(start + START.length, line.lastIndexOf('}') + 1)));
+        const key = battleKey(JSON.parse(line.slice(start + START.length, line.lastIndexOf('}') + 1)));
         const at = timestamp(line);
         if (key && at) {
           active = matches.get(key) ?? { key, at, endedAt: null };
@@ -160,9 +159,14 @@ function inspectLog(bytes, sourcePath) {
     const partial = RESULT.test(line) ? /['"]arenaUniqueID['"]:\s*([0-9]{1,40})L?(?=[,}])/.exec(line)?.[1] : null;
     const id = receipt ?? partial;
     if (id) {
-      const arena = arenas.get(id) ?? { id, at: timestamp(line), received: false, lines: new Set(), sourcePath };
+      const arena = arenas.get(id) ?? { id, at: timestamp(line), received: false, measurements: new Set() };
       arena.received ||= Boolean(receipt);
-      if (partial) arena.lines.add(line.trimEnd());
+      if (partial) {
+        for (const metric of ['damage','kills']) {
+          const score = extractBattleScore(line, metric, id);
+          if (score) arena.measurements.add(JSON.stringify(score));
+        }
+      }
       arenas.set(id, arena);
     }
   }
@@ -173,7 +177,7 @@ function isTransientFileError(error) {
   return ['ENOENT', 'EACCES', 'EPERM', 'EBUSY'].includes(error?.code);
 }
 
-export function createPostMatchWatcher({ opened, gameDirectory, replayInbox, parser, toolkit, logParser, publishReports, report = console.error }) {
+export function createPostMatchWatcher({ opened, gameDirectory, replayInbox, parser, toolkit, publishReports, report = console.error }) {
   if (typeof gameDirectory !== 'string' || !path.isAbsolute(gameDirectory)) throw new Error('The replay watcher requires an absolute game directory.');
   if (replayInbox && (typeof replayInbox !== 'string' || !path.isAbsolute(replayInbox))) {
     throw new Error('The post-match replay inbox requires an absolute directory.');
@@ -248,7 +252,7 @@ export function createPostMatchWatcher({ opened, gameDirectory, replayInbox, par
         if (logSnapshots.get(file)?.version === version) continue;
         const bytes = await readSnapshot(file, MAX_LOG_BYTES, { tail: true });
         if (bytes) logSnapshots.set(file, {
-          version, ...inspectLog(bytes, path.dirname(file) === profile ? 'profile/python.log' : 'python.log'),
+          version, ...inspectLog(bytes),
         });
       } catch (error) {
         if (!isTransientFileError(error)) throw error;
@@ -261,29 +265,25 @@ export function createPostMatchWatcher({ opened, gameDirectory, replayInbox, par
         for (const match of snapshot.matches.values()) rememberMatch.run(match.key, match.at, match.endedAt, now);
         for (const arena of snapshot.arenas.values()) {
           rememberArena.run(arena.id, arena.at ?? now, Number(arena.received));
-          const merged = arenas.get(arena.id) ?? { ...arena, lines: new Set() };
-          for (const line of arena.lines) merged.lines.add(line);
+          const merged = arenas.get(arena.id) ?? { ...arena, measurements: new Set() };
+          for (const score of arena.measurements) merged.measurements.add(score);
           arenas.set(arena.id, merged);
         }
       }
     });
 
-    for (const { id, lines, sourcePath } of arenas.values()) {
+    for (const { id, measurements } of arenas.values()) {
       if (stopped) break;
-      if (!lines.size) continue;
-      const bytes = Buffer.from([...lines].sort().join('\n') + '\n');
-      const version = digest(bytes);
+      if (!measurements.size) continue;
+      const version = digest(JSON.stringify([...measurements].sort()));
       if (findArena.get(id)?.log_digest === version) continue;
-      try {
-        const parsed = await logParser.parse({ logBytes: bytes, expectedArenaId: id, sourcePath });
-        const values = parsed.fieldCandidates.filter(field => field.status === 'mapped').map(
-          ({ fieldCode, normalizedValue, unit }) => ({ fieldCode, value: normalizedValue, unit }),
-        );
-        await writeQueue.run(() => savePartial.run(version, values.length ? JSON.stringify(values) : null, id));
-      } catch {
-        diagnostic('post_match_log_parse_pending', { trace_id: traceId });
-        break;
+      const values = [];
+      for (const fieldCode of ['damage','kills']) {
+        const matches = [...measurements].map(s => JSON.parse(s)[fieldCode]).filter(Number.isSafeInteger);
+        if (matches.length === 1) values.push({fieldCode,value:matches[0],unit:fieldCode === 'kills' ? 'ships' : 'damage'});
+        if (matches.length > 1) diagnostic('post_match_measurement_conflict', {trace_id:traceId});
       }
+      await writeQueue.run(() => savePartial.run(version, values.length ? JSON.stringify(values) : null, id));
     }
   }
 
@@ -308,7 +308,7 @@ export function createPostMatchWatcher({ opened, gameDirectory, replayInbox, par
       if (!bytes) return true;
       await fs.mkdir(staging, { recursive: true });
       await fs.writeFile(replayPath, bytes, { flag: 'wx', mode: 0o600 });
-      const options = { replayPath, gameDirectory, perspective: key };
+      const options = { replayPath, gameDirectory, perspective: digest(bytes) };
       let arenaId;
       let evidence = null;
       let candidate = null;

@@ -1,4 +1,5 @@
 import { createHash, randomBytes as cryptoRandomBytes } from 'node:crypto';
+import { encodeReplaySubmissionPackage } from '../domain/replay-submission-package.js';
 import { publicSnapshotSha256, validatePublicTournamentSnapshot, publicSnapshotLimits } from '../feed/public-feed-contract.js';
 
 const ID = /^[A-Za-z0-9_-]{1,100}$/;
@@ -14,7 +15,7 @@ function bearerToken(value) {
 }
 function result(status, body, extra = {}) { return Object.freeze({ status, body: Object.freeze(body), ...extra }); }
 
-export function createParticipantReadOnlyGateway({ eventsRepository, projection, auditRepository, signer = null, readDiscordHistory = null, acceptReplaySubmission = null, replayEnabled = () => true, getRouteStatus = () => ({ state: 'pending', routeState: 'pending' }), routeReadiness = null, sessionStore = null, clock = () => Date.now(), randomBytes = cryptoRandomBytes, sessionTtlMs = 4 * 60 * 60 * 1000 } = {}) {
+export function createParticipantReadOnlyGateway({ eventsRepository, participantAccounts, enrollReader, projection, auditRepository, signer = null, readDiscordHistory = null, acceptReplaySubmission = null, acceptScreenshot = null, replayEnabled = () => true, getRouteStatus = () => ({ state: 'pending', routeState: 'pending' }), routeReadiness = null, sessionStore = null, clock = () => Date.now(), randomBytes = cryptoRandomBytes, sessionTtlMs = 4 * 60 * 60 * 1000 } = {}) {
   const replayAvailable = () => typeof acceptReplaySubmission === 'function' && replayEnabled() === true;
   if (typeof eventsRepository?.getEventDetails !== 'function') throw new Error('The local event repository is required.');
   if (typeof projection?.buildPreview !== 'function') throw new Error('The public tournament projection service is required.');
@@ -59,7 +60,7 @@ export function createParticipantReadOnlyGateway({ eventsRepository, projection,
     if (!ID.test(eventId || '') || !ID.test(participantId || '')) throw new Error('Event or participant identity is invalid.');
     const details = eventsRepository.getEventDetails({ eventId });
     if (!details || details.event?.status !== 'active' || !EVENT_CODE.test(details.event.eventCode || '')) throw new Error('Gateway invitations require an active event.');
-    const participant = details.participants.find((item) => item.participantId === participantId && RECIPIENT_ROLES.has(item.eventRole));
+    const participant = details.participants.find((item) => item.participantId === participantId && RECIPIENT_ROLES.has(item.eventRole) && item.withdrawnFromRound == null);
     if (!participant) throw new Error('An active event participant was not found.');
     cleanExpired();
     if (invitations.size >= MAX_MAP_ITEMS) throw new Error('Gateway invitations are temporarily full.');
@@ -145,7 +146,7 @@ export function createParticipantReadOnlyGateway({ eventsRepository, projection,
     const details = eventsRepository.getEventDetails({ eventId });
     const eventCode = details?.event?.eventCode;
     const participant = Array.isArray(details?.participants)
-      ? details.participants.find((item) => item.participantId === participantId && RECIPIENT_ROLES.has(item.eventRole))
+      ? details.participants.find((item) => item.participantId === participantId && RECIPIENT_ROLES.has(item.eventRole) && item.withdrawnFromRound == null)
       : null;
     if (details?.event?.status !== 'active' || !EVENT_CODE.test(eventCode || '') || !participant) {
       throw Object.assign(new Error('The enrolled participant is not authorized.'), { status: 403 });
@@ -180,7 +181,7 @@ export function createParticipantReadOnlyGateway({ eventsRepository, projection,
     return Object.freeze({ revoked: true });
   }
 
-  async function dispatch({ method, pathname, headers = {}, body = null, readReplayPackage, clientKey } = {}) {
+  async function dispatch({ method, pathname, headers = {}, body = null, readScreenshot, readReplayPackage, clientKey } = {}) {
     if (method === 'GET' && pathname === '/healthz') return result(200, { service: 'dwbot-participant-read-only-gateway', state: 'ready', gatewayInstanceId });
     const externalCheckMatch = method === 'GET' ? /^\/external-check\/([A-Za-z0-9_-]{40,64})$/.exec(pathname || '') : null;
     if (externalCheckMatch) {
@@ -190,6 +191,43 @@ export function createParticipantReadOnlyGateway({ eventsRepository, projection,
         : result(404, { error: 'external_check_link_invalid_expired_or_used' });
     }
     try {
+      const shot = method === 'POST' && /^\/v1\/events\/([A-Z0-9_-]{1,40})\/screenshot-evidence$/.exec(pathname);
+      if (shot && acceptScreenshot) {
+        const current = requireActiveSession(shot[1],headers.authorization);
+        const gameId = headers['x-dwbot-occurrence-id'] || null;
+        const screenshotKind = headers['x-dwbot-screenshot-kind'];
+        const media = headers['content-type'];
+        const uploadId = headers['x-dwbot-idempotency-key'];
+        const policy = projection.buildPreview({eventId:current.eventId}).view?.evidenceRequirements;
+        const items = policy?.scope === 'per_occurrence_override' ? policy.occurrences?.find(g => g.gameId === gameId)?.items : !gameId && policy?.items;
+        if (!['image/png','image/jpeg'].includes(media) || headers['x-dwbot-private-evidence-ack'] !== 'true' ||
+            !['personal_score','team_score','detailed_report','credits_xp'].includes(screenshotKind) ||
+            !Array.isArray(items) || !items.some(item => item.id === screenshotKind && item.status === 'required'))
+          return result(403,{error:'required_screenshot_only'});
+        const bytes = await readScreenshot();
+        requireActiveSession(shot[1],headers.authorization);
+        const receipt = await acceptScreenshot({participantId:current.participantId,eventCode:current.eventCode,gameId,
+          uploadId,screenshotKind,bytes,filename:media==='image/png'?'result.png':'result.jpg',declaredMediaType:media,
+          relatedSubmissionId:headers['x-dwbot-related-submission-id'] || null,privacyAcknowledged:true,requiredOnly:true});
+        return result(202,{status:receipt.status,uploadId,sha256:receipt.sha256 || receipt.requestSha256});
+      }
+      if (method === 'POST' && pathname === '/v1/registration-requests') return register(body);
+      if (method === 'POST' && pathname === '/v1/measurements') {
+        if (!body || Object.keys(body).sort().join(',') !== 'arenaId,eventCode,gameId,metric,submissionId,value' ||
+            typeof body.eventCode !== 'string' || !EVENT_CODE.test(body.eventCode) ||
+            typeof body.gameId !== 'string' || !ID.test(body.gameId) ||
+            typeof body.submissionId !== 'string' || !/^[A-Za-z0-9_-]{16,100}$/.test(body.submissionId) ||
+            !['damage','kills'].includes(body.metric) || typeof body.arenaId !== 'string' ||
+            !/^[0-9]{1,40}$/.test(body.arenaId) || !Number.isSafeInteger(body.value) || body.value < 0)
+          return result(400,{error:'invalid_measurement'});
+        const {eventCode,gameId,submissionId,metric,value,arenaId} = body;
+        let bytes;
+        try { bytes = encodeReplaySubmissionPackage({gameId,arenaId,scoreMetrics:{[metric]:value}}); }
+        catch { return result(400,{error:'invalid_measurement'}); }
+        return dispatch({method,pathname:'/v1/events/'+eventCode+'/replay-submissions',
+          headers:{authorization:headers.authorization,'x-dwbot-idempotency-key':submissionId,'x-dwbot-occurrence-id':gameId},
+          readReplayPackage:async () => bytes});
+      }
       const replayMatch = method === 'POST' && /^\/v1\/events\/([A-Z0-9][A-Z0-9_-]{0,39})\/replay-submissions$/.exec(pathname || '');
       if (replayMatch) {
         if (!replayAvailable()) return result(404, { error: 'not_found' });
@@ -240,10 +278,65 @@ export function createParticipantReadOnlyGateway({ eventsRepository, projection,
     }
   }
 
+  // Pending requests confer no rights. The organizer sends the invite privately.
+  const registrations = new Map();
+  function pruneRequests() {
+    for (const [id, entry] of registrations) if (!entry.busy && entry.expiresAt <= clock()) registrations.delete(id);
+  }
+  function register(body) {
+    if (!body || Object.keys(body).sort().join(',') !== 'eventCode,name,realm' ||
+        typeof body.eventCode !== 'string' || !EVENT_CODE.test(body.eventCode) ||
+        typeof body.name !== 'string' || !/^[a-zA-Z0-9_]{1,40}$/.test(body.name) ||
+        !['NA','EU','ASIA'].includes(body.realm)) return result(400, { error: 'invalid_registration' });
+    pruneRequests();
+    if (registrations.size >= 100) return result(429, {error:'registration_queue_full'});
+    const event = eventsRepository.findActiveEventByCode({eventCode: body.eventCode});
+    if (event && ![...registrations.values()].some(item => item.eventId === event.eventId &&
+        item.name.toLowerCase() === body.name.toLowerCase() && item.realm === body.realm)) {
+      const id = randomBytes(18).toString('hex');
+      registrations.set(id, {id, eventId:event.eventId, eventCode:event.eventCode, name:body.name,
+        realm:body.realm, expiresAt:clock() + 30 * 60_000});
+    }
+    return result(202, {status:'received'});
+  }
+  function listRegistrations(actor) {
+    if (actor?.role !== 'administrator') throw new Error('Administrator required');
+    pruneRequests();
+    return [...registrations.values()].map(entry => {
+      const details = eventsRepository.getEventDetails({eventId:entry.eventId});
+      const candidates = details?.event?.status === 'active' && details.event.eventCode === entry.eventCode
+        ? details.participants.filter(p => RECIPIENT_ROLES.has(p.eventRole) && p.withdrawnFromRound == null)
+          .map(({participantId,displayName}) => ({participantId,displayName,match:
+            displayName.toLowerCase() === entry.name.toLowerCase() &&
+            Boolean(participantAccounts?.getActive({participantId,realm:entry.realm}))})) : [];
+      return {...entry,candidates};
+    });
+  }
+  async function decideRegistration(actor, {id,participantId}) {
+    const request = listRegistrations(actor).find(item => item.id === id);
+    const entry = registrations.get(id);
+    if (!request || entry.busy) throw new Error('Request unavailable');
+    if (participantId === null) { registrations.delete(id); return {status:'declined'}; }
+    const create = participantId === '@new' && typeof enrollReader === 'function';
+    if (!create && !request.candidates.some(item => item.participantId === participantId)) throw new Error('Invalid participant');
+    entry.busy = true;
+    try {
+      if (create) {
+        const status = await getRouteStatus();
+        if (status?.state !== 'ready' || status.routeState !== 'ready' || entry.expiresAt <= clock()) throw Error('Route unavailable');
+        participantId = await enrollReader({actor,eventId:entry.eventId,name:entry.name,
+          participantId:randomBytes(16).toString('hex'),joinedAt:new Date(clock()).toISOString()});
+      }
+      const invite = await issueInvite({actor,eventId:entry.eventId,participantId});
+      registrations.delete(id);
+      return invite;
+    } finally { entry.busy = false; }
+  }
+
   function getStatus() { return Object.freeze({ state: 'ready', routeState: 'pending', gatewayInstanceId, binding: '127.0.0.1', invitationCount: invitations.size, activeSessionCount: sessions.size }); }
-  function close() { invitations.clear(); invitationByParticipant.clear(); recentIssues.clear(); if (!sessionStore) sessions.clear(); failedExchanges.clear(); }
+  function close() { registrations.clear(); invitations.clear(); invitationByParticipant.clear(); recentIssues.clear(); if (!sessionStore) sessions.clear(); failedExchanges.clear(); }
   return Object.freeze({
-    issue: issueInvite, issueInvite, exchangeViewerCode, readSnapshot, readSnapshotForEnrolledParticipant,
+    listRegistrations, decideRegistration, issue: issueInvite, issueInvite, exchangeViewerCode, readSnapshot, readSnapshotForEnrolledParticipant,
     revokeViewerSession, dispatch, getStatus, close,
   });
 }

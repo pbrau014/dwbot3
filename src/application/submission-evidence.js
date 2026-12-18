@@ -133,7 +133,7 @@ function decodeReconciliation(record, includeOwnerAdminPythonLogLineage) {
 
 function replayMetadataForActor(value, actor) {
   const metadata = parseJson(value);
-  if (actor.role !== 'participant' || !metadata || typeof metadata !== 'object' || Array.isArray(metadata)) return metadata;
+  if (!metadata || typeof metadata !== 'object' || Array.isArray(metadata)) return metadata;
   const { participantPythonLogCorrelation: _privateLogCorrelation, ...participantSafe } = metadata;
   return participantSafe;
 }
@@ -160,39 +160,7 @@ export function createSubmissionEvidenceService({ opened, authorizeRead } = {}) 
         (typeof actor.participantId !== 'string' || actor.participantId !== submission.participant_id)) {
       throw new Error('The actor is not authorized to read this submission evidence.');
     }
-    const pythonLogCandidates = (opened.repositories.pythonLogCandidates?.listForSubmission({ submissionId }) || [])
-      .filter((candidate) => candidate.submissionId === submissionId)
-      .map((candidate) => actor.role === 'administrator' ? ({
-        candidateId: candidate.candidateId,
-        evidenceId: candidate.evidenceId,
-        evidenceSha256: candidate.evidenceSha256,
-        arenaUniqueId: candidate.arenaUniqueId,
-        fieldCode: candidate.fieldCode,
-        value: candidate.normalizedValue,
-        rawValue: candidate.rawValue,
-        unit: candidate.unit,
-        status: candidate.status,
-        source: 'python.log',
-        sourcePath: candidate.sourcePath,
-        sourceLineNumber: candidate.sourceLineNumber,
-        parserVersion: candidate.parserVersion,
-        mappingVersion: candidate.mappingVersion,
-        eventConfigurationId: candidate.eventConfigurationId,
-        eventConfigurationVersion: candidate.eventConfigurationVersion,
-        eventConfigurationSha256: candidate.eventConfigurationSha256,
-        clientBuild: candidate.clientBuild,
-        clientBuildStatus: candidate.clientBuildStatus,
-        createdAt: candidate.createdAt,
-      }) : ({
-        fieldCode: candidate.fieldCode,
-        value: candidate.status === 'mapped' ? candidate.normalizedValue : null,
-        unit: candidate.unit,
-        status: candidate.status,
-        source: 'python.log',
-        mappingVersion: candidate.mappingVersion,
-        parserVersion: candidate.parserVersion,
-        createdAt: candidate.createdAt,
-      }));
+    const pythonLogCandidates = [];
     const scores = data.scores.map((row) => ({
       scoreResultId: row.score_result_id,
       recordId: row.record_id,
@@ -204,7 +172,7 @@ export function createSubmissionEvidenceService({ opened, authorizeRead } = {}) 
       calculatedAt: row.calculated_at,
     }));
     const evidence = data.evidence
-      .filter((row) => actor.role !== 'participant' || row.evidence_type !== 'participant_python_log')
+      .filter((row) => row.evidence_type !== 'participant_python_log')
       .map((row) => ({
       evidenceId: row.evidence_id,
       runId: row.run_id,
@@ -343,7 +311,7 @@ export function createSubmissionEvidenceService({ opened, authorizeRead } = {}) 
       })) : [],
       providerRequests: data.providerRequests.map(decodeProvider),
       readerRuns: data.readerRuns.map(decodeReaderRun),
-      reconciliations: data.reconciliations.map((record) => decodeReconciliation(record, actor.role === 'administrator')),
+      reconciliations: data.reconciliations.map((record) => decodeReconciliation(record, false)),
       scores,
       evidence,
       participantRewardClaims: actor.role === 'administrator' ? (data.participantRewardClaims || []).map((claim) => ({

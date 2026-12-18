@@ -57,6 +57,11 @@ tests/synthetic_submissions/
 /docs/*
 !/docs/architecture/
 /docs/architecture/*
+!/docs/architecture/tunnel-communication/
+/docs/architecture/tunnel-communication/*
+!/docs/architecture/tunnel-communication/README.md
+!/docs/architecture/tunnel-communication/implementation.md
+!/docs/architecture/tunnel-communication/source-index.md
 !/docs/architecture/pipeline-state.schema.json
 !/docs/architecture/pipeline-state.json
 !/docs/architecture/state-0-audit.md

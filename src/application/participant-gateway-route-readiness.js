@@ -1,17 +1,10 @@
 import { createHash, randomBytes as cryptoRandomBytes } from 'node:crypto';
+import { participantEndpoint } from '../domain/participant-endpoint.js';
 
 const HEALTH_PATH = '/healthz';
 const MAX_HEALTH_BYTES = 2_048;
 const SERVICE_NAME = 'dwbot-participant-read-only-gateway';
 const EXTERNAL_CHECK_TTL_MS = 10 * 60 * 1000;
-
-function normalizeGatewayUrl(value) {
-  if (typeof value !== 'string' || !value.trim()) return null;
-  let url;
-  try { url = new URL(value); } catch { return null; }
-  if (url.protocol !== 'https:' || url.username || url.password || url.pathname !== '/' || url.search || url.hash || url.port) return null;
-  return url;
-}
 
 async function readHealth(response) {
   const type = response.headers?.get?.('content-type');
@@ -42,11 +35,11 @@ async function readHealth(response) {
 
 function hash(value) { return createHash('sha256').update(value).digest('hex'); }
 
-export function createParticipantGatewayRouteReadiness({ gatewayUrl = null, getGatewayStatus, fetchImpl = globalThis.fetch, clock = () => new Date(), randomBytes = cryptoRandomBytes, timeoutMs = 5_000 } = {}) {
+export function createParticipantGatewayRouteReadiness({ gatewayUrl = null, custom = false, getGatewayStatus, fetchImpl = globalThis.fetch, clock = () => new Date(), randomBytes = cryptoRandomBytes, timeoutMs = 5_000 } = {}) {
   if (typeof getGatewayStatus !== 'function' || typeof fetchImpl !== 'function' || typeof clock !== 'function' || typeof randomBytes !== 'function' || !Number.isSafeInteger(timeoutMs) || timeoutMs < 500 || timeoutMs > 30_000) {
     throw new Error('Participant gateway route readiness configuration is invalid.');
   }
-  let url = normalizeGatewayUrl(gatewayUrl);
+  let url = participantEndpoint(gatewayUrl, {custom});
   let probeRevision = 0;
   let externalChallenge = null;
   let externalCheckObservedAt = null;
@@ -74,9 +67,9 @@ export function createParticipantGatewayRouteReadiness({ gatewayUrl = null, getG
 
   function getStatus() { return current; }
 
-  function setGatewayUrl(value) {
+  function setGatewayUrl(value, options) {
     probeRevision += 1;
-    url = normalizeGatewayUrl(value);
+    url = participantEndpoint(value, options);
     clearExternalCheck();
     return setPending(url ? 'not_checked' : 'gateway_url_not_configured');
   }

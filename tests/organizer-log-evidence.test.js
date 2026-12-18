@@ -122,7 +122,7 @@ test('organizer import, approval and scoring with a frozen ' + logPolicy + ' log
       }}}},
       parser:{getOrganizerReplayOccurrence:async()=>identity},authorizeLocalAdministrator:async()=>true,
       actor:{role:'administrator',identity:'windows:fixture'},eventId:'event',participantId:'player',gameId:'game',submissionId:'receipt',
-      realm:'NA',logFile:new File(["[SysMessagesFactory] Got message: {'type': 'BattleResults', 'data': {'arenaUniqueID': 123, 'damage': 37194}}"],'python.log')};
+      realm:'NA',measurement:{arenaId:'123',metric:'damage',value:37194}};
     const original=identity;
     for(const change of [{mapName:'other'},{battleMode:'RandomBattle'},{battleStartUtc:'2026-12-18T02:00:00.001Z'}]){
       identity={...original,...change};
@@ -133,7 +133,7 @@ test('organizer import, approval and scoring with a frozen ' + logPolicy + ' log
     identity=original;
     const first=await importOrganizerLogEvidence(inputs);
     assert.equal(first.status,'imported_for_review');
-    assert.equal(first.originalRetained,logPolicy === 'required');
+    assert.equal(first.originalRetained,false);
     assert.equal(first.value,37194);
     const next=await importOrganizerLogEvidence(inputs);
     assert.equal(next.duplicate,true);
@@ -145,14 +145,10 @@ test('organizer import, approval and scoring with a frozen ' + logPolicy + ' log
     assert.equal(db.prepare('SELECT status FROM submissions').get().status,'review_required');
     const approval={...inputs,receiptId:first.auditEventId,reason:'Confirmed the verified replay and matched log'};
     const retained=db.prepare('SELECT storage_key FROM evidence_records').all();
-    assert.equal(retained.length,logPolicy === 'required' ? 1 : 0);
-    const logPath=retained.length ? path.join(root,retained[0].storage_key) : null;
-    const originalBytes=logPath ? readFileSync(logPath) : null;
-    if (logPath) {
-      assert.deepEqual(originalBytes,Buffer.from(await inputs.logFile.arrayBuffer()));
-      writeFileSync(logPath,'altered log');
-      await assert.rejects(approveOrganizerLogEvidence(approval),{code:'organizer_log_original_log_unavailable'});
-      writeFileSync(logPath,originalBytes);
+    assert.equal(retained.length,0);
+    await assert.rejects(importOrganizerLogEvidence({...inputs,measurement:{...inputs.measurement,account:'invalid'}}),{code:'organizer_log_measurement_invalid'});
+    await assert.rejects(importOrganizerLogEvidence({...inputs,measurement:{...inputs.measurement,arenaId:'999'}}),{code:'organizer_log_arena_unmatched'});
+    if (logPolicy === 'required') {
       db.prepare("INSERT INTO participant_manual_metric_claims VALUES('claim','damage','38194','damage','receipt','event','player',?)").run(start);
       await assert.rejects(approveOrganizerLogEvidence(approval),{code:'organizer_log_claim_conflict'});
       db.exec("UPDATE participant_manual_metric_claims SET value_json='37194' WHERE claim_id='claim'");
@@ -175,11 +171,6 @@ test('organizer import, approval and scoring with a frozen ' + logPolicy + ' log
     const scored=scoreDWBOTEvent({kind:'damage',players:mapped.players,settings:{pool:1000,multiplier:1,tierPower:1},singleGamePilot:true});
     assert.equal(scored.denominator,37194);
     assert.deepEqual(scored.results,[{participantId:'player',score:2000,terms:[1]}]);
-    if (logPath) {
-      writeFileSync(logPath,'altered log');
-      assert.ok(round().assignments[0].evidenceBlockers.some(entry=>entry.code === 'organizer_log_evidence_changed'));
-      writeFileSync(logPath,originalBytes);
-    }
 
     db.exec("UPDATE participant_game_accounts SET revoked_at='2026-12-19T00:00:00.000Z'");
     assert.throws(()=>inspectOrganizerLogAssignment({db,artifactsPath:root,eventId:'event',assignment}),{code:'organizer_log_evidence_changed'});

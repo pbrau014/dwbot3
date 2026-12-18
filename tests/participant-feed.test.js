@@ -14,7 +14,7 @@ import { createSignedPublicSnapshot, encodeCompactPublicSnapshot, signedSnapshot
 import { startParticipantViewer } from '../src/participant-viewer/server.js';
 import { createParticipantEventProfileStore } from '../src/participant-viewer/event-profile-store.js';
 
-test('Reader forwards opt-in evidence only for the active event and validates the receipt', async (t) => {
+test('Reader rejects replay files without forwarding or queuing bytes even with recovery consent', async (t) => {
   const replay = Buffer.from([0x12, 0x32, 0x34, 0x11, 1, 2, 3]);
   const submissionId = 'synthetic-replay-receipt';
   const cancellationId = 'synthetic-replay-cancelled';
@@ -59,65 +59,10 @@ test('Reader forwards opt-in evidence only for the active event and validates th
   });
   assert.equal((await upload('OTHER')).status, 409);
   assert.equal(forwarded, 0);
-  const interrupted = await upload('PILOT_1');
-  assert.equal(interrupted.status, 502);
-  assert.deepEqual(await interrupted.json(), { error: 'replay_upload_failed' });
-  const outboxFilesAfterInterruption = await fs.readdir(outboxDirectory);
-  assert.ok(outboxFilesAfterInterruption.some((name) => name.endsWith('.dwbevid')));
-  assert.ok(outboxFilesAfterInterruption.some((name) => name.endsWith('.json')));
-  const mismatched = await upload('PILOT_1');
-  assert.equal(mismatched.status, 502);
-  assert.deepEqual(await mismatched.json(), { error: 'replay_upload_failed' });
-  const throttled = await upload('PILOT_1');
-  assert.equal(throttled.status, 429);
-  assert.equal(throttled.headers.get('retry-after'), '75');
-  assert.deepEqual(await throttled.json(), { error: 'replay_upload_rate_limited' });
-  const accepted = await upload('PILOT_1');
-  assert.equal(accepted.status, 202);
-  assert.equal((await accepted.json()).submissionId, submissionId);
-  assert.equal(forwarded, 4);
-  assert.equal((await fs.readdir(outboxDirectory)).some((name) => name.endsWith('.dwbevid')), false,
-    'the local payload is removed only after a validated receipt is recorded');
-  const receiptFile = (await fs.readdir(outboxDirectory)).find((name) => name.endsWith('.json'));
-  assert.equal(JSON.parse(await fs.readFile(path.join(outboxDirectory, receiptFile), 'utf8')).state, 'confirmed');
-  const duplicate = await upload('PILOT_1');
-  assert.equal(duplicate.status, 202);
-  assert.equal((await duplicate.json()).duplicate, true);
-  assert.equal(forwarded, 4, 'a locally persisted confirmed receipt must not be forwarded again');
-  const deleteConfirmed = await fetch(viewer.origin + '/api/replay-submissions/' + encodeURIComponent(submissionId), {
-    method: 'DELETE', headers: launch,
-  });
-  assert.equal(deleteConfirmed.status, 409);
-  assert.equal((await deleteConfirmed.json()).error, 'replay_already_confirmed');
-  assert.equal(forwarded, 4);
-  const interruptedSecond = await upload('PILOT_1', cancellationId);
-  assert.equal(interruptedSecond.status, 502);
-  const pendingUrl = viewer.origin + '/api/replay-submissions/pending';
-  const recoveryHeaders = { ...launch, 'x-dwbot-event-code': 'PILOT_1' };
-  assert.equal((await fetch(pendingUrl)).status, 403);
-  assert.equal((await fetch(pendingUrl, { headers: { ...recoveryHeaders, 'x-dwbot-event-code': 'OTHER' } })).status, 409);
-  const listing = await fetch(pendingUrl, { headers: recoveryHeaders });
-  assert.equal(listing.status, 200);
-  assert.deepEqual((await listing.json()).items.map((item) => item.submissionId), [cancellationId]);
-  const recovered = await fetch(viewer.origin + '/api/replay-submissions/' + cancellationId, { headers: recoveryHeaders });
-  assert.equal(recovered.status, 200);
-  assert.equal(recovered.headers.get('cache-control'), 'no-store');
-  assert.equal(Buffer.from(await recovered.arrayBuffer()).subarray(0, 8).toString(), 'DWBEVID2');
-  const deletePending = await fetch(viewer.origin + '/api/replay-submissions/' + encodeURIComponent(cancellationId), {
-    method: 'DELETE', headers: launch,
-  });
-  assert.equal(deletePending.status, 200);
-  assert.deepEqual(await deletePending.json(), { state: 'cancelled' });
-  const staleRetry = await upload('PILOT_1', cancellationId);
-  assert.equal(staleRetry.status, 409);
-  assert.deepEqual(await staleRetry.json(), { error: 'replay_submission_cancelled' });
-  assert.equal(forwarded, 5, 'a stale tab cannot resend an upload after its durable cancellation');
-  replayUploadAvailable = false;
-  const refreshed = await fetch(viewer.origin + '/api/snapshot');
-  assert.equal(refreshed.status, 200);
-  assert.equal((await refreshed.json()).replayUploadAvailable, false);
-  assert.equal((await upload('PILOT_1')).status, 409);
-  assert.equal(forwarded, 5);
+  assert.equal((await upload('PILOT_1')).status,415);
+  assert.equal((await upload('PILOT_1',cancellationId)).status,415);
+  assert.equal(forwarded,0);
+  assert.deepEqual(await fs.readdir(outboxDirectory),[]);
 });
 
 function sampleSnapshot(overrides = {}) {

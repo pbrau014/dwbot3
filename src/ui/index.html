@@ -84,8 +84,12 @@
             </details>
             <div id="participant-gateway-route-controls" class="status-box participant-route-controls" aria-labelledby="participant-gateway-route-title" hidden>
               <h4 id="participant-gateway-route-title">Participant live-view connection</h4>
+              <button type="button" class="button secondary" id="review-reader-requests">Reader link and registration requests</button>
+              <p id="reader-request-status" role="status"></p>
+              <div id="reader-request-list"></div>
               <p class="help">Choose a route in the questionnaire. Tailscale Funnel avoids router changes and participants need no account; Cloudflare named Tunnel needs an account and an already-owned domain. The selected choice shows ordered setup steps and official links. If you need an account, login, domain, or network change, save the questionnaire, complete that work with the provider or network owner, then return and resume. DWBOT does not create accounts, accept terms, collect provider secrets, or change router settings.</p>
-              <label for="participant-gateway-public-url">Public HTTPS address supplied by your approved tunnel or direct route</label>
+              <label for="participant-gateway-custom"><input type="checkbox" id="participant-gateway-custom"> Use a custom HTTPS tunnel or reverse proxy</label>
+              <label for="participant-gateway-public-url">Participant HTTPS address (custom routes may include a port)</label>
               <input id="participant-gateway-public-url" type="url" maxlength="500" placeholder="https://your-approved-host.example" autocomplete="url">
               <div class="action-row"><button type="button" id="configure-participant-gateway-route" class="button secondary">Save connection address</button><button type="button" id="verify-participant-gateway-route" class="button secondary">Check live-view connection</button></div>
               <p class="help">Saving only records the hostname for the isolated participant gateway. It does not start a provider or send a request. The first check makes one outbound HTTPS health request only when clicked. If it reaches this DWBOT instance, create a one-use link and open it on a separate participant network (for example, a phone with Wi-Fi turned off). Return here and confirm that separate-network check. The link carries no event or participant data and expires after 10 minutes. DWBOT cannot identify which network opened it, so the final confirmation is the organizer’s attestation. Live access remains blocked until both checks pass.</p>
@@ -626,7 +630,7 @@
                 <p role="status" aria-live="polite"></p>
               </form>
             </details>
-            <div id="viewer-invite-result" class="status-box" hidden aria-live="polite"><strong>One-use viewer invitation</strong><p id="viewer-invite-status" class="help"></p><p>Send this code only to the selected participant through a private Discord message. It expires in ten minutes and can be exchanged once.</p><code id="viewer-invite-code"></code><div class="action-row"><button type="button" id="copy-viewer-invite" class="button secondary">Copy private invitation</button></div><p id="viewer-invite-copy-status" class="help" role="status"></p></div>
+            <div id="viewer-invite-result" class="status-box" hidden aria-live="polite"><strong>One-use viewer invitation</strong><p id="viewer-invite-status" class="help"></p><p>Send this code only to the selected participant through a private channel. It expires in ten minutes and can be exchanged once.</p><code id="viewer-invite-code"></code><div class="action-row"><button type="button" id="copy-viewer-invite" class="button secondary">Copy private invitation</button></div><p id="viewer-invite-copy-status" class="help" role="status"></p></div>
           </div>
 </section>
     </section>

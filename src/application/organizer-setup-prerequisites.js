@@ -46,6 +46,7 @@ export function createOrganizerSetupPrerequisitesProvider({
   interfaceOperationParityStatus = 'incomplete',
   env = process.env,
   simulationMode = false,
+  discordEnabled = true,
 } = {}) {
   if (credentialSetup && typeof credentialSetup.getStatus !== 'function') throw new Error('Credential setup status is required.');
   if (typeof getBackupSchedulerStatus !== 'function' || typeof getPublicationRuntime !== 'function' ||
@@ -62,7 +63,7 @@ export function createOrganizerSetupPrerequisitesProvider({
     let credentials = [];
     let credentialReadFailed = false;
     try {
-      const status = credentialSetup && actor ? await credentialSetup.getStatus({ actor }) : null;
+      const status = discordEnabled && credentialSetup && actor ? await credentialSetup.getStatus({ actor }) : null;
       credentials = Array.isArray(status?.credentials) ? status.credentials : [];
       if (!status) credentialReadFailed = true;
     } catch { credentialReadFailed = true; }
@@ -148,7 +149,7 @@ export function createOrganizerSetupPrerequisitesProvider({
       routeMigrationRequired
         ? 'This saved revision contains a retired participant route. Use the explicit route-migration control to save a supported gateway or signed-update route in a new revision before approval.'
         : draft ? 'The active setup revision contains supported participant update choices.' : 'Complete the organizer questionnaire to select the participant update route.'));
-    const replayRelaySelected = !simulationMode && workspace?.replayRelayEnabled === true;
+    const replayRelaySelected = discordEnabled && !simulationMode && workspace?.replayRelayEnabled === true;
     if (!viewerSelected) {
       checks.push(check('participant-read-only-gateway', 'Owner-local participant gateway', 'not_applicable', true,
         'The host selected Discord as the participant view.'));
@@ -224,8 +225,8 @@ export function createOrganizerSetupPrerequisitesProvider({
     }
 
     const discordChecks = new Set(['discord-bot-token', 'discord-workspace', 'discord-participant-commands']);
-    return Object.freeze({ checks: Object.freeze(simulationMode ? checks.map(item => discordChecks.has(item.id)
-      ? check(item.id, item.label, 'not_applicable', item.required, 'Live Discord is disabled in Simulation Mode.')
+    return Object.freeze({ checks: Object.freeze(simulationMode || !discordEnabled ? checks.map(item => discordChecks.has(item.id)
+      ? check(item.id, item.label, 'not_applicable', item.required, simulationMode ? 'Live Discord is disabled in Simulation Mode.' : 'Discord is disabled in the active communication mode.')
       : item) : checks) });
   };
 }

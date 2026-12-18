@@ -54,6 +54,7 @@ test('normal startup accepts and persists a first score-only Reader submission w
   await withDatabase(async (opened) => {
     let gatewayServer;
     seedScoreGame(opened);
+    opened.db.prepare("UPDATE participants SET discord_user_id='pilot:event:one' WHERE participant_id='pilot'").run();
     const runtimeOpened = opened;
     const evidenceItems = [
       'personal_score', 'team_score', 'detailed_report', 'credits_xp', 'replay', 'python_log',
@@ -63,6 +64,7 @@ test('normal startup accepts and persists a first score-only Reader submission w
       opened: runtimeOpened,
       port: 0,
       participantGatewayPort: 0,
+      participantGatewayPublicUrl: 'https://reader.example.test',
       participantGatewayRouteReadiness: { getStatus: () => ({ state: 'ready', routeState: 'ready' }) },
       startParticipantReadOnlyGatewayServer: async (options) => {
         gatewayServer = await startParticipantReadOnlyGatewayServer({ ...options, port: 0 });
@@ -83,12 +85,30 @@ test('normal startup accepts and persists a first score-only Reader submission w
       });
       assert.equal(sessionResponse.status, 201);
       const session = (await sessionResponse.json()).sessionToken;
-      const inviteResponse = await fetch(`${app.origin}/api/events/event/participants/pilot/viewer-invites`, {
-        method: 'POST',
-        headers: { origin: app.origin, 'x-dwbot-session-token': session, 'content-type': 'application/json' },
-        body: '{}',
-      });
-      assert.equal(inviteResponse.status, 201);
+      const registration = await fetch(gatewayServer.baseUrl + '/v1/registration-requests',{
+        method:'POST',headers:{'content-type':'application/json'},
+        body:JSON.stringify({eventCode:'SYN',name:'Pilot',realm:'NA'})});
+      assert.equal(registration.status,202);
+      const endpoint = app.origin + '/api/setup/participant-gateway/registrations';
+      const headers = {origin:app.origin,'x-dwbot-session-token':session,'content-type':'application/json'};
+      const queue = await fetch(endpoint,{headers});
+      assert.equal(queue.status,200);
+      const [request] = (await queue.json()).requests;
+      const register = name => fetch(gatewayServer.baseUrl+'/v1/registration-requests',{method:'POST',
+        headers:{'content-type':'application/json'},body:JSON.stringify({eventCode:'SYN',name,realm:'NA'})});
+      const approveNew = id => fetch(endpoint,{method:'POST',headers,body:JSON.stringify({id,participantId:'@new'})});
+      assert.equal((await approveNew(request.id)).status,409);
+      assert.equal((await register('NewReader')).status,202);
+      const next = (await (await fetch(endpoint,{headers})).json()).requests.find(item=>item.name==='NewReader');
+      const created = await approveNew(next.id);
+      assert.equal(created.status,200);
+      const member = opened.repositories.events.getEventDetails({eventId:'event'}).participants.find(p=>p.displayName==='NewReader');
+      assert.equal(member.eventRole,'participant');
+      assert.equal(member.firstEligibleRound,2);
+      assert.equal((await approveNew(next.id)).status,409);
+      const inviteResponse = await fetch(endpoint,{method:'POST',headers,
+        body:JSON.stringify({id:request.id,participantId:'pilot'})});
+      assert.equal(inviteResponse.status,200);
       const invite = await inviteResponse.json();
       const exchangeResponse = await fetch(`${gatewayServer.baseUrl}/v1/viewer-sessions`, {
         method: 'POST', headers: { 'content-type': 'application/json' },
@@ -98,27 +118,21 @@ test('normal startup accepts and persists a first score-only Reader submission w
       const viewer = await exchangeResponse.json();
       assert.equal(viewer.replayUploadAvailable, true);
 
-      const packageBytes = Buffer.from(await buildReplayUpload(null, null, null, 'game', { kills: 0 }, '90001234567890123456').arrayBuffer());
-      const upload = (bytes, submissionId='synthetic-first-score-0001') => fetch(`${gatewayServer.baseUrl}/v1/events/SYN/replay-submissions`, {
-        method: 'POST',
-        headers: {
-          authorization: `Bearer ${viewer.token}`,
-          'content-type': 'application/vnd.dwbot.replay-package',
-          'x-dwbot-occurrence-id': 'game',
-          'x-dwbot-idempotency-key': submissionId,
-        },
-        body: bytes,
+      const scoreValue = 0;
+      const upload = (value, submissionId='synthetic-first-score-0001') => fetch(gatewayServer.baseUrl+'/v1/measurements', {
+        method:'POST', headers:{authorization:'Bearer '+viewer.token,'content-type':'application/json'},
+        body:JSON.stringify({eventCode:'SYN',gameId:'game',arenaId:'90001234567890123456',metric:'kills',value,submissionId}),
       });
-      const first = await upload(packageBytes);
+      const first = await upload(scoreValue);
       assert.equal(first.status, 202);
       const receipt = await first.json();
       assert.equal(receipt.status, 'score_received');
       assert.equal(receipt.submissionId, 'synthetic-first-score-0001');
       assert.deepEqual(receipt.scoreMetrics, { kills: 0 });
-      const retry = await upload(packageBytes);
+      const retry = await upload(scoreValue);
       assert.equal(retry.status, 202);
       assert.equal((await retry.json()).duplicate, true);
-      const conflict = await upload(encodeReplaySubmissionPackage({ gameId: 'game', scoreMetrics: { kills: 1 } }));
+      const conflict = await upload(1);
       assert.equal(conflict.status, 409);
 
       const claims = opened.repositories.participantManualMetricClaims.listReviewQueue({ eventId: 'event' });
@@ -136,15 +150,15 @@ test('normal startup accepts and persists a first score-only Reader submission w
       opened.db.prepare("UPDATE event_participants SET withdrawn_from_round=1 WHERE event_id='event' AND participant_id='pilot'").run();
       const deniedId='synthetic-ineligible-score-0001';
       const expected={status:'score_rejected',error:'score_occurrence_rejected',submissionId:deniedId,gameId:'game'};
-      const denied=await upload(packageBytes,deniedId);
+      const denied=await upload(scoreValue,deniedId);
       assert.equal(denied.status,403);
       assert.deepEqual(await denied.json(),expected);
-      const repeated=await upload(packageBytes,deniedId);
+      const repeated=await upload(scoreValue,deniedId);
       assert.equal(repeated.status,403);
       assert.deepEqual(await repeated.json(),expected);
       const persistedDenial=opened.db.prepare('SELECT receipt_json FROM participant_replay_delivery WHERE submission_id=?').get(deniedId);
       assert.deepEqual(JSON.parse(persistedDenial.receipt_json),expected);
-      const acceptedRetry=await upload(packageBytes);
+      const acceptedRetry=await upload(scoreValue);
       assert.equal(acceptedRetry.status,202);
       assert.equal((await acceptedRetry.json()).duplicate,true);
       assert.equal(opened.db.prepare("SELECT COUNT(*) AS n FROM submissions WHERE idempotency_key LIKE 'participant-log-score:%'").get().n,1);

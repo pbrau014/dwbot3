@@ -136,6 +136,8 @@ test('raw participant logs are rejected before creating a submission or evidence
   });
 });
 
+import { renderAdminManualClaimReview } from '../src/ui/admin-manual-claim-review-view.js';
+
 test('organizer HTTP import and approval satisfy required log evidence for a fresh participant replay', async () => {
   await withSetup(async ({ opened, dataDir }) => {
     const { db } = opened;
@@ -157,13 +159,18 @@ test('organizer HTTP import and approval satisfy required log evidence for a fre
     opened.repositories.participantGameAccounts.recordVerified({ participantId: 'p1', realm: 'NA',
       accountDbId: '123456', verifiedBy: 'admin', evidenceReference: 'synthetic test account' });
 
-    const upload = await createReplaySubmissionService({ opened }).submitScoreCollection({
-      eventId: 'e1', participantId: 'p1', gameId: 'log-game', intakeSource: 'participant_viewer',
-      idempotencyKey: 'fresh-original-log', replay: { bytes: replayBytes(), filename: 'battle.wowsreplay' },
-    });
-    assert.equal(upload.status, 'review_required');
+    const {startParticipantViewer} = await import('../src/participant-viewer/server.js');
+    const {startParticipantReadOnlyGatewayServer} = await import('../src/runtime/participant-read-only-gateway-server.js');
+    const {encodeReplaySubmissionPackage} = await import('../src/domain/replay-submission-package.js');
+    let reader, gateway;
+    db.exec("UPDATE participants SET discord_user_id='pilot:e1:one' WHERE participant_id='p1'");
     let actor = { identity: 'windows:' + os.userInfo().username, role: 'administrator' };
     const app = await startLocalServer({ opened, dataDir, resolveLocalActor: async () => actor,
+      participantGatewayPublicUrl:'https://reader.example.test',participantGatewayPort:0,
+      participantGatewayRouteReadiness:{getStatus:()=>({state:'ready',routeState:'ready'})},
+      startParticipantReadOnlyGatewayServer:async options => (gateway = await startParticipantReadOnlyGatewayServer(options)),
+      apiServices:{publicTournamentProjection:{buildPreview:()=>({event:{eventCode:'SYN1'},
+        view:{evidenceRequirements:{scope:'tournament_wide',items}}})}},
       replayParser: { getOrganizerReplayOccurrence: async () => ({
         realm: 'NA', accountDbId: '123456', arenaUniqueId: '123', mapName: 'spaces/test',
         battleMode: 'RandomBattle', battleStartUtc: time,
@@ -175,7 +182,35 @@ test('organizer HTTP import and approval satisfy required log evidence for a fre
         body: JSON.stringify({ launchToken: app.launchToken }) });
       assert.equal(session.status, 201);
       const token = (await session.json()).sessionToken;
-      const endpoint = app.origin + '/api/submissions/' + upload.submissionId + '/organizer-log-evidence';
+      const inviteResponse = await fetch(app.origin+'/api/events/e1/participants/p1/viewer-invites',{method:'POST',
+        headers:{origin:app.origin,'content-type':'application/json','x-dwbot-session-token':token},body:'{}'});
+      assert.equal(inviteResponse.status,201);
+      const {code} = await inviteResponse.json();
+      reader = await startParticipantViewer({gatewayUrl:'https://reader.example.test',eventCode:'SYN1',
+        fetchImpl:(url,init)=>fetch(gateway.baseUrl+new URL(url).pathname,init)});
+      const launch = {'x-dwbot-viewer-launch-token':reader.launchUrl.split('#launch=')[1]};
+      const exchange = await fetch(reader.origin+'/api/exchange',{method:'POST',
+        headers:{...launch,'content-type':'application/json'},body:JSON.stringify({eventCode:'SYN1',code})});
+      assert.equal(exchange.status,201);
+      const deliver = async (id,payload) => {
+        const response = await fetch(reader.origin+'/api/replay-submissions',{method:'POST',
+          headers:{...launch,'content-type':'application/vnd.dwbot.replay-package','x-dwbot-event-code':'SYN1',
+            'x-dwbot-idempotency-key':id,...(payload.replay?{'x-dwbot-confirm-replay':'yes'}:{}),...(payload.gameId?{'x-dwbot-occurrence-id':payload.gameId}:{})},
+          body:encodeReplaySubmissionPackage(payload)});
+        const result = await response.json();
+        assert.equal(response.status,202,result.error);
+        return result;
+      };
+      const replay = {replay:{filename:'battle.wowsreplay',bytes:replayBytes()}};
+      const blocked = await fetch(reader.origin+'/api/replay-submissions',{method:'POST',headers:{...launch,
+        'content-type':'application/vnd.dwbot.replay-package','x-dwbot-event-code':'SYN1',
+        'x-dwbot-idempotency-key':'direct-replay-synthetic'},body:encodeReplaySubmissionPackage(replay)});
+      assert.equal(blocked.status,415);
+      assert.equal(db.prepare('SELECT COUNT(*) AS n FROM submissions').get().n,0);
+      const upload = await deliver('direct-replay-synthetic',replay);
+      assert.equal(upload.status,'replay_received');
+      assert.equal((await deliver('direct-replay-synthetic',replay)).recordId,upload.recordId);
+      const endpoint = app.origin+'/api/submissions/'+upload.recordId+'/organizer-log-evidence';
       const query = new URLSearchParams({ eventId: 'e1', participantId: 'p1', gameId: 'log-game', realm: 'NA', filename: 'python.log' });
       const log = Buffer.from("[SysMessagesFactory] Got message: {'type': 'BattleResults', 'data': {'arenaUniqueID': 123, 'damage': 37194}}");
       const post = (url, body, type) => fetch(url, { method: 'POST', body,
@@ -185,25 +220,73 @@ test('organizer HTTP import and approval satisfy required log evidence for a fre
       actor = { identity: 'synthetic-participant', role: 'participant' };
       assert.equal((await importLog()).status, 403);
       actor = administrator;
-      const imported = await importLog();
+      assert.equal((await importLog()).status, 415);
+      const readerClaim = async arenaId => {
+        const response = await deliver('reader-measurement-' + arenaId,{gameId:'log-game',scoreMetrics:{damage:37194},arenaId});
+        return opened.repositories.participantManualMetricClaims.listReviewQueue({eventId:'e1'})
+          .find(item => item.submissionId === response.recordId);
+      };
+      const match = await readerClaim('123');
+      const mismatch = await readerClaim('124');
+      const claims = opened.repositories.participantManualMetricClaims;
+      assert.equal(claims.getReaderEvidenceState(match).verified,false);
+      const requestMeasurement = measurement => post(endpoint, JSON.stringify({eventId:'e1', participantId:'p1',
+        gameId:'log-game', realm:'NA', measurement}), 'application/json');
+      assert.equal((await requestMeasurement({arenaId:'123',metric:'damage',value:37195})).status,409);
+      const imported = await requestMeasurement(null);
       const receipt = await imported.json();
       assert.equal(imported.status, 201, JSON.stringify(receipt));
       assert.equal(receipt.value, 37194);
-      assert.equal(receipt.originalRetained, true);
+      assert.equal(receipt.matchedReader,true);
+      assert.equal(receipt.originalRetained, false);
       const approved = await post(endpoint + '/approve', JSON.stringify({
         receiptId: receipt.auditEventId, reason: 'Matched the organizer original log to the frozen game',
       }), 'application/json');
       const approval = await approved.json();
       assert.equal(approved.status, 200, JSON.stringify(approval));
       assert.equal(approval.status, 'approved_for_round_scoring');
+      assert.equal(claims.getReaderEvidenceState(match).verified,true);
+      assert.equal(claims.getReaderEvidenceState(mismatch).verified,false);
+      const queue = await fetch(app.origin+'/api/participant-reward-claims?eventId=e1',{headers:{
+        origin:app.origin,'x-dwbot-session-token':token}});
+      assert.equal(queue.status,200);
+      const {items:reviewItems}=await queue.json();
+      const matched = reviewItems.find(item=>item.claimId===match.claimId);
+      assert.equal(matched.canAcceptForScore,true);
+      assert.equal(reviewItems.find(item=>item.claimId===mismatch.claimId).canAcceptForScore,false);
+      const decisions = [{claimId:matched.claimId,decision:'accepted_for_score',reason:'Checked against the frozen replay',sourceComparisonReviewed:true}];
+      const review = {async review({claimId,...body}) {
+        const response=await post(app.origin+'/api/participant-reward-claims/'+claimId+'/review',JSON.stringify(body),'application/json');
+        assert.equal(response.status,200);
+        return response.json();
+      }};
+      const elements=[];
+      const document={createElement(tag){const element={tag,children:[],append(...nodes){this.children.push(...nodes);},
+        add(node){this.children.push(node);},replaceChildren(){this.children=[];},setAttribute(){},
+        addEventListener(type,handler){this[type]=handler;}};elements.push(element);return element;},
+        createTextNode(textContent){return {textContent};}};
+      let saved;
+      renderAdminManualClaimReview(document.createElement('div'),[matched],{document,async requestJson(url,{body}){
+        assert.equal(url,'/api/participant-reward-claims/'+matched.claimId+'/review');
+        saved=await review.review({claimId:matched.claimId,...JSON.parse(body)});
+        return saved;
+      }});
+      assert.equal(elements.find(element=>element.tag==='option'&&element.value==='accepted_for_score').disabled,false);
+      elements.find(element=>element.tag==='select').value='accepted_for_score';
+      elements.find(element=>element.tag==='textarea').value=decisions[0].reason;
+      elements.find(element=>element.tag==='input').checked=true;
+      await elements.find(element=>element.tag==='form').submit({preventDefault(){}});
+      assert.equal(saved?.reviewState,'accepted_for_score');
+      assert.equal((await review.review(decisions[0])).reused,true);
       const [assignment] = opened.repositories.eventGames.getRoundEvidence({ eventId: 'e1', roundNumber: 1 }).assignments;
       assert.deepEqual(assignment.evidenceBlockers, []);
       assert.equal(assignment.organizerLogEvidence.receiptId, receipt.auditEventId);
       assert.deepEqual(assignment.physicalEvidence.map(item => item.category), ['replay', 'python_log']);
       assert.match(assignment.scoringAuthoritySha256, /^[a-f0-9]{64}$/);
       const retained = db.prepare("SELECT storage_key FROM evidence_records WHERE evidence_type='participant_python_log'").get();
-      assert.deepEqual(await fs.readFile(path.join(opened.artifactsPath, retained.storage_key)), log);
+      assert.equal(retained, undefined);
     } finally {
+      await reader?.close();
       await app.close();
     }
   });

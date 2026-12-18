@@ -7,8 +7,6 @@ import { createHash } from 'node:crypto';
 import { openDatabase } from '../src/persistence/database.js';
 import { createParticipantScreenshotEvidenceService } from '../src/application/participant-screenshot-evidence.js';
 import { createParticipantManualRewardClaimReviewService } from '../src/application/participant-manual-reward-claim-review.js';
-import { buildReplayUpload } from '../src/participant-viewer/evidence-recovery.js';
-import { renderAdminManualClaimReview } from '../src/ui/admin-manual-claim-review-view.js';
 import { createParticipantReplayDelivery } from '../src/application/participant-replay-delivery.js';
 import { createParticipantReadOnlyGateway } from '../src/application/participant-read-only-gateway.js';
 import { startParticipantReadOnlyGatewayServer } from '../src/runtime/participant-read-only-gateway-server.js';
@@ -94,10 +92,9 @@ test('selected python.log candidates pass persisted readiness and retain lineage
  assert.equal(exchange.status,201);
  const {token}=await exchange.json();
  async function upload(submissionId,arenaId) {
-   const response=await fetch(server.baseUrl+'/v1/events/SYN1/replay-submissions',{method:'POST',
-     headers:{authorization:'Bearer '+token,'content-type':'application/vnd.dwbot.replay-package',
-       'x-dwbot-idempotency-key':submissionId,'x-dwbot-occurrence-id':game.gameId},
-     body:buildReplayUpload(null,null,null,game.gameId,request.scoreMetrics,arenaId)});
+   const response=await fetch(server.baseUrl+'/v1/measurements',{method:'POST',
+     headers:{authorization:'Bearer '+token,'content-type':'application/json'},
+     body:JSON.stringify({eventCode:'SYN1',gameId:game.gameId,submissionId,arenaId,metric:'damage',value:request.scoreMetrics.damage})});
    assert.equal(response.status,202);
    return response.json();
  }
@@ -173,26 +170,10 @@ test('selected python.log candidates pass persisted readiness and retain lineage
  const reviewItems=review.listReviewQueue({actor:admin,eventId:'e1'});
  const matched=reviewItems.find(item=>item.claimId===decisions[0].claimId);
  const mismatched=reviewItems.find(item=>item.claimId===decisions[1].claimId);
- assert.equal(matched.canAcceptForScore,true);
+ // Historical raw-log candidates alone no longer authorize a new Reader claim.
+ assert.equal(matched.canAcceptForScore,false);
  assert.equal(mismatched.canAcceptForScore,false);
- const elements=[];
- const document={createElement(tag){const element={tag,children:[],append(...nodes){this.children.push(...nodes);},
-   add(node){this.children.push(node);},replaceChildren(){this.children=[];},setAttribute(){},
-   addEventListener(type,handler){this[type]=handler;}};elements.push(element);return element;},
-   createTextNode(textContent){return {textContent};}};
- let saved;
- renderAdminManualClaimReview(document.createElement('div'),[matched],{document,async requestJson(url,{body}){
-   assert.equal(url,'/api/participant-reward-claims/'+matched.claimId+'/review');
-   saved=await review.review({actor:admin,claimId:matched.claimId,...JSON.parse(body)});
-   return saved;
- }});
- assert.equal(elements.find(element=>element.tag==='option'&&element.value==='accepted_for_score').disabled,false);
- elements.find(element=>element.tag==='select').value='accepted_for_score';
- elements.find(element=>element.tag==='textarea').value=decisions[0].reason;
- elements.find(element=>element.tag==='input').checked=true;
- await elements.find(element=>element.tag==='form').submit({preventDefault(){}});
- assert.equal(saved?.reviewState,'accepted_for_score');
- assert.equal((await review.review(decisions[0])).reused,true);
+ await assert.rejects(review.review(decisions[0]),{code:'reader_battle_evidence_unverified'});
  await assert.rejects(review.review(decisions[1]),{code:'reader_battle_evidence_unverified'});
  assert.equal(opened.db.prepare('SELECT COUNT(*) AS n FROM submission_game_assignments WHERE submission_id IN (?,?)').get(receipt.recordId,wrongReceipt.recordId).n,0);
  const sourceIds=candidatesToReconcile.map(item=>item.candidateId);

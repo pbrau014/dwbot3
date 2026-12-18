@@ -1437,6 +1437,66 @@ async function saveParticipantRosterExport() {
   } finally { button.disabled = !sessionToken || !activeRosterLoaded; }
 }
 
+byId('review-reader-requests')?.addEventListener('click', async () => {
+  const list = byId('reader-request-list');
+  list.replaceChildren();
+  const endpoint = '/api/setup/participant-gateway/registrations';
+  const report = message => statusText('reader-request-status',message);
+  try {
+    const {requests,readerUrl} = await requestJson(endpoint);
+    if (readerUrl) {
+      const label = document.createElement('label');
+      label.textContent = 'Browser Reader link. Share this link and the event code. Send one-use codes privately.';
+      const link = document.createElement('input');
+      link.readOnly = true;
+      link.value = readerUrl;
+      link.onclick = () => link.select();
+      label.append(link);
+      list.append(label);
+    }
+    report(requests.length ? 'Verify identity privately. A suggested match is only a roster name and realm match.' : 'No pending requests.');
+    for (const item of requests) {
+      const row = document.createElement('section');
+      const title = document.createElement('p');
+      title.textContent = [item.eventCode,item.name,item.realm].join(' / ');
+      const select = document.createElement('select');
+      select.setAttribute('aria-label','Roster member for ' + item.name);
+      select.add(new Option('Choose verified roster member',''));
+      for (const c of item.candidates) select.add(new Option(c.displayName + (c.match ? ' (suggested)' : ''),c.participantId));
+      if (!item.candidates.some(c => c.displayName.toLowerCase() === item.name.toLowerCase()))
+        select.add(new Option('Add new participant for future rounds','@new'));
+      const matches = item.candidates.filter(c => c.match);
+      if (matches.length === 1) select.value = matches[0].participantId;
+      row.append(title,select);
+      for (const approve of [true,false]) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.textContent = approve ? 'Approve and create private code' : 'Decline';
+        button.onclick = async () => {
+          if (approve && !select.value) { report('Choose the verified roster member first.'); return; }
+          for (const control of row.querySelectorAll('button,select')) control.disabled = true;
+          try {
+            const answer = await requestJson(endpoint,{method:'POST',body:JSON.stringify({
+              id:item.id,participantId:approve ? select.value : null})});
+            row.replaceChildren();
+            if (!approve) { report('Request declined.'); return; }
+            const code = document.createElement('code');
+            code.textContent = answer.code;
+            const clear = document.createElement('button');
+            clear.type = 'button';
+            clear.textContent = 'Hide code';
+            clear.onclick = () => row.remove();
+            row.append(title,'Send privately to ' + answer.participantName + ' only. ',code,clear);
+            setTimeout(() => row.remove(),Math.max(0,answer.expiresAt-Date.now()));
+          } catch { report('Check route readiness and refresh requests before retrying.'); }
+        };
+        row.append(button);
+      }
+      list.append(row);
+    }
+  } catch { report('Reader requests unavailable. Check communication mode and organizer access.'); }
+});
+
 async function issueParticipantViewerInvite(eventId, participantId, button) {
   const panel = byId('viewer-invite-result'); panel.hidden = true;
   button.disabled = true;
@@ -1991,13 +2051,14 @@ async function configureParticipantGatewayRoute() {
   status.textContent = 'Saving the HTTPS address locally…';
   try {
     const result = await requestJson('/api/setup/participant-gateway/configure-route', {
-      method: 'POST', body: JSON.stringify({ publicUrl: byId('participant-gateway-public-url').value.trim() }),
+      method: 'POST', body: JSON.stringify({ publicUrl: byId('participant-gateway-public-url').value.trim(),
+        ...(byId('participant-gateway-custom')?.checked ? {custom:true} : {}) }),
     });
     status.textContent = `Saved ${result.routeHost}. The route is still pending; use the connection check only after your provider or direct route is active.`;
     status.dataset.state = 'success';
     await loadOrganizerSetupReadiness();
   } catch {
-    status.textContent = 'Could not save this address. Enter a public HTTPS root address without a path, port, login, query, or fragment.';
+    status.textContent = 'Enter the participant HTTPS address without a path, login, query or fragment. Select custom for a nonstandard port.';
     status.dataset.state = 'error';
   } finally {
     button.disabled = !sessionToken;
@@ -3481,7 +3542,7 @@ byId('copy-viewer-invite').addEventListener('click', async () => {
   }
   const message = ['DWBOT participant viewer access', 'Event code: ' + eventCode, 'One-use code: ' + code,
     '', 'Open the DWBOT Participant Viewer and enter the event code and one-use code. This code expires in ten minutes and works once. Keep it private. No Discord Developer Portal setup or bot token is needed.'].join('\n');
-  try { await navigator.clipboard.writeText(message); statusText('viewer-invite-copy-status', 'Private invitation copied. Send it to the selected participant by private Discord message.'); }
+  try { await navigator.clipboard.writeText(message); statusText('viewer-invite-copy-status', 'Private invitation copied. Send it privately to the selected participant.'); }
   catch { statusText('viewer-invite-copy-status', 'Clipboard access is unavailable. Copy the event code and one-use code above, then send them privately.'); }
 });
 let submissionEvidenceLoadVersion = 0;
@@ -3726,7 +3787,7 @@ function renderOrganizerLogReview(evidence) {
   const panel = document.createElement('section');
   panel.id = 'organizer-log-review';
   const heading = document.createElement('h3');
-  heading.textContent = 'Review organizer battle log';
+  heading.textContent = 'Review extracted battle measurement';
   const form = document.createElement('form');
   form.className = 'form-stack';
   const game = document.createElement('select');
@@ -3736,10 +3797,9 @@ function renderOrganizerLogReview(evidence) {
   realm.required = true;
   realm.add(new Option('Choose the verified account realm', ''));
   for (const name of ['NA', 'EU', 'ASIA']) realm.add(new Option(name, name));
-  const file = document.createElement('input');
-  file.type = 'file';
-  file.required = true;
-  file.accept = '.log';
+  const measurementInput = document.createElement('textarea');
+  measurementInput.placeholder = "Leave blank to match the submitted Reader score";
+  measurementInput.maxLength = 150;
   const labeled = (text, control) => {
     const label = document.createElement('label');
     label.append(text, control);
@@ -3747,9 +3807,9 @@ function renderOrganizerLogReview(evidence) {
   };
   const importButton = document.createElement('button');
   importButton.type = 'submit';
-  importButton.textContent = 'Import python.log for review';
+  importButton.textContent = 'Check measurement against replay';
   importButton.disabled = true;
-  form.append(labeled('Game', game), labeled('Realm', realm), labeled('Original game log', file), importButton);
+  form.append(labeled('Game', game), labeled('Realm', realm), labeled('Optional manual Reader measurement. Never paste a log.', measurementInput), importButton);
 
   const review = document.createElement('form');
   review.className = 'form-stack';
@@ -3784,38 +3844,40 @@ function renderOrganizerLogReview(evidence) {
     if (!receipt) return;
     receipt = null;
     review.hidden = true;
-    status.textContent = 'Import the selected log to review a new receipt.';
+    status.textContent = 'Check the updated measurement to create a new receipt.';
   });
   form.addEventListener('submit', async event => {
     event.preventDefault();
     if (importButton.disabled) return;
-    const log = file.files[0];
-    if (!log || !/^python(?:_[0-9]+)?\.log$/i.test(log.name) || !log.size || log.size > 16 * 1024 * 1024) {
-      status.textContent = 'Choose a python.log file no larger than 16 MB.';
+    let measurement;
+    try { measurement = JSON.parse(measurementInput.value); } catch { measurement = null; }
+    if (measurementInput.value.trim() && (!measurement || typeof measurement.arenaId !== 'string' || !/^[0-9]{1,40}$/.test(measurement.arenaId) ||
+        !['damage','kills'].includes(measurement.metric) || !Number.isSafeInteger(measurement.value) || measurement.value < 0 ||
+        Object.keys(measurement).length !== 3)) {
+      status.textContent = 'Paste only the measurement shown by the Reader.';
       return;
     }
-    const query = new URLSearchParams({ eventId, participantId: submission.participantId,
-      gameId: game.value, realm: realm.value, filename: log.name });
     receipt = null;
     review.hidden = true;
     reason.value = '';
-    for (const control of [game, realm, file, importButton]) control.disabled = true;
-    status.textContent = 'Verifying the replay and log…';
+    for (const control of [game, realm, measurementInput, importButton]) control.disabled = true;
+    status.textContent = 'Verifying the replay and measurement…';
     try {
-      receipt = await requestJson(endpoint + '?' + query, {
-        method: 'POST', headers: { 'content-type': 'application/octet-stream' }, body: log,
+      receipt = await requestJson(endpoint, {
+        method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({eventId, participantId: submission.participantId, gameId: game.value, realm: realm.value, measurement}),
       });
       summary.textContent = [
         'Receipt ' + receipt.auditEventId, 'Game ' + receipt.gameId, receipt.mapName,
         receipt.battleMode, receipt.battleStartUtc, receipt.metric + ' ' + receipt.value,
-        receipt.originalRetained ? 'Original log retained locally' : 'Score evidence recorded',
+        receipt.matchedReader ? 'Matched Reader submission. Verify the value before approval.' : 'Manual measurement. Confirm the value independently before approval.',
       ].join(' · ');
       review.hidden = false;
       status.textContent = 'Check the matched game and score value before approving.';
     } catch (error) {
-      status.textContent = userFacingError(error.message, 'The log import could not be completed.');
+      status.textContent = userFacingError(error.message, 'The measurement could not be verified.');
     } finally {
-      for (const control of [game, realm, file, importButton]) control.disabled = false;
+      for (const control of [game, realm, measurementInput, importButton]) control.disabled = false;
     }
   });
   review.addEventListener('submit', async event => {
