@@ -35,6 +35,7 @@ import { createParticipantManualRewardClaimReviewService } from '../application/
 import { createPythonLogCandidateReconciliationService } from '../application/python-log-candidate-reconciliation.js';
 import { createReplaySubmissionService } from '../application/replay-submissions.js';
 import { createReplayParser } from '../replay/parser.js';
+import { approveOrganizerLogEvidence, importOrganizerLogEvidence } from '../application/organizer-log-evidence.js';
 import { createPostMatchWatcher } from '../replay/post-match-watcher.js';
 import { createToolkitResultsParser } from '../replay/toolkit-results.js';
 import { createPostMatchPublication } from '../discord/post-match-publication.js';
@@ -3777,6 +3778,56 @@ if (publicationTargetMatch && request.method === 'GET') {
         } catch (error) {
           const result = routeError(error);
           sendJson(response, result.status, { error: result.error });
+        }
+        return;
+      }
+
+      const organizerLogMatch = /^\/api\/submissions\/([A-Za-z0-9_-]{1,80})\/organizer-log-evidence$/.exec(url.pathname);
+      if (organizerLogMatch && request.method === 'POST') {
+        const submissionId = organizerLogMatch[1];
+        const access = await resolveApiActor({ options, request, expectedOrigin, sessionEstablished, sessionToken,
+          operation: 'reconcile-python-log-candidate', details: { submissionId } });
+        if (access.error || !await authorizeLocalAdministrator(access.actor)) {
+          sendJson(response, access.status || 403, { error: access.error || 'not_authorized' }); return;
+        }
+        const [eventId, participantId, gameId, realm, filename] = ['eventId', 'participantId', 'gameId', 'realm', 'filename']
+          .map(key => url.searchParams.get(key));
+        if (![eventId, participantId, gameId].every(value => /^[A-Za-z0-9_-]{1,80}$/.test(value ?? '')) ||
+            !['NA', 'EU', 'ASIA'].includes(realm) || !/^python(?:_[0-9]+)?\.log$/i.test(filename ?? '') ||
+            request.headers['content-type'] !== 'application/octet-stream') {
+          sendJson(response, 400, { error: 'invalid_organizer_log_import' }); return;
+        }
+        try {
+          const bytes = await readBody(request, 16 * 1024 * 1024);
+          const result = await importOrganizerLogEvidence({ opened, parser: replayParser, authorizeLocalAdministrator,
+            actor: access.actor, eventId, participantId, gameId, submissionId, realm, logFile: new File([bytes], filename) });
+          sendJson(response, result.duplicate ? 200 : 201, result);
+        } catch (error) {
+          const code = /^organizer_log_[a-z_]+$/.test(error?.code ?? '') ? error.code : 'organizer_log_import_failed';
+          sendJson(response, error?.status === 413 ? 413 : 409, { error: code });
+        }
+        return;
+      }
+
+      const organizerLogApproval = /^\/api\/submissions\/([A-Za-z0-9_-]{1,80})\/organizer-log-evidence\/approve$/.exec(url.pathname);
+      if (organizerLogApproval && request.method === 'POST') {
+        const submissionId = organizerLogApproval[1];
+        const access = await resolveApiActor({ options, request, expectedOrigin, sessionEstablished, sessionToken,
+          operation: 'reconcile-python-log-candidate', details: { submissionId } });
+        if (access.error || !await authorizeLocalAdministrator(access.actor)) {
+          sendJson(response, access.status || 403, { error: access.error || 'not_authorized' }); return;
+        }
+        try {
+          const body = await readJsonBody(request, 4096);
+          if (!hasOnlyKeys(body, ['receiptId', 'reason'], ['receiptId', 'reason'])) {
+            sendJson(response, 400, { error: 'invalid_organizer_log_review' }); return;
+          }
+          const result = await approveOrganizerLogEvidence({ opened, authorizeLocalAdministrator, actor: access.actor,
+            submissionId, receiptId: body.receiptId, reason: body.reason });
+          sendJson(response, 200, result);
+        } catch (error) {
+          const code = /^organizer_log_[a-z_]+$/.test(error?.code ?? '') ? error.code : 'organizer_log_review_failed';
+          sendJson(response, error?.status || 409, { error: code });
         }
         return;
       }

@@ -24,6 +24,31 @@ class ReplayIdentityTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 bridge.arena_id_only_payload(battle_results, '0.1.4')
 
+    def test_organizer_identity_projection_contains_only_owner_and_arena(self):
+        result = bridge.organizer_replay_identity_payload(
+            {'arenaUniqueID': 123, 'accountDBID': 456, 'privateDataList': [{'damage': 17}]}, '0.1.4')
+        self.assertEqual(result, {
+            'parser': {'name': 'wows-replay-parser', 'version': '0.1.4'},
+            'arenaUniqueId': '123', 'accountDbId': '456',
+        })
+
+    def test_organizer_identity_never_infers_owner_from_player_list(self):
+        for owner in (None, 0, True, 'player', '1.2'):
+            with self.assertRaises(ValueError):
+                bridge.organizer_replay_identity_payload(
+                    {'arenaUniqueID': 123, 'accountDBID': owner, 'playersPublicInfo': {'456': {}}}, '0.1.4')
+
+    def test_organizer_occurrence_uses_result_time_and_rejects_map_mode_and_realm_conflicts(self):
+        raw = {'arenaUniqueID': 123, 'accountDBID': 456}
+        meta = {'mapName': 'spaces/41_Conquest', 'gameType': 'ClanBattle', 'gameMode': 7, 'dateTime': 'ignored'}
+        base = {'map_name': meta['mapName'], 'meta': meta, 'common': {'start_dt': 1797556743, 'game_mode': 7}, 'realm': 'NA'}
+        receipt = bridge.organizer_replay_occurrence_payload(raw, '0.1.4', **base)
+        self.assertEqual(receipt['battleStartUtc'], '2026-12-18T01:19:03.000Z')
+        self.assertEqual(receipt['realm'], 'NA')
+        for conflict in ({'map_name': 'another-map'}, {'common': {'start_dt': 1797556743, 'game_mode': 8}}, {'realm': None}):
+            with self.assertRaises(ValueError):
+                bridge.organizer_replay_occurrence_payload(raw, '0.1.4', **(base | conflict))
+
     def test_reads_account_id_from_native_parser_stats(self):
         result = bridge.battle_results_json({'players': [{'stats': {'account_db_id': 123456}}]})
         self.assertEqual(result['players'][0]['accountDbId'], '123456')

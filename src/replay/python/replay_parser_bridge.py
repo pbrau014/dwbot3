@@ -171,6 +171,35 @@ def arena_id_only_payload(battle_results, parser_version):
     return {"parser": {"name": "wows-replay-parser", "version": parser_version}, "arenaUniqueId": raw_id}
 
 
+def organizer_replay_identity_payload(battle_results, parser_version):
+    """Return replay ownership and arena identity without returning scores."""
+    result = arena_id_only_payload(battle_results, parser_version)
+    raw_account = attribute(battle_results, "accountDBID")
+    if isinstance(raw_account, int) and not isinstance(raw_account, bool):
+        raw_account = str(raw_account)
+    if not isinstance(raw_account, str) or not re.fullmatch(r"[1-9][0-9]{0,23}", raw_account):
+        raise ValueError("Replay does not identify the owning game account")
+    return {**result, "accountDbId": raw_account}
+
+
+def organizer_replay_occurrence_payload(raw_results, version, *, map_name, meta, common, realm):
+    identity = organizer_replay_identity_payload(raw_results, version)
+    start = attribute(common, "start_dt")
+    mode = attribute(common, "game_mode")
+    if (not isinstance(start, int) or isinstance(start, bool) or not 0 < start <= 253402300799 or
+            not isinstance(mode, int) or isinstance(mode, bool) or mode != meta.get("gameMode")):
+        raise ValueError("Replay battle time or mode is unavailable")
+    game_type = meta.get("gameType")
+    if not isinstance(map_name, str) or not map_name or map_name != meta.get("mapName"):
+        raise ValueError("Replay map match is unavailable")
+    if not isinstance(game_type, str) or not re.fullmatch(r"[A-Za-z0-9_]{1,80}", game_type):
+        raise ValueError("Replay battle type is unavailable")
+    if realm not in ("NA", "EU", "ASIA"):
+        raise ValueError("Replay owner realm is unavailable")
+    return {**identity, "mapName": map_name, "battleMode": game_type, "realm": realm,
+            "battleStartUtc": datetime.fromtimestamp(start, timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")}
+
+
 def main() -> None:
     request_bytes = sys.stdin.buffer.read(4096)
     try:
@@ -179,7 +208,7 @@ def main() -> None:
         fail("invalid_request")
     replay_path = request.get("replayPath") if isinstance(request, dict) else None
     mode = request.get("mode") if isinstance(request, dict) else None
-    if mode not in (None, "arena-id-only"):
+    if mode not in (None, "arena-id-only", "organizer-identity-only", "organizer-occurrence-only"):
         fail("invalid_request_mode")
     if not isinstance(replay_path, str) or not os.path.isabs(replay_path) or replay_path.startswith(("\\\\", "//")):
         fail("invalid_replay_path")
@@ -207,12 +236,22 @@ def main() -> None:
         decoded = [packet for packet in result_packets if isinstance(packet.battle_results_data, dict)]
         latest = decoded[-1] if decoded else None
         version = importlib.metadata.version("wows-replay-parser")
-        if mode == "arena-id-only":
+        if mode in ("arena-id-only", "organizer-identity-only"):
             # Read only the single raw BattleResults key used to join python.log.
             # Do not instantiate the convenience result model or decode scores.
             raw_results = latest.battle_results_data if latest is not None else None
-            output = arena_id_only_payload(raw_results, version)
+            project = organizer_replay_identity_payload if mode == "organizer-identity-only" else arena_id_only_payload
+            output = project(raw_results, version)
             sys.stdout.write(json.dumps(output, ensure_ascii=True, separators=(",", ":")))
+            return
+        if mode == "organizer-occurrence-only":
+            if latest is None or not replay.is_complete:
+                raise ValueError("Complete battle results are required")
+            result = BattleResults.from_event(BattleResultsEvent(timestamp=latest.timestamp, results=latest.battle_results_data))
+            identity = organizer_replay_occurrence_payload(latest.battle_results_data, version,
+                map_name=replay.map_name, meta=replay.meta, common=result.common,
+                realm=attribute(attribute(result.own_result, "stats"), "home_realm"))
+            sys.stdout.write(json.dumps(identity, ensure_ascii=True, separators=(",", ":")))
             return
         battle_results = None
         if latest is not None:

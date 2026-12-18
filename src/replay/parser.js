@@ -34,20 +34,34 @@ function parseBridgeResponse(bytes) {
   return Object.freeze({ parser: value.parser, replay: value.replay, rawResultBytes });
 }
 
-function parseArenaIdBridgeResponse(bytes) {
+function parseArenaIdBridgeResponse(bytes, includeAccount = false) {
   let value;
   try { value = JSON.parse(bytes.toString('utf8')); }
   catch { throw new Error('Replay metadata parser returned invalid structured output.'); }
   const topKeys = value && typeof value === 'object' && !Array.isArray(value) ? Object.keys(value).sort().join(',') : '';
   const parserKeys = value?.parser && typeof value.parser === 'object' && !Array.isArray(value.parser)
     ? Object.keys(value.parser).sort().join(',') : '';
-  if (topKeys !== 'arenaUniqueId,parser' || parserKeys !== 'name,version' ||
+  if (topKeys !== (includeAccount ? 'accountDbId,arenaUniqueId,parser' : 'arenaUniqueId,parser') ||
+      (includeAccount && (typeof value.accountDbId !== 'string' || !/^[1-9][0-9]{0,23}$/.test(value.accountDbId))) || parserKeys !== 'name,version' ||
       value.parser.name !== 'wows-replay-parser' || typeof value.parser.version !== 'string' ||
       !/^\d+\.\d+\.\d+$/.test(value.parser.version) ||
       typeof value.arenaUniqueId !== 'string' || !/^\d{1,40}$/.test(value.arenaUniqueId) || /^0+$/.test(value.arenaUniqueId)) {
-    throw new Error('Replay metadata output must contain only parser provenance and a numeric arena ID.');
+    throw new Error('Replay metadata output does not match the requested identity fields.');
   }
-  return Object.freeze({ parser: Object.freeze({ name: value.parser.name, version: value.parser.version }), arenaUniqueId: value.arenaUniqueId });
+  return Object.freeze({ parser: Object.freeze({ name: value.parser.name, version: value.parser.version }), arenaUniqueId: value.arenaUniqueId,
+    ...(includeAccount ? { accountDbId: value.accountDbId } : {}) });
+}
+
+function parseOrganizerOccurrenceResponse(bytes) {
+  const { mapName, battleMode, battleStartUtc, realm, ...identity } = JSON.parse(bytes.toString('utf8'));
+  if (!['NA', 'EU', 'ASIA'].includes(realm) || typeof mapName !== 'string' || !/^[A-Za-z0-9_./-]{1,160}$/.test(mapName) ||
+      typeof battleMode !== 'string' || !/^[A-Za-z0-9_]{1,80}$/.test(battleMode) ||
+      typeof battleStartUtc !== 'string' || !Number.isFinite(Date.parse(battleStartUtc)) ||
+      new Date(battleStartUtc).toISOString() !== battleStartUtc) {
+    throw new Error('Replay occurrence metadata is invalid.');
+  }
+  return Object.freeze({ ...parseArenaIdBridgeResponse(Buffer.from(JSON.stringify(identity)), true),
+    mapName, battleMode, battleStartUtc, realm });
 }
 
 export function createReplayParser({
@@ -216,7 +230,8 @@ export function createReplayParser({
         }
         try {
           const response = Buffer.concat(output);
-          finish(null, mode === 'arena-id-only' ? parseArenaIdBridgeResponse(response) : parseBridgeResponse(response));
+          finish(null, mode === 'organizer-occurrence-only' ? parseOrganizerOccurrenceResponse(response) :
+            mode ? parseArenaIdBridgeResponse(response, mode === 'organizer-identity-only') : parseBridgeResponse(response));
         }
         catch (error) { finish(error); }
       });
@@ -233,5 +248,13 @@ export function createReplayParser({
     return invokeBridge({ replayPath, mode: 'arena-id-only' });
   }
 
-  return Object.freeze({ parse, getArenaUniqueId, getRuntimeStatus });
+  async function getOrganizerReplayIdentity({ replayPath } = {}) {
+    return invokeBridge({ replayPath, mode: 'organizer-identity-only' });
+  }
+
+  async function getOrganizerReplayOccurrence({ replayPath } = {}) {
+    return invokeBridge({ replayPath, mode: 'organizer-occurrence-only' });
+  }
+
+  return Object.freeze({ parse, getArenaUniqueId, getOrganizerReplayIdentity, getOrganizerReplayOccurrence, getRuntimeStatus });
 }

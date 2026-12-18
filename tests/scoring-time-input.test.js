@@ -157,6 +157,19 @@ test('selected python.log candidates pass persisted readiness and retain lineage
  assert.ok(preview.inputEvidence.players[0].games[0].scoreInputDefaults.some(item=>item.field==='damage'&&item.effectiveValue===1&&item.reason==='missing_score_input_projected_to_one'));
  for(const item of candidatesToReconcile) await candidateService.reconcile({actor:admin,candidateId:item.candidateId,recordId:item.recordId,fieldName:'damage',
   reason:'Compared the mapped local log candidate with its paired synthetic evidence.',sourceComparisonReviewed:true});
+ // A matching arena and selected host value cannot repair a claim bound to a different opening.
+ const receiptMetadata = opened.db.prepare('SELECT event_metadata_json FROM submissions WHERE submission_id=?').get(receipt.recordId).event_metadata_json;
+ const mismatchedOpening = JSON.parse(receiptMetadata);
+ assert.ok(mismatchedOpening.reader_opening?.snapshot_sha256);
+ mismatchedOpening.reader_opening.snapshot_sha256 = '0'.repeat(64);
+ const replaceMetadata = opened.db.prepare('UPDATE submissions SET event_metadata_json=? WHERE submission_id=?');
+ try {
+  replaceMetadata.run(JSON.stringify(mismatchedOpening), receipt.recordId);
+  await assert.rejects(review.review(decisions[0]), { code: 'reader_battle_evidence_unverified' });
+  assert.equal(opened.db.prepare('SELECT count(*) AS n FROM submission_game_assignments WHERE submission_id=?').get(receipt.recordId).n, 0);
+ } finally {
+  replaceMetadata.run(receiptMetadata, receipt.recordId);
+ }
  const reviewItems=review.listReviewQueue({actor:admin,eventId:'e1'});
  const matched=reviewItems.find(item=>item.claimId===decisions[0].claimId);
  const mismatched=reviewItems.find(item=>item.claimId===decisions[1].claimId);

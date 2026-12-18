@@ -1,3 +1,4 @@
+import { inspectOrganizerLogAssignment } from '../application/organizer-log-evidence.js';
 import { matchesCurrentRoundEvidence, commonRoundEvidence, computeRoundAssignmentSha256, readRoundPolicySha256 } from './round-evidence-receipt.js';
 import { fourNightScoringRosterPredicate } from './scoring-roster.js';
 import { inspectRequiredReplay, inspectRequiredScreenshot, inspectRetainedPythonLog } from './physical-evidence-integrity.js';
@@ -360,6 +361,10 @@ export function createEventGamesRepository({db,adminAudit,artifactsPath}) {
     const run=db.prepare('SELECT r.metadata_json FROM replay_parse_runs r JOIN replay_artifacts a ON a.replay_artifact_id=r.replay_artifact_id WHERE a.submission_id=? ORDER BY r.finished_at DESC,r.replay_run_id DESC LIMIT 1').get(row.submission_id);
     const rows=db.prepare('SELECT input_id AS inputId,metric_code AS metricCode,value,unit,source_kind AS sourceKind,source_reference AS sourceReference,actor_identity AS actorIdentity,recorded_at AS recordedAt,reason,supersedes_input_id AS supersedesInputId,is_current AS isCurrent FROM scoring_auxiliary_inputs WHERE submission_id=? AND game_id=? AND participant_id=? ORDER BY metric_code,recorded_at,input_id').all(row.submission_id,row.game_id,row.participant_id);
     const assignment={...row,replayMetadata:run?JSON.parse(run.metadata_json):null,fields:db.prepare('SELECT field_name,selected_value_json,selected_replay_candidate_id,selected_candidate_id,selected_python_log_candidate_id,selected_correction_id,review_state FROM reconciled_fields WHERE record_id=? ORDER BY field_name').all(row.record_id),scoreMetricClaims:db.prepare("SELECT c.claim_id AS claimId,c.metric_code AS metricCode,c.value_json,c.unit,COALESCE(r.review_state,'pending_review') AS reviewState FROM participant_manual_metric_claims c LEFT JOIN participant_manual_metric_claim_reviews r ON r.claim_id=c.claim_id WHERE c.submission_id=? AND c.event_id=? AND c.participant_id=? AND (r.review_state IS NULL OR r.review_state IN ('accepted_for_score','pending_review')) ORDER BY c.metric_code,c.entered_at,c.claim_id").all(row.submission_id,eventId,row.participant_id).map(claim=>({...claim,value:JSON.parse(claim.value_json)})),scoreInputs:rows.filter(input=>input.isCurrent===1).map(input=>({...input,history:rows.filter(previous=>previous.metricCode===input.metricCode).map(({isCurrent,...entry})=>entry)})),evidenceBlockers:blockers,physicalEvidence,evidenceStatuses:Object.fromEntries(statuses)};
+    try {
+     const organizerLog = inspectOrganizerLogAssignment({db,artifactsPath,eventId,assignment});
+     if(organizerLog)assignment.organizerLogEvidence=organizerLog;
+    }catch{blockers.push({code:'organizer_log_evidence_changed',submissionId:row.submission_id,gameId:row.game_id});}
     return {...assignment,scoringAuthoritySha256:computeRoundAssignmentSha256(assignment)};
    });
    const configurationIds=[...new Set(games.filter(game=>game.status!=='void').map(game=>game.event_configuration_id))];

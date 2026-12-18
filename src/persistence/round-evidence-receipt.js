@@ -10,6 +10,7 @@ export function computeRoundAssignmentSha256(row) {
     return createHash('sha256').update(JSON.stringify([
       row.fields,row.scoreMetricClaims,row.scoreInputs,row.replayMetadata?.ship??null,
       row.required_fields_json??null,row.evidenceStatuses,
+      ...(row.organizerLogEvidence ? [row.organizerLogEvidence] : []),
     ]),'utf8').digest('hex');
   } catch { return null; }
 }
