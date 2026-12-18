@@ -22,9 +22,17 @@ export function createParticipantManualRewardClaimReviewService({ opened, simula
       !configurations || typeof configurations.getLatest !== 'function' || typeof now !== 'function') {
     throw new Error('Manual reward claim review dependencies are incomplete.');
   }
-  function validateActor(actor) {
+  function directClaim(claimId) {
+    const row = opened.db.prepare(
+      'SELECT request_id,idempotency_key FROM participant_manual_metric_claims WHERE claim_id=? UNION ALL ' +
+      'SELECT request_id,idempotency_key FROM participant_manual_reward_claims WHERE claim_id=?'
+    ).get(claimId,claimId);
+    return /^reader_manual_[a-f0-9]{64}$/.test(row?.idempotency_key) &&
+      row.request_id === 'act_' + row.idempotency_key.slice('reader_manual_'.length).slice(0,32);
+  }
+  function validateActor(actor, readerOwner = false) {
     if (actor?.role !== 'administrator' || typeof actor.identity !== 'string' || !actor.identity.trim() ||
-        (!IDS.test(actor.participantId || '') && !(simulationMode && actor.identity.startsWith('windows:')))) throw Object.assign(new Error('A verified event administrator is required.'), { code: 'not_authorized' });
+        (!IDS.test(actor.participantId || '') && !((simulationMode || readerOwner) && actor.identity.startsWith('windows:')))) throw Object.assign(new Error('A verified event administrator is required.'), { code: 'not_authorized' });
     return actor;
   }
   function compareSourceCandidate(claim) {
@@ -33,6 +41,10 @@ export function createParticipantManualRewardClaimReviewService({ opened, simula
       sourceCandidate: Object.freeze({ status: 'not_mapped', value: null, unit: claim.metricCode === 'base_xp' ? 'xp' : claim.unit, parserVersion: null, mappingVersion: null }),
       sourceComparison: 'no_direct_candidate',
       candidateId: null,
+    });
+    if (claim.claimId && opened.db && directClaim(claim.claimId)) return Object.freeze({
+      sourceCandidate:{status:'not_available',value:null,unit:claim.unit,parserVersion:null,mappingVersion:null},
+      sourceComparison:'candidate_unavailable',candidateId:null
     });
     const candidateRepository = opened.repositories.pythonLogCandidates;
     if (!candidateRepository || typeof candidateRepository.listForSubmission !== 'function') return Object.freeze({
@@ -62,12 +74,12 @@ export function createParticipantManualRewardClaimReviewService({ opened, simula
       candidateId: status === 'mapped' && typeof candidate.candidateId === 'string' ? candidate.candidateId : null,
     });
   }
-  function listReviewQueue({ actor, eventId = null, limit = 100 } = {}) {
-    validateActor(actor);
+  function listReviewQueue({ actor, eventId = null, limit = 100 } = {}, readerOwner = false) {
+    validateActor(actor,readerOwner);
     if (eventId !== null && !IDS.test(eventId)) throw new Error('Event identity is invalid.');
     const rewardClaims = claims.listReviewQueue({ eventId, limit, authorizedParticipantId: actor.participantId });
     const extraClaims = metricClaims.listReviewQueue({ eventId, limit, authorizedParticipantId: actor.participantId });
-    return Object.freeze([...rewardClaims,...extraClaims].sort((a,b)=>a.enteredAt.localeCompare(b.enteredAt)||a.claimId.localeCompare(b.claimId)).slice(0,limit).map((claim) => {
+    return Object.freeze([...rewardClaims,...extraClaims].filter(item => !readerOwner || directClaim(item.claimId) || metricClaims.getReaderEvidenceState?.(item)).sort((a,b)=>a.enteredAt.localeCompare(b.enteredAt)||a.claimId.localeCompare(b.claimId)).slice(0,limit).map((claim) => {
       const reader = !(simulationMode && actor.identity.startsWith('windows:')) &&
         metricClaims.getReaderEvidenceState?.({ claimId: claim.claimId });
       if (reader) return Object.freeze({ ...claim, readerEvidenceVerified: reader.verified,
@@ -96,15 +108,16 @@ export function createParticipantManualRewardClaimReviewService({ opened, simula
       const trainingRewardMustBeZero = TRAINING_ZERO_REWARD_METRICS.has(claim.metricCode) && /training/i.test(assignedGame?.battle_mode || '');
       const trainingRewardViolation = trainingRewardMustBeZero && claim.value !== 0;
       const { candidateId: _internalCandidateId, ...publicComparison } = compareSourceCandidate(claim);
-      return Object.freeze({ ...claim, ...publicComparison, requiredScreenshotKind: screenshotKind || null, screenshotRequired, acceptedScreenshot: Boolean(acceptedScreenshot),
+      return Object.freeze({ ...claim, directManual: readerOwner, ...publicComparison, requiredScreenshotKind: screenshotKind || null, screenshotRequired, acceptedScreenshot: Boolean(acceptedScreenshot),
         trainingRewardMustBeZero, trainingRewardViolation,
         canAcceptForScore: !trainingRewardViolation && claim.scoreEligible !== false && claim.metricCode !== 'ship_xp' &&
           (claim.metricCode === 'base_xp' || !isSupportedPrimaryMetric(claim.metricCode) || (assignedGame || simulationGame)?.primary_metric === claim.metricCode) &&
           evidenceStatusAllowedForScoring(items, screenshotKind) && (!screenshotRequired || Boolean(acceptedScreenshot)) });
     }));
   }
-  async function review({ actor: actorInput, claimId, decision, reason, sourceComparisonReviewed = false } = {}) {
-    const actor = validateActor(actorInput);
+  async function review({ actor: actorInput, claimId, decision, reason, sourceComparisonReviewed = false } = {}, readerOwner = false) {
+    const actor = validateActor(actorInput,readerOwner);
+    if (readerOwner && !directClaim(claimId)) throw Object.assign(new Error('Direct claim required.'),{code:'not_authorized'});
     if (!IDS.test(claimId || '') || !['accepted_for_score','accepted_supplemental','rejected'].includes(decision) ||
         typeof reason !== 'string' || !reason.trim() || reason.trim().length > 500 || typeof sourceComparisonReviewed !== 'boolean') throw new Error('Manual claim review input is invalid.');
     const current = now(); const reviewedAt = current instanceof Date ? current.toISOString() : current;
@@ -122,7 +135,7 @@ export function createParticipantManualRewardClaimReviewService({ opened, simula
           ['damage','kills'].includes(claim.metricCode)) {
         const submission = opened.db.prepare('SELECT event_metadata_json FROM submissions WHERE submission_id=?').get(claim.submissionId);
         if (submission && JSON.parse(submission.event_metadata_json).source_types?.includes('participant_log_score')) {
-          return metricClaims.reviewClaim({ claimId, decision, actor, reason, reviewedAt, sourceComparisonReviewed });
+          return metricClaims[readerOwner ? 'reviewDirectManual' : 'reviewClaim']({ claimId, decision, actor, reason, reviewedAt, sourceComparisonReviewed });
         }
       }
       const sourceReview = compareSourceCandidate(claim);
@@ -143,6 +156,10 @@ export function createParticipantManualRewardClaimReviewService({ opened, simula
       const screenshotKind = SCREENSHOT_BY_METRIC[claim.metricCode];
       const evidenceStatus = screenshotKind ? items.find((item) => item?.id === screenshotKind)?.status : undefined;
       if (!['required','optional','not_collected'].includes(evidenceStatus)) throw Object.assign(new Error('The active Credits and XP evidence choice is invalid.'), { code: 'claim_policy_unavailable' });
+      if (readerOwner && decision !== 'rejected' && evidenceStatus === 'not_collected')
+        throw Object.assign(new Error('Evidence collection is disabled for this metric.'), {code:'claim_metric_not_collected'});
+      if (readerOwner && decision === 'accepted_for_score' && !sourceComparisonReviewed)
+        throw Object.assign(new Error('Compare the submitted measurements before scoring.'), {code:'source_candidate_review_required'});
       if (isSupportedPrimaryMetric(claim.metricCode) && claim.sourceKind === 'participant_entered_claim') {
         if (decision !== 'rejected' && evidenceStatus === 'not_collected') throw Object.assign(new Error('This metric is not collected for the active occurrence.'), { code: 'claim_metric_not_collected' });
         if (decision === 'accepted_for_score' && !(simulationMode && actor.identity.startsWith('windows:'))) {
@@ -151,7 +168,7 @@ export function createParticipantManualRewardClaimReviewService({ opened, simula
         }
         const screenshotAccepted = screenshotKind && opened.db.prepare("SELECT 1 AS ok FROM participant_screenshot_evidence p WHERE p.related_submission_id=? AND p.screenshot_kind=? AND p.review_state='accepted' AND (? IS NULL OR EXISTS (SELECT 1 FROM evidence_occurrence_links l WHERE l.evidence_submission_id=p.submission_id AND l.game_id=?)) LIMIT 1").get(claim.submissionId,screenshotKind,expectedGameId,expectedGameId);
         if (decision !== 'rejected' && evidenceStatus === 'required' && !screenshotAccepted) throw Object.assign(new Error(`Required ${screenshotKind} screenshot evidence must be accepted before this claim can be accepted.`), { code: 'required_screenshot_not_accepted' });
-        return metricClaims.reviewClaim({ claimId,decision,actor,reason,reviewedAt,sourceComparisonReviewed });
+        return metricClaims[readerOwner ? 'reviewDirectManual' : 'reviewClaim']({ claimId,decision,actor,reason,reviewedAt,sourceComparisonReviewed });
       }
       if (claim.scoreEligible === false) {
         if (decision === 'accepted_for_score') throw new Error('Detailed Report metrics are supplemental only and cannot be added to the active score formula.');
@@ -159,13 +176,16 @@ export function createParticipantManualRewardClaimReviewService({ opened, simula
         if (decision === 'accepted_supplemental' && evidenceStatus === 'required' && !screenshotAccepted) {
           throw Object.assign(new Error(`Required ${screenshotKind} screenshot evidence must be accepted before this claim can be accepted.`), { code: 'required_screenshot_not_accepted' });
         }
-        return metricClaims.reviewClaim({ claimId,decision,actor,reason,reviewedAt,sourceComparisonReviewed });
+        return metricClaims[readerOwner ? 'reviewDirectManual' : 'reviewClaim']({ claimId,decision,actor,reason,reviewedAt,sourceComparisonReviewed });
       }
-      return claims.reviewClaim({ claimId,decision,actor,reason,reviewedAt,requiredScreenshot:evidenceStatus==='required',expectedGameId,
+      return claims[readerOwner ? "reviewDirectManual" : "reviewClaim"]({ claimId,decision,actor,reason,reviewedAt,requiredScreenshot:evidenceStatus==='required',expectedGameId,
         sourceComparisonReviewed,sourcePythonLogCandidateId:sourceReview.candidateId,eventConfigurationId:active.event_configuration_id });
     });
   }
-  return Object.freeze({ listReviewQueue, review });
+  return Object.freeze({
+    listReviewQueue: input => listReviewQueue(input), review: input => review(input),
+    listReaderQueue: input => listReviewQueue(input,true), reviewDirectManual: input => review(input,true)
+  });
 }
 
 function evidenceStatusAllowedForScoring(items, screenshotKind) {

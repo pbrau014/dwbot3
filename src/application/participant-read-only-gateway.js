@@ -15,7 +15,7 @@ function bearerToken(value) {
 }
 function result(status, body, extra = {}) { return Object.freeze({ status, body: Object.freeze(body), ...extra }); }
 
-export function createParticipantReadOnlyGateway({ eventsRepository, participantAccounts, enrollReader, projection, auditRepository, signer = null, readDiscordHistory = null, acceptReplaySubmission = null, acceptScreenshot = null, replayEnabled = () => true, getRouteStatus = () => ({ state: 'pending', routeState: 'pending' }), routeReadiness = null, sessionStore = null, clock = () => Date.now(), randomBytes = cryptoRandomBytes, sessionTtlMs = 4 * 60 * 60 * 1000 } = {}) {
+export function createParticipantReadOnlyGateway({ eventsRepository, participantAccounts, enrollReader, projection, auditRepository, signer = null, readDiscordHistory = null, acceptReplaySubmission = null, acceptScreenshot = null, readerMetrics = null, replayEnabled = () => true, getRouteStatus = () => ({ state: 'pending', routeState: 'pending' }), routeReadiness = null, sessionStore = null, clock = () => Date.now(), randomBytes = cryptoRandomBytes, sessionTtlMs = 4 * 60 * 60 * 1000 } = {}) {
   const replayAvailable = () => typeof acceptReplaySubmission === 'function' && replayEnabled() === true;
   if (typeof eventsRepository?.getEventDetails !== 'function') throw new Error('The local event repository is required.');
   if (typeof projection?.buildPreview !== 'function') throw new Error('The public tournament projection service is required.');
@@ -212,6 +212,19 @@ export function createParticipantReadOnlyGateway({ eventsRepository, participant
         return result(202,{status:receipt.status,uploadId,sha256:receipt.sha256 || receipt.requestSha256});
       }
       if (method === 'POST' && pathname === '/v1/registration-requests') return register(body);
+      if (method === 'POST' && pathname === '/v1/manual-metrics' && readerMetrics && replayAvailable()) {
+        const writing = Object.hasOwn(body || {},'values');
+        if (!body || Object.keys(body).sort().join(',') !== (writing ?
+            'confirmed,eventCode,retryKey,submissionId,values' : 'eventCode,retryKey,submissionId') ||
+            (writing && body.confirmed !== true) || typeof body.eventCode !== 'string' || !EVENT_CODE.test(body.eventCode) ||
+            typeof body.retryKey !== 'string' || !/^[A-Za-z0-9_-]{16,100}$/.test(body.retryKey) ||
+            typeof body.submissionId !== 'string' || !ID.test(body.submissionId)) return result(400,{error:'invalid_request'});
+        const current = requireActiveSession(body.eventCode,headers.authorization);
+        const receipt = await readerMetrics({eventCode:current.eventCode,participantId:current.participantId,
+          submissionId:body.submissionId,retryKey:body.retryKey,values:body.values});
+        requireActiveSession(body.eventCode,headers.authorization);
+        return receipt ? result(writing ? 202 : 200,receipt) : result(403,{error:'not_authorized'});
+      }
       if (method === 'POST' && pathname === '/v1/measurements') {
         if (!body || Object.keys(body).sort().join(',') !== 'arenaId,eventCode,gameId,metric,submissionId,value' ||
             typeof body.eventCode !== 'string' || !EVENT_CODE.test(body.eventCode) ||

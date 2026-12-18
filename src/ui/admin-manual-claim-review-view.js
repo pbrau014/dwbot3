@@ -36,9 +36,11 @@ export function renderAdminManualClaimReview(target, items, {
     const shownValue = item?.value && typeof item.value === 'object' ? JSON.stringify(item.value) : text(item?.value);
     const detail = document.createElement('p'); detail.textContent = `${shownValue} ${text(item?.unit)} · ${label(item?.evidenceState)} · participant reviewed source values ${item?.sourceReviewAcknowledged === true ? 'yes' : 'no'} · submitted ${text(item?.enteredAt)} · “${text(item?.participantReason)}”`;
     const candidate = item?.sourceCandidate && typeof item.sourceCandidate === 'object' ? item.sourceCandidate : { status: 'unavailable', value: null, unit: item?.unit };
-    const requiresSourceReview = ['mapped', 'missing', 'invalid', 'conflicting', 'multiple_candidates'].includes(candidate.status);
+    const requiresSourceReview = item.directManual === true || ['mapped', 'missing', 'invalid', 'conflicting', 'multiple_candidates'].includes(candidate.status);
     const sourceReview = document.createElement('p'); sourceReview.className = 'help';
-    if (typeof item.readerEvidenceVerified === 'boolean') {
+    if (item.directManual) {
+      sourceReview.textContent = 'Compare this manually entered value with the matching battle evidence before scoring.';
+    } else if (typeof item.readerEvidenceVerified === 'boolean') {
       sourceReview.textContent = item.readerEvidenceVerified
         ? 'Host evidence matches this Reader claim for the frozen occurrence. Confirm the comparison before saving.'
         : 'No verified host battle matches this Reader claim yet.';
@@ -77,7 +79,7 @@ export function renderAdminManualClaimReview(target, items, {
     const claimValue = document.createElement('p'); claimValue.textContent = `${shownValue} ${text(item?.unit)}`.trim();
     claimColumn.append(claimLabel, claimValue);
     const sourceColumn = document.createElement('div'); sourceColumn.className = 'claim-comparison-value';
-    const sourceLabel = document.createElement('strong'); sourceLabel.textContent = 'python.log candidate';
+    const sourceLabel = document.createElement('strong'); sourceLabel.textContent = item.directManual ? 'Battle evidence' : 'python.log candidate';
     const sourceValue = document.createElement('p'); sourceValue.textContent = candidate.status === 'mapped' ?
       `${text(candidate.value)} ${text(candidate.unit)}`.trim() : 'No comparable value';
     sourceColumn.append(sourceLabel, sourceValue);
@@ -103,8 +105,11 @@ export function renderAdminManualClaimReview(target, items, {
       let sourceComparisonCheckbox = null;
       if (requiresSourceReview) {
         const sourceComparisonLabel = document.createElement('label'); sourceComparisonLabel.className = 'acknowledgement';
-        sourceComparisonCheckbox = document.createElement('input'); sourceComparisonCheckbox.type = 'checkbox'; sourceComparisonCheckbox.required = true;
-        sourceComparisonLabel.append(sourceComparisonCheckbox, document.createTextNode(' I compared the participant claim with the available python.log evidence and the required in-game evidence. A difference does not select either value automatically.'));
+        sourceComparisonCheckbox = document.createElement('input'); sourceComparisonCheckbox.type = 'checkbox'; sourceComparisonCheckbox.required = !item.directManual;
+        if (item.directManual) choice.addEventListener('change', () => {
+          sourceComparisonCheckbox.required = choice.value === 'accepted_for_score';
+        });
+        sourceComparisonLabel.append(sourceComparisonCheckbox, document.createTextNode(item.directManual ? ' I checked this value against the matching battle evidence.' : ' I compared the participant claim with the available python.log evidence and the required in-game evidence. A difference does not select either value automatically.'));
         form.append(sourceComparisonLabel);
       }
       const save = document.createElement('button'); save.type = 'submit'; save.textContent = 'Save claim decision';

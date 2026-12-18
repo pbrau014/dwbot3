@@ -6,7 +6,7 @@ import { createHash, generateKeyPairSync } from 'node:crypto';
 import { createParticipantReadOnlyGateway } from '../src/application/participant-read-only-gateway.js';
 import { createSignedPublicSnapshot, verifySignedPublicSnapshot } from '../src/feed/signed-public-snapshot.js';
 
-function fixture({ registration = false, signer = null, acceptReplaySubmission = null, sessionStore = null } = {}) {
+function fixture({ registration = false, readerMetrics = null, signer = null, acceptReplaySubmission = null, sessionStore = null } = {}) {
   let now = registration ? Date.now() : 1_800_000_000_000;
   let entropy = 0;
   const audit = [];
@@ -25,7 +25,7 @@ function fixture({ registration = false, signer = null, acceptReplaySubmission =
     auditRepository: { append: (entry) => audit.push(entry) },
     signer,
     sessionStore,
-    acceptReplaySubmission,
+    acceptReplaySubmission,readerMetrics,
     getRouteStatus: () => ({ state: 'ready', routeState: 'ready' }),
     clock: () => now,
     randomBytes: (size) => Buffer.alloc(size, ++entropy),
@@ -342,8 +342,12 @@ test('browser-only Reader registers, redeems, verifies signed standings, rejects
   const publicDer = publicKey.export({type:'spki',format:'der'});
   const keyId = createHash('sha256').update(publicDer).digest('hex').slice(0,24);
   let sequence = 0;
-  let received;
-  const {gateway} = fixture({registration:true,acceptReplaySubmission:async request => {
+  let received,manual;
+  const {gateway} = fixture({registration:true,readerMetrics:async request => {
+    if (!request.values) return {required:['capture_points'],definitions:[{id:'capture_points',label:'Capture points',valueShape:'pair'}]};
+    manual=request.values;
+    return {recorded:true,metrics:Object.keys(manual)};
+  },acceptReplaySubmission:async request => {
     const bytes = await request.readReplayPackage(4096);
     received = JSON.parse(bytes.subarray(12).toString());
     return {status:202,body:{status:'score_received',submissionId:request.submissionId,
@@ -403,6 +407,14 @@ test('browser-only Reader registers, redeems, verifies signed standings, rejects
     if (!el('preview').textContent.includes('Ship XP 72')) return;
     await el('submit-score').onclick();
     if (!el('preview').textContent.includes('Received for review')) return;
+    el('record').value='submission_1';
+    await el('lookup').onsubmit({preventDefault(){}});
+    const inputs = el('fields').querySelectorAll('input');
+    inputs[0].value='4';
+    inputs[1].value='6';
+    el('reviewed').checked=true;
+    await el('manual').onsubmit({preventDefault(){}});
+    if (!el('manual-status').textContent.includes('Received for review')) return;
     await el('refresh').onclick();
     if (!el('status').textContent.includes('Unable to verify')) return;
     window.dispatchEvent(new Event('online'));
@@ -423,6 +435,7 @@ test('browser-only Reader registers, redeems, verifies signed standings, rejects
   ],{timeout:30000,windowsHide:true});
   assert.ok(stdout.includes('data-test="passed"'),stdout.match(/id="status"[^>]*>([^<]+)/)?.[1] || 'Reader did not start');
   assert.equal(sequence,3);
+  assert.deepEqual(manual,{capture_points:{earned:4,total:6}});
   assert.deepEqual(received.scoreMetrics,{damage:300});
   assert.equal(received.battleLogLength,0);
   assert.equal(received.arenaId,'42');

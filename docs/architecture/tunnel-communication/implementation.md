@@ -8,7 +8,9 @@
 
 - [~] Direct browser recovery uses signed refresh every 25 seconds, immediate retry on reconnect and bounded backoff. Revocation clears the visible session. Reload still requires a fresh code. No credential or attachment is saved by the hosted page.
 - [~] Local battle previews cover Damage, Kills, Credits, Ship XP and Free XP. Keep the latter three local because the catalog does not authorize automatic scoring. Preserve manual and screenshot review for other metrics. Verify the selected measurement alone reaches the host.
-- [ ] Branch verification on Windows and Ubuntu. Record actual job outcomes before closing this checkpoint.
+- [x] Hosted Reader manual values use the participant’s own submission ID, server-side policy, explicit source confirmation and the organizer review queue. All 25 manual catalog definitions were submitted and reviewed in the synthetic Windows test. The other 28 context-only entries remain excluded from claims. Three supplemental log values are visible locally and can be entered manually when allowed. Never promote Ship XP to Base XP.
+- [x] Manual claims and their receipt commit together. A forced receipt failure rolled back both claim tables. Retrying unchanged values reused the receipt. Cross-participant lookup and changed values under an existing key were denied. A reviewed Credits correction reached the matching reconciled record.
+- [~] Branch verification on Windows and Ubuntu. Record actual job outcomes before closing this checkpoint.
 
 Local ReplayShark 1.1.3 testing on the Bremen fixture rejected measurements JSON and the 1,911-byte header for arena lookup and battle results. The intact 1,317,826-byte replay worked for arena lookup and raw and normalized results. Use the complete replay when this parser is required. Check upstream selection and downstream storage, scoring, retries and disclosure on every change.
 
@@ -20,7 +22,7 @@ Local ReplayShark 1.1.3 testing on the Bremen fixture rejected measurements JSON
 - [~] A. Mode selection, first-run persistence under the instance lock, restart activation, credential gating and local pilot setup. Still verify all background jobs and organizer-reviewed synchronization before enabling offline recovery in production.
 - [~] B. Custom HTTPS origins with explicit port opt-in, route persistence and readiness checks. Browser registration and one-use invites are implemented locally. External acceptance remains open.
 - [~] D. Reader Damage and Kills use local extraction and typed intake. Organizer import accepts structured measurements for review. Verify remaining metrics, diagnostics and retries.
-- [ ] C, E and F. Cross-channel receipts, operations, publication and platform acceptance remain open.
+- [ ] C, E and F. Cross-channel receipts, broader operations, publication and platform acceptance remain open.
 
 The local Reader and communication test selection passed 124 of 124 on Windows with Node 26.15.0. This does not establish live connectivity or complete privacy enforcement.
 

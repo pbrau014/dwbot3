@@ -90,11 +90,13 @@ async function start() {
     el('attachment').value = '';
     el('attachment').accept = selected()?.id === 'replay' ? '.wowsreplay' : 'image/png,image/jpeg';
     el('confirm').checked = false;
+    el('related').value = replayRecords.get(selected()?.gameId) || '';
+    el('related-label').hidden = selected()?.id === 'replay';
     el('file-status').textContent = '';
     uploadId = null;
   }
   el('kind').onchange = resetFile;
-  el('attachment').onchange = () => { el('confirm').checked = false; uploadId = null; };
+  el('related').oninput = el('attachment').onchange = () => { el('confirm').checked = false; uploadId = null; };
   function offerEvidence(policy) {
     const next = [];
     const groups = policy?.scope === 'per_occurrence_override' ? policy.occurrences : [policy];
@@ -121,7 +123,7 @@ async function start() {
     el('evidence').inert = true;
     try {
       const replay = choice.id === 'replay';
-      const related = replayRecords.get(choice.gameId);
+      const related = el('related').value.trim();
       if (!replay && choice.gameId && !related) {
         el('file-status').textContent = 'Submit the matching game replay first.'; return;
       }
@@ -151,18 +153,90 @@ async function start() {
         byte=>byte.toString(16).padStart(2,'0')).join('');
       if (session !== current || selected() !== choice || !el('confirm').checked) return;
       const response = await fetch('/v1/events/'+current.eventCode+'/'+(replay?'replay-submissions':'screenshot-evidence'),
-        {method:'POST',headers,body,redirect:'error',credentials:'omit'});
+        {method:'POST',headers,body,signal:AbortSignal.timeout(120000),redirect:'error',credentials:'omit'});
       const receipt = await response.json();
       if (session !== current || choice !== selected()) return;
       if (!response.ok || receipt.sha256 !== hash || (replay ?
           receipt.status !== 'replay_received' || receipt.submissionId !== id || receipt.gameId !== choice.gameId || !receipt.recordId :
           receipt.status !== 'review_required' || receipt.uploadId !== id)) throw Error('Invalid receipt');
-      if (replay && choice.gameId) replayRecords.set(choice.gameId,receipt.recordId);
+      if (replay) { clearManual(); el('record').value = receipt.recordId; }
+      if (replay) replayRecords.set(choice.gameId,receipt.recordId);
       resetFile();
-      el('file-status').textContent = 'Received for organizer review · '+id;
+      el('file-status').textContent = 'Received for organizer review · '+(replay ? receipt.recordId : id);
     } catch {
       if (current === session) el('file-status').textContent = 'Delivery unconfirmed. Check the selected category, file type and connection.';
     } finally { sending = false; el('evidence').inert = false; }
+  };
+  let manualRevision = 0, retryKey;
+  const manualStatus = text => { el('manual-status').textContent = text; };
+  function clearManual() {
+    manualRevision++;
+    el('manual').hidden = true;
+    el('fields').replaceChildren();
+    el('reviewed').checked = false;
+    retryKey = null;
+    manualStatus('');
+  }
+  el('record').oninput = clearManual;
+  el('lookup').onsubmit = async event => {
+    event.preventDefault();
+    if (!session) return;
+    clearManual();
+    const revision = manualRevision;
+    const submissionId = el('record').value;
+    try {
+      const {definitions,required} = await call('/v1/manual-metrics','POST',{
+        eventCode:session.eventCode,submissionId,retryKey:crypto.randomUUID()
+      },session.token);
+      if (revision !== manualRevision) return;
+      if (!definitions.length) { manualStatus('No manual measurements requested.'); return; }
+      for (const {id,label,valueShape} of definitions) {
+        const pair = valueShape === 'pair';
+        for (const part of pair ? ['earned','total'] : ['']) {
+          const row = document.createElement('label');
+          const input = document.createElement('input');
+          input.type = 'number';
+          input.step = valueShape === 'decimal' ? 'any' : '1';
+          if (valueShape !== 'signed_integer') input.min = '0';
+          input.required = required.includes(id);
+          input.dataset.metric = id;
+          input.dataset.part = part;
+          input.oninput = () => { retryKey = null; el('reviewed').checked = false; };
+          row.textContent = label + (part ? ' · '+part : '') + (input.required ? ' (required)' : '');
+          row.append(input);
+          el('fields').append(row);
+        }
+      }
+      el('manual').hidden = false;
+    } catch { if (revision === manualRevision) manualStatus('Check your submission ID and connection.'); }
+  };
+  el('manual').onsubmit = async event => {
+    event.preventDefault();
+    if (!session || !el('reviewed').checked || el('manual').inert) return;
+    const revision = manualRevision;
+    const values = Object.create(null);
+    for (const input of el('fields').querySelectorAll('input')) {
+      if (!input.value) continue;
+      const {metric,part} = input.dataset;
+      if (part) (values[metric] ??= {})[part] = input.valueAsNumber;
+      else values[metric] = input.valueAsNumber;
+    }
+    if (!Object.keys(values).length || Object.values(values).some(v => typeof v === 'object' &&
+        (v.earned === undefined || v.total === undefined || v.earned > v.total))) {
+      manualStatus('Enter a value and complete both parts of each selected pair.'); return;
+    }
+    retryKey ??= crypto.randomUUID();
+    el('manual').inert = true;
+    el('lookup').inert = true;
+    try {
+      const receipt = await call('/v1/manual-metrics','POST',{eventCode:session.eventCode,
+        submissionId:el('record').value,retryKey,confirmed:true,values},session.token);
+      if (revision !== manualRevision) return;
+      if (!receipt.recorded) throw Error('Unconfirmed');
+      clearManual();
+      manualStatus('Received for review · '+receipt.metrics.join(', '));
+    } catch { if (revision === manualRevision) manualStatus('Unconfirmed. Retry unchanged values or reload the requirements.'); }
+    finally { el('manual').inert = el('lookup').inert = false; }
   };
   let timer, failures = 0;
   window.addEventListener('online', () => { if (session) void refresh(); });
@@ -242,6 +316,8 @@ async function start() {
     invalidate();
     games = [];
     replayRecords.clear();
+    clearManual();
+    el('record').value = '';
     resetFile();
     el('evidence').hidden = true;
     el('measurement').reset();

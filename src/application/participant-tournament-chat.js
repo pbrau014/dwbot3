@@ -171,10 +171,35 @@ function normalizedRequest(value) {
   return Object.freeze({ ...value, ...envelope });
 }
 
-export function createParticipantDiscordOperationsService({ opened, discordClient, correctionService = null, guildId, clock = () => new Date() } = {}) {
+export function createParticipantDiscordOperationsService(options) {
+  return createOperations(options, false);
+}
+
+// Only these two operations are reachable via the authenticated Reader.
+// Derive every identifier except the submission and retry key on the host.
+export function createReaderMetricOperations({opened,clock = () => new Date()}) {
+  const service = createOperations({opened,clock}, true);
+  return async ({eventCode,participantId,submissionId,retryKey,values}) => {
+    const writing = values !== undefined;
+    const operationId = writing ? 'submit-manual-reward-values' : 'get-my-submission-status';
+    const digest = createHash('sha256').update(JSON.stringify([eventCode,participantId,operationId,retryKey])).digest('hex');
+    const createdAt = Date.now();
+    const response = await service.dispatch({
+      operationId, eventCode, participantId, requestId:'act_'+digest.slice(0,32), schemaVersion:1,
+      idempotencyKey:"reader_manual_"+digest, attempt:1, createdAt, expiresAt:createdAt+120000,
+      payload:writing ? {submissionId,values,sourceReviewAcknowledged:true,reason:'Participant confirmed the displayed battle measurements.'} : {submissionId}
+    });
+    if (response.status !== 'completed') return null;
+    const result = response.result;
+    return writing ? {recorded:result.claimsRecorded,metrics:result.metricCodes} :
+      {required:result.requiredManualMetrics,definitions:result.manualMetricDefinitions};
+  };
+}
+
+function createOperations({ opened, discordClient, correctionService = null, guildId, clock = () => new Date() } = {}, direct) {
   if (!opened?.repositories?.events || !opened?.repositories?.discordWorkspaces || !opened?.repositories?.participantActionReceipts ||
       typeof opened?.repositories?.submissions?.getParticipantStatus !== 'function' ||
-      !opened?.writeQueue || !discordClient || typeof discordClient.publishMessage !== 'function' || !SNOWFLAKE.test(guildId || '') || typeof clock !== 'function') {
+      !opened?.writeQueue || (!direct && (!discordClient || typeof discordClient.publishMessage !== 'function' || !SNOWFLAKE.test(guildId || ''))) || typeof clock !== 'function') {
     throw new Error('Owner-local participant chat dependencies are incomplete.');
   }
   const { events, discordWorkspaces, participantActionReceipts } = opened.repositories;
@@ -381,7 +406,7 @@ export function createParticipantDiscordOperationsService({ opened, discordClien
           opened.db.exec('BEGIN IMMEDIATE');
           try {
           const results = [];
-          if (Object.keys(rewardValues).length) results.push(claimsRepository.recordClaims({
+          if (Object.keys(rewardValues).length) results.push(claimsRepository[direct ? 'recordReaderClaims' : 'recordClaims']({
             eventId: event.eventId, participantId: member.participantId, submissionId: request.payload.submissionId,
             values: rewardValues, reason: request.payload.reason, actorIdentity: member.discordUserId,
             requiredMetrics: manualRequirements.required.filter((metric) => REWARD_METRICS.includes(metric)),
@@ -392,7 +417,7 @@ export function createParticipantDiscordOperationsService({ opened, discordClien
           if (Object.keys(screenshotValues).length) {
             const metricRepository = opened.repositories.participantManualMetricClaims;
             if (!metricRepository || typeof metricRepository.recordClaims !== 'function') throw Object.assign(new Error('Manual metric claim storage is unavailable.'), { code: 'workspace_unavailable' });
-            results.push(metricRepository.recordClaims({
+            results.push(metricRepository[direct ? 'recordReaderClaims' : 'recordClaims']({
               eventId: event.eventId, participantId: member.participantId, submissionId: request.payload.submissionId,
               values: screenshotValues, reason: request.payload.reason, actorIdentity: member.discordUserId,
               requiredMetrics: manualRequirements.required.filter((metric) => !REWARD_METRICS.includes(metric)),
@@ -403,15 +428,25 @@ export function createParticipantDiscordOperationsService({ opened, discordClien
                 screenshotRequiredForSubmission(opened,event.eventId,request.payload.submissionId,CLAIM_SCREENSHOT_KIND[metric])])),
             }));
           }
+          if (direct) participantActionReceipts.record({
+            actionId:request.requestId,eventId:event.eventId,participantId:member.participantId,
+            operationId:request.operationId,idempotencyKey:request.idempotencyKey,requestHash:digest,
+            status:'completed',outcomeCode:'values_recorded',createdAt:enteredAt
+          });
           opened.db.exec('COMMIT');
           return results;
           } catch (error) { opened.db.exec('ROLLBACK'); throw error; }
         });
         const metricCodes = [...new Set(claimResults.flatMap((result) => result.metricCodes))];
-        await record(request, event.eventId, member.participantId, digest, 'completed', 'values_recorded', null);
+        if (!direct) await record(request, event.eventId, member.participantId, digest, 'completed', 'values_recorded', null);
         return Object.freeze({ status: 'completed', result: Object.freeze({ claimsRecorded: true,
           valuesRemainUnverified: true, metricCodes: Object.freeze(metricCodes) }) });
       } catch (error) {
+        if (direct) {
+          const saved = participantActionReceipts.findByActionId({actionId:request.requestId});
+          if (saved?.requestHash === digest) return storedResponse(saved,request.operationId,request);
+          throw error;
+        }
         const reasonCode = error?.code === 'not_authorized' ? 'not_authorized' : error?.code === 'workspace_unavailable' ? 'workspace_unavailable' : 'invalid_request';
         await record(request, event.eventId, member.participantId, digest, 'declined', reasonCode, null);
         return Object.freeze({ status: 'declined', result: Object.freeze({ reasonCode }) });

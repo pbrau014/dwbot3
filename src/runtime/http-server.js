@@ -52,6 +52,7 @@ import { publicSnapshotSha256 } from '../feed/public-feed-contract.js';
 import { createPublicTournamentProjectionService } from '../application/public-tournament-projection.js';
 import { createParticipantReadOnlyGateway } from '../application/participant-read-only-gateway.js';
 import { createDirectReplayIntake, createParticipantReplayDelivery, createReplayEvidenceAuthorizer } from '../application/participant-replay-delivery.js';
+import { createReaderMetricOperations } from '../application/participant-tournament-chat.js';
 import { createParticipantLogScoreIntake } from '../application/participant-log-score-intake.js';
 import { startParticipantReadOnlyGatewayServer } from './participant-read-only-gateway-server.js';
 import { startDirectCommunicationServer } from './direct-communication-server.js';
@@ -779,6 +780,7 @@ export async function startLocalServer(options = {}) {
     auditRepository: apiServices.adminAuditHistory || opened.repositories.adminAudit,
     signer: participantSnapshotSigner,
     acceptReplaySubmission,
+    readerMetrics: PARTICIPANT_LIVE_GATEWAY_ENABLED ? createReaderMetricOperations({opened}) : null,
     acceptScreenshot: input => apiServices.screenshotEvidence.submit(input),
     readDiscordHistory: !discordEnabled ? null : async (eventId, eventCode) => {
       const { publicKeyPem, keyId } = await participantSnapshotSigner.getPublicKey();
@@ -3787,11 +3789,12 @@ if (publicationTargetMatch && request.method === 'GET') {
           if (!hasOnlyKeys(body, ['decision','reason','sourceComparisonReviewed'], ['decision','reason','sourceComparisonReviewed']) || !['accepted_for_score','accepted_supplemental','rejected'].includes(body.decision) ||
               typeof body.reason !== 'string' || !body.reason.trim() || body.reason.length > 500 || typeof body.sourceComparisonReviewed !== 'boolean') { sendJson(response, 400, { error: 'invalid_reward_claim_review' }); return; }
           const metrics = opened.repositories.participantManualMetricClaims;
-          const localReader = !simulationMode && access.actor.identity?.startsWith('windows:') &&
-            await authorizeLocalAdministrator(access.actor) && metrics.getReaderEvidenceState({ claimId });
+          const readerOwner = !simulationMode && access.actor.identity?.startsWith('windows:') &&
+            await authorizeLocalAdministrator(access.actor);
+          const localReader = readerOwner && metrics.getReaderEvidenceState({ claimId });
           const result = localReader ? await opened.writeQueue.run(() => metrics.reviewReaderClaim({
             claimId, ...body, actor:access.actor, reviewedAt:new Date().toISOString(),
-          })) : await apiServices.participantManualRewardClaimReview.review({ claimId, decision: body.decision, reason: body.reason,
+          })) : await apiServices.participantManualRewardClaimReview[readerOwner ? "reviewDirectManual" : "review"]({ claimId, decision: body.decision, reason: body.reason,
             sourceComparisonReviewed: body.sourceComparisonReviewed, actor: access.actor });
           if (!result) { sendJson(response, 404, { error: 'participant_reward_claim_not_found' }); return; }
           sendJson(response, 200, result);
@@ -3827,13 +3830,7 @@ if (publicationTargetMatch && request.method === 'GET') {
         try {
           const eventId = url.searchParams.get('eventId') || null;
           if (!simulationMode && access.actor.identity?.startsWith('windows:') && await authorizeLocalAdministrator(access.actor)) {
-            const metrics = opened.repositories.participantManualMetricClaims;
-            const items = metrics.listReviewQueue({eventId}).flatMap(claim => {
-              const state = metrics.getReaderEvidenceState(claim);
-              return state ? [{...claim, readerEvidenceVerified:state.verified, canAcceptForScore:state.verified,
-                sourceComparison:state.verified ? 'matches' : 'unresolved',
-                sourceCandidate:{status:state.verified ? 'mapped' : 'unavailable',value:state.verified ? claim.value : null,unit:claim.unit}}] : [];
-            });
+            const items = apiServices.participantManualRewardClaimReview.listReaderQueue({actor:access.actor,eventId});
             sendJson(response,200,{items}); return;
           }
           sendJson(response, 200, { items: apiServices.participantManualRewardClaimReview.listReviewQueue({ actor: access.actor, eventId }) });

@@ -20,18 +20,23 @@ function checkedTime(value) {
 
 export function createParticipantManualRewardClaimsRepository({ db, corrections = null, adminAudit = null } = {}) {
   if (!db || typeof db.prepare !== 'function' || typeof db.exec !== 'function') throw new Error('An open DWBOT manual-claim database is required.');
-  const ownership = db.prepare("SELECT s.submission_id FROM submissions s JOIN event_participants ep ON ep.event_id=s.event_id AND ep.participant_id=s.participant_id JOIN participants p ON p.participant_id=s.participant_id WHERE s.submission_id=? AND s.event_id=? AND s.participant_id=? AND p.deletion_state='active'");
+  const ownership = db.prepare("SELECT s.submission_id,p.discord_user_id FROM submissions s JOIN event_participants ep ON ep.event_id=s.event_id AND ep.participant_id=s.participant_id JOIN participants p ON p.participant_id=s.participant_id WHERE s.submission_id=? AND s.event_id=? AND s.participant_id=? AND p.deletion_state='active'");
   const byIdempotency = db.prepare('SELECT metric_code,numeric_value,request_hash FROM participant_manual_reward_claims WHERE event_id=? AND participant_id=? AND submission_id=? AND idempotency_key=? ORDER BY metric_code');
   const insert = db.prepare('INSERT INTO participant_manual_reward_claims (claim_id,event_id,participant_id,submission_id,metric_code,numeric_value,unit,source_kind,evidence_state,actor_identity,reason,request_id,idempotency_key,request_hash,entered_at,source_review_acknowledged) VALUES (?,?,?,?,?,?,?,\'participant_entered_claim\',?,?,?,?,?,?,?,?)');
 
-  function recordClaims(input = {}) {
+  function persistClaims(input = {}, direct = false) {
     const eventId = checkedText(input.eventId, ID, 'Event ID');
     const participantId = checkedText(input.participantId, ID, 'Participant ID');
     const submissionId = checkedText(input.submissionId, ID, 'Submission ID');
     const requestId = checkedText(input.requestId, ACTION_ID, 'Participant operation ID');
     const idempotencyKey = checkedText(input.idempotencyKey, /^[A-Za-z0-9_-]{16,100}$/, 'Idempotency key');
     const requestHash = checkedText(input.requestHash, HASH, 'Request hash');
-    const actorIdentity = checkedText(input.actorIdentity, /^\d{17,24}$/, 'Participant identity');
+    const owner = ownership.get(submissionId,eventId,participantId);
+    if (direct && (!owner || owner.discord_user_id !== input.actorIdentity)) throw new Error('Reader claim owner mismatch.');
+    const prefix = 'pilot:' + eventId + ':';
+    const local = direct && typeof input.actorIdentity === 'string' && input.actorIdentity.startsWith(prefix) &&
+      input.actorIdentity.length <= 120 && ID.test(input.actorIdentity.slice(prefix.length));
+    const actorIdentity = local ? input.actorIdentity : checkedText(input.actorIdentity, /^\d{17,24}$/, 'Participant identity');
     const reason = typeof input.reason === 'string' ? input.reason.trim() : '';
     if (!reason || reason.length > 500 || /[\u0000-\u001f\u007f]/.test(reason)) throw new Error('A short claim statement is required.');
     const enteredAt = checkedTime(input.enteredAt);
@@ -108,9 +113,10 @@ export function createParticipantManualRewardClaimsRepository({ db, corrections 
   }
 
   function reviewClaim({ claimId, decision, actor, reason, reviewedAt, requiredScreenshot = false, expectedGameId = null, sourceComparisonReviewed = false,
-    sourcePythonLogCandidateId = null, eventConfigurationId = null } = {}) {
+    sourcePythonLogCandidateId = null, eventConfigurationId = null } = {}, readerOwner = false) {
+    const ownerReview = readerOwner && /^windows:[^\u0000-\u001f\u007f]{1,90}$/.test(actor?.identity || '');
     if (!corrections || !adminAudit || actor?.role !== 'administrator' || typeof actor.identity !== 'string' || !actor.identity.trim() ||
-        typeof actor.participantId !== 'string' || !ID.test(actor.participantId) || !ID.test(claimId || '') ||
+        (!ownerReview && (typeof actor.participantId !== 'string' || !ID.test(actor.participantId))) || !ID.test(claimId || '') ||
         !['accepted_for_score','accepted_supplemental','rejected'].includes(decision) || typeof reason !== 'string' || !reason.trim() || reason.trim().length > 500 ||
         !UTC.test(reviewedAt || '') || Number.isNaN(Date.parse(reviewedAt)) || new Date(reviewedAt).toISOString() !== reviewedAt ||
         typeof requiredScreenshot !== 'boolean' || typeof sourceComparisonReviewed !== 'boolean' || (expectedGameId !== null && !ID.test(expectedGameId)) ||
@@ -118,9 +124,10 @@ export function createParticipantManualRewardClaimsRepository({ db, corrections 
     const claim = db.prepare('SELECT c.*,s.event_id AS submission_event_id,s.participant_id AS submission_participant_id,p.discord_user_id FROM participant_manual_reward_claims c JOIN submissions s ON s.submission_id=c.submission_id JOIN participants p ON p.participant_id=c.participant_id WHERE c.claim_id=?').get(claimId);
     if (!claim) return null;
     if (claim.event_id !== claim.submission_event_id || claim.participant_id !== claim.submission_participant_id) throw new Error('Manual claim ownership does not match its submission.');
-    const role = db.prepare('SELECT event_role FROM event_participants WHERE event_id=? AND participant_id=?').get(claim.event_id, actor.participantId);
-    const admin = db.prepare("SELECT discord_user_id FROM participants WHERE participant_id=? AND deletion_state='active'").get(actor.participantId);
-    if (!role || role.event_role !== 'administrator' || admin?.discord_user_id !== actor.identity) throw Object.assign(new Error('A verified event administrator is required.'), { code: 'not_authorized' });
+    const role = db.prepare('SELECT event_role FROM event_participants WHERE event_id=? AND participant_id=?').get(claim.event_id, actor.participantId ?? null);
+    const admin = db.prepare("SELECT discord_user_id FROM participants WHERE participant_id=? AND deletion_state='active'").get(actor.participantId ?? null);
+    if (ownerReview ? !/^reader_manual_[a-f0-9]{64}$/.test(claim.idempotency_key) :
+        !role || role.event_role !== 'administrator' || admin?.discord_user_id !== actor.identity) throw Object.assign(new Error('A verified event administrator is required.'), { code: 'not_authorized' });
     db.exec('BEGIN IMMEDIATE');
     try {
       const prior = db.prepare('SELECT review_state,reviewer_identity,reviewed_at,reason,mapped_field,correction_id,source_comparison_reviewed FROM participant_manual_reward_claim_reviews WHERE claim_id=?').get(claimId);
@@ -141,7 +148,7 @@ export function createParticipantManualRewardClaimsRepository({ db, corrections 
         if (!mappedField) throw new Error('This metric is supplemental and cannot be accepted as a core score field.');
         const target = db.prepare("SELECT rr.record_id FROM reconciled_records rr WHERE rr.submission_id=? ORDER BY rr.selected_at DESC,rr.record_id DESC LIMIT 1").get(claim.submission_id);
         const field = target ? corrections.findTarget({ actorParticipantId: actor.participantId,recordId:target.record_id,fieldName:mappedField }) : null;
-        if (!field || field.ownerParticipantId !== claim.participant_id || field.eventId !== claim.event_id || field.actorEventRole !== 'administrator' || field.actorDiscordUserId !== actor.identity) throw new Error('A current administrator-authorized reconciled field is required before a claim can affect score.');
+        if (!field || field.ownerParticipantId !== claim.participant_id || field.eventId !== claim.event_id || field.submissionId !== claim.submission_id || (ownerReview ? !sourceComparisonReviewed : field.actorEventRole !== 'administrator' || field.actorDiscordUserId !== actor.identity)) throw new Error('A current administrator-authorized reconciled field is required before a claim can affect score.');
         correctionId = randomUUID();
         corrections.applyCorrection({ correctionId,recordId:field.recordId,fieldName:mappedField,priorValueJson:field.selectedValueJson,
           correctedValueJson:JSON.stringify(claim.numeric_value),actorIdentity:actor.identity,actorRole:'administrator',reason:reason.trim(),correctedAt:reviewedAt,
@@ -156,5 +163,5 @@ export function createParticipantManualRewardClaimsRepository({ db, corrections 
     } catch (error) { db.exec('ROLLBACK'); throw error; }
   }
 
-  return Object.freeze({ recordClaims, listForSubmission, listForOperation, listReviewQueue, reviewClaim });
+  return Object.freeze({ recordClaims: input => persistClaims(input), recordReaderClaims: input => persistClaims(input,true), listForSubmission, listForOperation, listReviewQueue, reviewClaim: input => reviewClaim(input), reviewDirectManual: input => reviewClaim(input,true) });
 }

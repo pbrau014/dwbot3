@@ -1892,7 +1892,7 @@ async function sendReplay(replayFile, retry = null) {
     }
     if (!response.ok) throw Object.assign(new Error(body.error || 'replay_upload_failed'), { status: response.status });
     if (body?.status !== 'replay_received' || body.submissionId !== submissionId) throw new Error('replay_upload_receipt_invalid');
-    if (gameId) replayRecordIds.set(submissionEvent + ':' + gameId, body.recordId);
+    replayRecordIds.set(submissionEvent + ':' + gameId, body.recordId);
     participantDiagnostics.record('evidence_retry_succeeded');
     const storedPending = await loadPendingEvidence(submissionEvent, { submissionId });
     const recoveryStored = storedPending?.submissionId === submissionId;
@@ -2232,6 +2232,7 @@ screenshotEvidenceForm.addEventListener('submit', async (event) => {
   }
   if (screenshotUploadInProgress) return;
   const related = replayRecordIds.get(currentEvent + ':' + gameId);
+  if (related && !window.confirm('Link this screenshot to replay submission ' + related + '?')) return;
   if (gameId && !related) { screenshotEvidenceStatus.textContent='Send the matching replay for this game first.'; return; }
   screenshotUploadInProgress = true;
   const submittedEvent = currentEvent;

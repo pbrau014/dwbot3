@@ -171,7 +171,8 @@ export function createParticipantManualMetricClaimsRepository({ db, adminAudit =
     if (localReview && !claim.actor_identity.startsWith('pilot:' + claim.event_id + ':')) throw new Error('Only local pilot claims can be reviewed in Simulation Mode.');
     const role = db.prepare('SELECT event_role FROM event_participants WHERE event_id=? AND participant_id=?').get(claim.event_id, actor.participantId ?? null);
     const admin = db.prepare("SELECT discord_user_id FROM participants WHERE participant_id=? AND deletion_state='active'").get(actor.participantId ?? null);
-    if (readerOwner && (!ownerReview || !JSON.parse(claim.event_metadata_json).source_types?.includes('participant_log_score'))) throw new Error('Expected a Reader claim.');
+    if (readerOwner === 'manual' && (!ownerReview || !/^reader_manual_[a-f0-9]{64}$/.test(claim.idempotency_key))) throw new Error('Expected direct manual claim.');
+    if (readerOwner === true && (!ownerReview || !JSON.parse(claim.event_metadata_json).source_types?.includes('participant_log_score'))) throw new Error('Expected a Reader claim.');
     if (!ownerReview && !localReview && (role?.event_role !== 'administrator' || admin?.discord_user_id !== actor.identity)) throw Object.assign(new Error('A verified event administrator is required.'), { code: 'not_authorized' });
     db.exec('BEGIN IMMEDIATE');
     try {
@@ -214,5 +215,5 @@ export function createParticipantManualMetricClaimsRepository({ db, adminAudit =
     return Object.freeze({ claimId,reviewState:decision,reused:false,scoreEligible:decision==='accepted_for_score',sourceComparisonReviewed });
   }
 
-  return Object.freeze({ recordClaims,recordReaderClaims,listForSubmission,listForOperation,listReviewQueue,getReaderEvidenceState,reviewClaim,reviewReaderClaim });
+  return Object.freeze({ recordClaims,recordReaderClaims,listForSubmission,listForOperation,listReviewQueue,getReaderEvidenceState,reviewClaim,reviewReaderClaim,reviewDirectManual: input => persistReview(input,'manual') });
 }

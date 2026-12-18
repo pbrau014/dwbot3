@@ -48,11 +48,25 @@
       <h2>Evidence for organizer review</h2>
       <p>Use the score form for measurements. If a full replay is needed for parsing, it may include player names, battle information and chat. Check required screenshots for private details.</p>
       <label>Evidence<select id="kind"></select></label>
+      <label id="related-label" hidden>Matching replay submission ID (required for a scheduled game)<input id="related" maxlength="100"></label>
       <label>Choose a file<input type="file" id="attachment" required></label>
       <label><input type="checkbox" id="confirm" required style="display:inline;width:auto"> I reviewed this file and approve sending it in full to the organizer.</label>
       <button>Send selected evidence</button>
       <output id="file-status"></output>
     </form>
+    <details>
+      <summary>Report manual measurements</summary>
+      <form id="lookup">
+        <label>Organizer submission ID<input id="record" required pattern="[A-Za-z0-9_\-]{1,80}"></label>
+        <button>Load allowed measurements</button>
+      </form>
+      <form id="manual" hidden>
+        <div id="fields"></div>
+        <label><input type="checkbox" required id="reviewed"> I checked these values against this battle’s results.</label>
+        <button>Send values for review</button>
+      </form>
+      <output id="manual-status"></output>
+    </details>
     <button id="leave">Disconnect</button>
   </section>
 </main>

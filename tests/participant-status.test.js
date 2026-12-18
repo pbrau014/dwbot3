@@ -6,7 +6,7 @@ import path from 'node:path';
 import { openDatabase } from '../src/persistence/database.js';
 import { createParticipantDiscordOperationsService } from '../src/application/participant-tournament-chat.js';
 import { createParticipantOperationRelayStore, validateParticipantOperationEnvelope, validateParticipantOperationResult } from '../src/feed/participant-operation-relay.js';
-import { createMetricCollectionPolicy, getDefaultMetricPolicyAnswers } from '../src/scoring/metric-catalog.js';
+import { METRIC_CATALOG, createMetricCollectionPolicy, getDefaultMetricPolicyAnswers } from '../src/scoring/metric-catalog.js';
 
 const now = '2026-11-09T16:30:00.000Z';
 const fields = [
@@ -433,5 +433,83 @@ for(const status of ['draft','retired'])test('participant status withholds score
     assert.equal(result.result.resultStatus,'complete');
     assert.deepEqual(result.result.score,{status:'needs_review',totalMicrounits:null,calculatedAt:'2026-11-09T16:31:00.000Z'});
     assert.equal(opened.db.prepare("SELECT count(*) AS n FROM score_results WHERE score_result_id='score_1'").get().n,1);
+  });
+});
+
+import { createParticipantManualRewardClaimReviewService } from '../src/application/participant-manual-reward-claim-review.js';
+import { createReaderMetricOperations } from '../src/application/participant-tournament-chat.js';
+import { createParticipantReadOnlyGateway } from '../src/application/participant-read-only-gateway.js';
+import { startParticipantReadOnlyGatewayServer } from '../src/runtime/participant-read-only-gateway-server.js';
+
+test('direct manual values use signed-in ownership, current policy and one receipt without Discord', async () => {
+  await withFixture(async ({opened}) => {
+    opened.db.prepare("UPDATE participants SET discord_user_id='pilot:event:slot1' WHERE participant_id='p1'").run();
+    const defaults = {...getDefaultMetricPolicyAnswers(),damage_received:'required',spotting_damage:'optional'};
+    const configured = {configuration:{rulePackage:{
+      scoreFieldPolicy:{schemaVersion:2,requiredCoreFields:['result','credits','freeXp','xp','damage','kills']},
+      manualMetricPolicy:{schemaVersion:1,items:[{id:'ship_xp',status:'optional'}]},
+      metricCollectionPolicy:createMetricCollectionPolicy({defaults,defaultPrimaryMetric:'damage'})
+    }}};
+    configured.configuration.rulePackage.evidenceCollectionPolicy = {scope:'tournament_wide',items:[
+      {id:'detailed_report',status:'optional'},{id:'credits_xp',status:'optional'},{id:'team_score',status:'optional'}]};
+    const readerMetrics = createReaderMetricOperations({opened:{...opened,repositories:{...opened.repositories,
+      eventConfigurations:{getLatest:()=>configured}}},clock:()=>new Date(now)});
+    const gateway = createParticipantReadOnlyGateway({eventsRepository:opened.repositories.events,readerMetrics,
+      acceptReplaySubmission:()=>{},auditRepository:{append(){}},projection:{buildPreview:()=>({view:{}})},
+      getRouteStatus:()=>({state:'ready',routeState:'ready'})});
+    const server = await startParticipantReadOnlyGatewayServer({gateway});
+    try {
+      async function login(participantId) {
+        const invite=await gateway.issueInvite({actor:{role:'administrator',identity:'owner'},eventId:'event',participantId});
+        return (await gateway.exchangeViewerCode({eventCode:'SYN',code:invite.code})).token;
+      }
+      const token=await login('p1');
+      const send=(auth,extra={})=>fetch(server.baseUrl+'/v1/manual-metrics',{method:'POST',
+        headers:{authorization:'Bearer '+auth,'content-type':'application/json'},
+        body:JSON.stringify({eventCode:'SYN',submissionId:'submission_1',retryKey:'reader-manual-claims-01',...extra})});
+      assert.equal((await send(await login('p2'))).status,403);
+      const manifest=await send(token);
+      assert.equal(manifest.status,200);
+      const {required,definitions}=await manifest.json();
+      assert.deepEqual(required,['damage_received']);
+      const manual = METRIC_CATALOG.filter(m=>m.sourceType==='participant_manual');
+      assert.equal(manual.length,25);
+      for(const metric of manual) assert.equal(definitions.find(d=>d.id===metric.id)?.valueShape,metric.valueShape,metric.id);
+      for(const metric of METRIC_CATALOG.filter(m=>m.valueEntry==='restricted_candidate_or_context'))
+        assert.equal(definitions.some(d=>d.id===metric.id),false,metric.id);
+      const values=Object.fromEntries(manual.map(({id,valueShape})=>[id,
+        valueShape==='pair' ? {earned:1,total:3} : valueShape==='decimal' ? 1.5 : valueShape==='signed_integer' ? -2 : 24]));
+      Object.assign(values,{ship_xp:83,credits:600});
+      assert.equal((await send(token,{values})).status,400);
+      assert.equal((await send(token,{values,confirmed:true,participantId:'p2'})).status,400);
+      opened.db.exec("CREATE TEMP TRIGGER block_receipt BEFORE INSERT ON participant_action_receipts BEGIN SELECT RAISE(ABORT,'receipt test'); END");
+      assert.ok((await send(token,{values,confirmed:true})).status >= 400);
+      assert.equal(opened.db.prepare('SELECT count(*) AS n FROM participant_manual_metric_claims').get().n,0);
+      assert.equal(opened.db.prepare('SELECT count(*) AS n FROM participant_manual_reward_claims').get().n,0);
+      opened.db.exec('DROP TRIGGER block_receipt');
+      for(let i=0;i<2;i++) {
+        const result=await send(token,{values,confirmed:true});
+        assert.equal(result.status,202);
+        assert.equal((await result.json()).recorded,true);
+      }
+      assert.equal((await send(token,{confirmed:true,values:{damage_received:30}})).status,403);
+      assert.equal(opened.db.prepare('SELECT count(*) AS n FROM participant_manual_metric_claims').get().n,24);
+      assert.equal(opened.db.prepare('SELECT count(*) AS n FROM participant_manual_reward_claims').get().n,3);
+      const review = createParticipantManualRewardClaimReviewService({opened:{...opened,repositories:{...opened.repositories,
+        eventConfigurations:{getLatest:()=>configured}}},now:()=>new Date(now)});
+      const actor = {role:'administrator',identity:'windows:fixture'};
+      const queue = review.listReaderQueue({actor,eventId:'event'});
+      assert.equal(queue.length,27);
+      for (const {claimId,metricCode} of queue) {
+        const decision = {actor,claimId,decision:'accepted_supplemental',sourceComparisonReviewed:true,reason:'Reviewed the corresponding evidence.'};
+        await assert.rejects(review.review(decision),{code:'not_authorized'});
+        if (metricCode === 'credits') {
+          decision.decision='accepted_for_score';
+          await assert.rejects(review.reviewDirectManual({...decision,sourceComparisonReviewed:false}),{code:'source_candidate_review_required'});
+          assert.equal((await review.reviewDirectManual(decision)).mappedField,'credits');
+          assert.equal(opened.db.prepare("SELECT corrected_value_json FROM human_corrections WHERE field_name='credits'").get().corrected_value_json,'600');
+        } else assert.equal((await review.reviewDirectManual(decision)).reviewState,'accepted_supplemental');
+      }
+    } finally { await server.close(); }
   });
 });

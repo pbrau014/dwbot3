@@ -210,3 +210,11 @@ test('admin claim review omits decision controls for prior decisions and caps re
   assert.equal(target.findAll((node) => node.tagName === 'form').length, 0);
   assert.ok(target.textContent.includes('rejected by admin-1'));
 });
+
+test('direct manual scoring offers source acknowledgement without an original log', () => {
+  const {target,document,items} = fixture({directManual:true,canAcceptForScore:true,
+    sourceCandidate:{status:'not_available',value:null,unit:'credits'}});
+  renderAdminManualClaimReview(target,items,{document,requestJson:async()=>{}});
+  assert.match(target.textContent,/matching battle evidence/);
+  assert.ok(target.find(node=>node.tagName==='input'));
+});

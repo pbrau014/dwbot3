@@ -81,7 +81,9 @@ export function createParticipantActionReceiptsRepository({ db } = {}) {
         (values.status === 'declined' && (['posted', 'corrected', 'values_recorded'].includes(values.outcomeCode) || values.discordMessageId !== null))) {
       throw new Error('Participant action receipt is invalid.');
     }
-    db.exec('BEGIN IMMEDIATE');
+    const nested = db.isTransaction;
+    db.exec(nested ? 'SAVEPOINT participant_receipt' : 'BEGIN IMMEDIATE');
+    const finish = () => db.exec(nested ? 'RELEASE participant_receipt' : 'COMMIT');
     try {
       const existing = byAction.get(values.actionId) || byIdempotency.get(values.eventId, values.participantId, values.operationId, values.idempotencyKey);
       if (existing) {
@@ -90,15 +92,15 @@ export function createParticipantActionReceiptsRepository({ db } = {}) {
             existing.outcome_code !== values.outcomeCode || existing.discord_message_id !== values.discordMessageId) {
           throw new Error('Participant action idempotency conflict.');
         }
-        db.exec('COMMIT');
+        finish();
         return map(existing);
       }
       insert.run(values.actionId, values.eventId, values.participantId, values.operationId, values.idempotencyKey, values.requestHash,
         values.status, values.outcomeCode, values.discordMessageId, values.createdAt);
       const saved = byAction.get(values.actionId);
-      db.exec('COMMIT');
+      finish();
       return map(saved);
-    } catch (error) { db.exec('ROLLBACK'); throw error; }
+    } catch (error) { db.exec(nested ? 'ROLLBACK TO participant_receipt; RELEASE participant_receipt' : 'ROLLBACK'); throw error; }
   }
   return Object.freeze({ findByActionId, findByIdempotencyKey, listLatestForEvent, record });
 }
