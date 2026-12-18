@@ -521,8 +521,11 @@ export function createDiscordRestClient({ botToken, fetchImpl = globalThis.fetch
     const submit=name==='submit-replay';
     const collection='/applications/'+applicationId+'/guilds/'+guildId+'/commands';
     const command={name,type:1,description:submit?'Privately submit a tournament replay':'Look up a tournament arena',
-      options:[submit?{name:'replay_file',type:11,required:true,description:'World of Warships replay up to 25 MiB'}:
-        {name:'arena_id',type:3,required:true,description:'Server arena ID',max_length:40}]};
+      options:submit ? [
+        {name:'replay_file',type:11,required:true,description:'World of Warships replay up to 25 MiB'},
+        {name:'event_code',type:3,required:false,description:'Include to submit for tournament review. Omit for a match preview only.',min_length:1,max_length:40},
+        {name:'game_id',type:3,required:false,description:'Scheduled game ID for per-game evidence rules. Requires event_code.',min_length:1,max_length:80},
+      ] : [{name:'arena_id',type:3,required:true,description:'Server arena ID',max_length:40}]};
     const existing=(await request('GET',collection)).find(item=>item.type===1&&item.name===name);
     return request(existing?'PATCH':'POST',existing?collection+'/'+existing.id:collection,command);
   }

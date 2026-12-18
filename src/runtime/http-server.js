@@ -912,6 +912,7 @@ export async function startLocalServer(options = {}) {
     await publicationPumpPromise;
     await previous?.close();
     publicationRuntime = await createPublicationCredentialRuntime({
+      replayParser,
       getPostMatchWatcher: watcherReadiness.ready ? () => postMatchWatcher : null,
       store: options.publicationCredentialStore, env: options.env || process.env, opened,
       fetchImpl: options.fetchImpl, WebSocketImpl: options.discordWebSocketImpl,
@@ -1101,6 +1102,7 @@ export async function startLocalServer(options = {}) {
     apiServices.betaUpdateCheck ||= createUpdateCheckService({ currentVersion: applicationVersion, channel: 'beta', fetchImpl: options.updateFetchImpl || globalThis.fetch });
     if (options.publicationCredentialStore) {
       publicationRuntime = await createPublicationCredentialRuntime({
+        replayParser,
         getPostMatchWatcher: watcherReadiness.ready ? () => postMatchWatcher : null,
         store: options.publicationCredentialStore, env: options.env || process.env, opened,
         fetchImpl: options.fetchImpl, WebSocketImpl: options.discordWebSocketImpl,

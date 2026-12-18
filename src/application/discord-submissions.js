@@ -257,7 +257,7 @@ export function createDiscordScoreCollectionHandler({
     }
   }
 
-  async function handleScoreCollection(interaction = {}) {
+  async function handleScoreCollection(interaction = {}, { onReplayAccepted } = {}) {
     const interactionId = requiredText(interaction.id, 'Discord interaction ID', 100);
     const discordUserId = requiredText(interaction.userId, 'Discord user ID', 100);
     let eventId = interaction.eventId;
@@ -357,6 +357,7 @@ export function createDiscordScoreCollectionHandler({
       await writeQueue.run(() => interactionRepository.transitionOutcome({
         interactionId, nextOutcome: 'succeeded', completedAt: new Date().toISOString(),
       }));
+      if (replay && response.replayArtifactId) onReplayAccepted?.(replay.bytes);
       return response;
     } catch (error) {
       try {

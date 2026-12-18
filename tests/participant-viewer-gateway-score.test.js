@@ -1129,3 +1129,40 @@ test('Discord Gateway logs close codes with a correlation ID and no close reason
   assert.doesNotMatch(JSON.stringify(logs), /synthetic secret-like reason/);
   await gateway.close();
 });
+
+test('event replay reaches scoring intake once and keeps its receipt if preview fails', async () => {
+  const replies = [];
+  const submissions = [];
+  const bytes = Buffer.alloc(400);
+  const gateway = createParticipantViewerGateway({
+    botToken: 'synthetic-discord-token-that-is-long-enough-for-local-tests',
+    applicationId: '12345678901234567', guildId: '22345678901234567',
+    opened: { repositories: { events: {} } },
+    restClient: { deferViewerInteraction: async () => {}, editViewerInteractionReply: async input => replies.push(input.content) },
+    getPostMatchWatcher: () => ({ attach: async (_, received) => {
+      submissions.push(received);
+      throw new Error('preview failed');
+    }}),
+    scoreCollectionHandler: { handleScoreCollection: async (input, options) => {
+      submissions.push(input);
+      options.onReplayAccepted(bytes);
+      return { status: 'review_required', replayArtifactId: 'artifact' };
+    }},
+  });
+  const interaction = { id: '32345678901234567', token: 'synthetic-interaction-token-long-enough', type: 2,
+    application_id: '12345678901234567', guild_id: '22345678901234567', member: { user: { id: '42345678901234567' } },
+    data: { name: 'submit-replay', options: [
+      { name: 'replay_file', type: 11, value: 'file' }, { name: 'game_id', value: 'game-7' },
+    ], resolved: { attachments: { file: { id: 'file', url: 'https://cdn.discordapp.com/attachments/replay',
+      filename: 'battle.wowsreplay', size: bytes.length } } } } };
+  await gateway.handleInteractionForDevelopment(interaction);
+  assert.equal(submissions.length, 0);
+  assert.match(replies[0], /Include event_code/);
+  interaction.data.options.push({ name: 'event_code', value: 'TEST' });
+  await gateway.handleInteractionForDevelopment(interaction);
+  assert.equal(submissions[0].eventCode, 'TEST');
+  assert.equal(submissions[0].gameId, 'game-7');
+  assert.equal(submissions[0].userId, interaction.member.user.id);
+  assert.equal(submissions[1], bytes);
+  assert.match(replies[1], /received your replay evidence.*preview unavailable/s);
+});

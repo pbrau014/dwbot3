@@ -78,7 +78,7 @@ export function createDiscordViewerInviteAdapter({ guildId, events, workspaces, 
   });
 }
 
-export async function createPublicationCredentialRuntime({ store = createWindowsCredentialStore(), env = process.env, opened, getPostMatchWatcher,
+export async function createPublicationCredentialRuntime({ store = createWindowsCredentialStore(), env = process.env, opened, getPostMatchWatcher, replayParser,
   participantSnapshotSigner = null, publicTournamentProjection = null, issueParticipantViewerInvite, publicHubChannels, fetchImpl = globalThis.fetch,
   WebSocketImpl = globalThis.WebSocket, logger = (event, details) => {
     if (typeof event !== 'string' || !/^[a-z][a-z0-9_]{0,63}$/.test(event)) return;
@@ -163,7 +163,8 @@ export async function createPublicationCredentialRuntime({ store = createWindows
   let scoreCollectionHandler = null;
   if (opened?.artifactsPath && opened.repositories?.events && opened.repositories?.discordInteractions && opened.repositories?.submissions && opened.repositories?.replayArtifacts) {
     try {
-      const parser = createReplayParser({ artifactRoot: opened.artifactsPath });
+      const parser = replayParser ?? createReplayParser({ artifactRoot: opened.artifactsPath,
+        pythonExecutable: env.DWBOT_REPLAY_PYTHON_EXECUTABLE, gameDataRoot: env.DWBOT_GAME_DATA_ROOT });
       const battleLogParser = createPythonLogCandidateParser({ pythonExecutable: env.DWBOT_REPLAY_PYTHON_EXECUTABLE || undefined });
       const scoreCollectionService = createReplaySubmissionService({ opened, parser, battleLogParser, writeQueue: opened.writeQueue });
       const eventService = createEventService({ opened, authorizeAdmin: () => false,
@@ -218,7 +219,8 @@ export async function createPublicationCredentialRuntime({ store = createWindows
   const participantOperationRelayStatus = 'not_enabled';
   let replayIntakeHandler = null;
   if (replayIntakeEnabled && opened && !intakeConfiguration.length) {
-    const parser = createReplayParser({ artifactRoot: opened.artifactsPath });
+    const parser = replayParser ?? createReplayParser({ artifactRoot: opened.artifactsPath,
+      pythonExecutable: env.DWBOT_REPLAY_PYTHON_EXECUTABLE, gameDataRoot: env.DWBOT_GAME_DATA_ROOT });
     const battleLogParser = createPythonLogCandidateParser({ pythonExecutable: env.DWBOT_REPLAY_PYTHON_EXECUTABLE || undefined });
     const replayService = createReplaySubmissionService({ opened, parser, battleLogParser, writeQueue: opened.writeQueue });
     replayIntakeHandler = createDiscordReplayIntakeHandler({

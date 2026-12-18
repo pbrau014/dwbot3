@@ -494,6 +494,7 @@ export function createParticipantViewerGateway({ botToken, applicationId, guildI
     }
     if (['submit-replay','match-status'].includes(interaction.data?.name)) {
       const command=interaction.data.name;
+      let intakeReply = '';
       await restClient.deferViewerInteraction({interactionId:interaction.id,interactionToken:interaction.token});
       try {
         const watcher=getPostMatchWatcher?.();
@@ -505,15 +506,37 @@ export function createParticipantViewerGateway({ botToken, applicationId, guildI
           if(!attachment || !/\.wowsreplay$/i.test(attachment.filename) || !Number.isInteger(attachment.size) || attachment.size<12 || attachment.size>limit) {
             await restClient.editViewerInteractionReply({applicationId,interactionToken:interaction.token,content:'Choose a .wowsreplay file up to 25 MiB.'});return;
           }
-          const {bytes}=await downloadTournamentReplay({url:attachment.url,maximumBytes:limit,signal:AbortSignal.timeout(30000)});
+          const eventCode = interaction.data.options.find(item => item.name === 'event_code')?.value;
+          const gameId = interaction.data.options.find(item => item.name === 'game_id')?.value;
+          let bytes;
+          if (eventCode || gameId) {
+            if (!eventCode || !scoreCollectionHandler) {
+              await restClient.editViewerInteractionReply({applicationId, interactionToken:interaction.token,
+                content: !eventCode ? 'Include event_code with game_id.' : 'Tournament intake is unavailable. Contact the organizer.'});
+              return;
+            }
+            const result = await scoreCollectionHandler.handleScoreCollection({
+              id: interaction.id, userId: interaction.member?.user?.id || interaction.user?.id,
+              eventCode, gameId: gameId || null, replayAttachment: attachment,
+            }, { onReplayAccepted: accepted => { bytes = accepted; } });
+            intakeReply = scoreCollectionReply(result);
+            if (!bytes) {
+              await restClient.editViewerInteractionReply({applicationId, interactionToken:interaction.token, content:intakeReply});
+              return;
+            }
+          } else {
+            ({bytes}=await downloadTournamentReplay({url:attachment.url,maximumBytes:limit,signal:AbortSignal.timeout(30000)}));
+            intakeReply = 'Match preview only. Include event_code to submit for tournament review.';
+          }
           if(bytes.length!==attachment.size) throw new Error('Incomplete attachment');
           arena=await watcher.attach(null,bytes,interaction.id);
         }
         const record=typeof arena==='string' && /^[1-9][0-9]{0,39}$/.test(arena) && watcher.statusFor(arena);
         const scoreboard=record ? await renderScoreboard(JSON.stringify({record})) : null;
         await restClient.editViewerInteractionReply({applicationId,interactionToken:interaction.token,scoreboard,
-          content:record?'Tournament match '+arena:'No match found for that arena ID.'});
-      } catch(error){await replyAfterCommandFailure(interaction,command,error,'Tournament replay results unavailable. Check the arena, replay and game build.');}
+          content:[record?'Tournament match '+arena:'No match found for that arena ID.', intakeReply].filter(Boolean).join('\n')});
+      } catch(error){await replyAfterCommandFailure(interaction,command,error,
+        [intakeReply, 'Match preview unavailable. Check the event, game and replay requirements.'].filter(Boolean).join('\n'));}
       return;
     }
     if (interaction.data?.name === 'submit-result') {

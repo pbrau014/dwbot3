@@ -228,8 +228,12 @@ test('Discord replay attachment stays local, uses private status, and remains id
         filename: 'replay.wowsreplay', contentType: 'application/octet-stream', size: 27,
       },
     };
-    const first = await handler.handleScoreCollection(interaction);
-    const second = await handler.handleScoreCollection(interaction);
+    const accepted = [];
+    const options = { onReplayAccepted: bytes => accepted.push(bytes) };
+    const first = await handler.handleScoreCollection(interaction, options);
+    const second = await handler.handleScoreCollection(interaction, options);
+    assert.equal(accepted.length, 1);
+    assert.ok(Buffer.isBuffer(accepted[0]));
     assert.equal(first.status, 'review_required');
     assert.equal(first.replayIdentityStatus, 'pending');
     assert.equal(first.ocrDispatched, false);
