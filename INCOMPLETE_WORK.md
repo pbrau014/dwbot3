@@ -10,8 +10,8 @@ The earlier Batch 1 descriptions below are historical. The current Reader keeps 
 
 | Priority | Finding | User-visible impact | Completion check |
 | --- | --- | --- | --- |
-| Resolved | Organizer log import and approval controls | Submission evidence review now imports the selected log, shows the matched game and metric value, and approves the receipt for round scoring | Browser controls passed a local smoke test with stubbed responses. The actual import and approval routes passed a separate integration test against a migrated database. |
-| Resolved | Fresh evidence for frozen events requiring an original `python_log` | Local organizer import retains the original when required, then verifies it again at approval and before scoring | A fresh synthetic participant replay passed through import, approval and scoring evidence. Regression coverage verifies that altered originals block approval and scoring. |
+| Resolved locally | Organizer measurement and approval controls | Submission evidence review displays the matched game and a typed measurement, then approves the measurement receipt for round scoring. The raw log stays on the participant device. | Browser controls and the receipt services have local coverage. The offline Bremen run exercised approval and scoring using a real replay and a synthetic measurement. |
+| Resolved locally | Fresh evidence for frozen events requiring `python_log` | The organizer verifies the approved measurement against the participant, retained replay and frozen occurrence. Scoring verifies the receipt and any selected correction history. | Offline Bremen passed with a required log policy. Regression tests cover valid corrections, broken correction history and evidence changes. |
 | Resolved | Discord watcher and command readiness | The organizer shows game-directory and ReplayShark readiness. Only a ready watcher enables `/submit-replay` and `/match-status` in the configured guild. | Local startup tests verified missing, invalid, and usable paths and removal of stale watcher commands. |
 | Resolved | Independent inbound Discord replay intake | The organizer can verify the configured guild, channel, and webhook while outbound forwarding remains on hold. | Local runtime tests covered inbound-only configuration, invalid settings, and a webhook mismatch. |
 | Resolved | Legacy Discord gateway command reconciliation | Legacy startup prunes stale slash commands that need participant operations while preserving other guild commands. | Local startup tests covered successful pruning, preserving an unrelated slash command and a context-menu command, and Discord denying command removal. |
@@ -51,7 +51,7 @@ The local Windows regression run completed with 196 passes, 13 existing skips, a
 ## Organizer flows
 
 - **Log import and approval · resolved locally.** The submission evidence view calls the organizer import and approval routes, renders the matched map, mode, time and score value, and requires an approval reason. Approval assigns the result to its game for recalculation.
-- **Required original log · resolved locally.** The organizer import stores the original in the local evidence store when the frozen policy requires it. Review and scoring verify the original's stored hash and its relationship to the replay, participant and frozen game. Optional policies still use a minimized receipt. Participant uploads still reject raw logs. The current score extractor supports Damage and Kills.
+- **Frozen log requirements.** The organizer reviews a structured measurement matched to the retained replay and frozen game. Scoring verifies the approved receipt. The original log stays on the participant device.
 - **Appeal pagination resolved locally.** The 100-row limit is per page. The organizer uses the last appeal ID as the next cursor and retains earlier cursors for back navigation. See tests/participant-appeal-cases-repository.test.js.
 
 ## Discord registration and dispatch
@@ -73,8 +73,8 @@ Compared registered definitions in `src/discord/discord-rest-client.js` with dis
 ## Placeholders, empty handlers, and unwired code
 
 - **Unreferenced reward helper.** `src/domain/reward-breakdown.js:34` exports `deriveReceivedForBattleDisplayCandidate`. The filename and export have no active caller in `src`, `scripts`, or `tests`. Verify whether the intended reward display should use it before assigning implementation work.
-- **Stale log-review utility.** `scripts/check-log-only-review.mjs:11–17` assumes external scratch fixture paths. It also sends raw `battleLog` through the now-rejected intake path. If this tool is still used, give it explicit inputs and route it through the current receipt flow.
-- **Host-specific synthetic tools.** `scripts/complete-synthetic-approved-pilot.mjs:448` and `scripts/run-synthetic-installed-operational.mjs:450` contain the fixed path `C:/Python315/python.exe`. Running those tools on a different Windows installation can fail before exercising their intended flow.
+- **Log review utility updated.** scripts/check-log-only-review.mjs now runs isolated receipt and parser suites.
+- **Synthetic tools.** The earlier fixed Python executable path has been removed from both pilot scripts.
 - **Marker and fixture triage.** No actionable `TODO`, `FIXME`, `XXX`, `NotImplementedError`, or Python `pass` was established in active application handlers. `scripts/run-offline-tests.ps1:30` contains a diagnostic reminder. Browser input placeholders, optional callback defaults, ignored cleanup failures, and synthetic Discord IDs in tests or pilot helpers were present. No production handler was found using a fixture identity. `src/runtime/public-feed-server.js` is an explicit feature hold with test coverage. The runtime feature state also records deliberate holds for replay score extraction and screenshot OCR.
 - **Dynamic entry points.** CLI entry points, SQL migrations, Python bridges, browser modules served through HTTP aliases, and generated launcher paths were checked before treating a file as unreferenced. For example, the browser questionnaire module resolves through an explicit route in `src/runtime/http-server.js:138`.
 

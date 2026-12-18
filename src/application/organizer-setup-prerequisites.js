@@ -217,7 +217,7 @@ export function createOrganizerSetupPrerequisitesProvider({
       const replayWebhook = credentialStatus(credentials, 'discord-replay-intake-webhook-url');
       const replayReady = replayWebhook === 'stored_unverified';
       checks.push(check('replay-intake-relay', 'Private replay and screenshot evidence intake relay configured', replayReady ? 'ready' : replayWebhook === 'unavailable' ? 'unavailable' : 'pending', true,
-        replayReady ? 'The private intake webhook is present in protected storage and the saved workspace includes a private intake channel for replay, python.log, and selected screenshot evidence.' :
+        replayReady ? 'The private intake webhook is in protected storage. The saved workspace includes a private intake channel for replays and selected screenshots. Python logs stay on the participant device.' :
           'The selected participant viewer/replay/screenshot workflow needs the private intake webhook and private intake channel. Configure them through the authorized Discord workspace setup flow.'));
     } else {
       checks.push(check('replay-intake-relay', 'Private replay intake relay configured', 'not_applicable', true,

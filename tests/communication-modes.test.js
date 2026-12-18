@@ -384,6 +384,21 @@ for(const source of ['0107','0109'])test(source+' to 0110 preserves populated da
   const {verifyUpgrade}=await import('../scripts/verify-communication-upgrade.mjs');
   const paths=[original,opened.migrationBackupPath,upgrade,repeat,retained,restoredPath];
   assert.equal(verifyUpgrade(paths).preserved,true);
+  if(source==='0109'){
+    for(const file of [upgrade,repeat,retained]){
+      const snapshot=new DatabaseSync(file);
+      try{snapshot.exec('INSERT INTO communication_resume(singleton) VALUES(1)');}finally{snapshot.close();}
+    }
+    assert.equal(verifyUpgrade(paths).preserved,true);
+    function setApproval(value){
+      const initialized=new DatabaseSync(upgrade);
+      try{initialized.prepare('UPDATE communication_resume SET approved_by=?').run(value);}
+      finally{initialized.close();}
+    }
+    setApproval('unexpected');
+    assert.throws(()=>verifyUpgrade(paths),/communication_resume/);
+    setApproval(null);
+  }
   const changed=new DatabaseSync(retained);
   try{changed.exec('UPDATE score_results SET score_total_microunits=1');}finally{changed.close();}
   assert.throws(()=>verifyUpgrade(paths),/score_results/);

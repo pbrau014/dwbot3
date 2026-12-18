@@ -26,6 +26,11 @@ function inspect(path,version) {
       const fields=table==='reader_result_posts'?'event_id,result_hash,posted_at':'*';
       const rows=db.prepare('SELECT '+fields+' FROM '+table).all().map(row=>JSON.stringify(row)).sort();
       records[table]={count:rows.length,hash:createHash('sha256').update(JSON.stringify(rows)).digest('hex')};
+      if(table==='communication_resume'){
+        records[table].held=rows.length===1 && Boolean(db.prepare(
+          'SELECT 1 FROM communication_resume WHERE singleton=1 AND approved_digest IS NULL AND approved_by IS NULL AND approved_at IS NULL'
+        ).get());
+      }
     }
     if(version===110){
       const receipts=db.prepare('SELECT event_id,snapshot_sha256,snapshot_at FROM reader_result_posts ORDER BY event_id').all();
@@ -56,6 +61,8 @@ export function verifyUpgrade(paths){
     if(JSON.stringify(current.ledger.slice(0,expected.ledger.length))!==JSON.stringify(expected.ledger))
       throw Error('Ledger changed at snapshot '+i);
     for(const [table,entry] of Object.entries(expected.records)){
+      // First Offline startup initializes a hold. Every later copy must preserve it exactly.
+      if(i===2 && table==='communication_resume' && entry.count===0 && current.records[table]?.held)continue;
       if(current.records[table]?.hash!==entry.hash)throw Error('Rows changed in '+table+' at snapshot '+i);
     }
     if(i===2)upgraded=current;

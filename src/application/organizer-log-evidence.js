@@ -261,6 +261,22 @@ export async function approveOrganizerLogEvidence({ opened, authorizeLocalAdmini
   });
 }
 
+function matchesApprovedMeasurement(db, recordId, field, approvedValue) {
+  if (field?.review_state !== 'human_reviewed') return false;
+  let valueJson = JSON.stringify(approvedValue);
+  if (field.selected_correction_id == null) return field.selected_value_json === valueJson;
+
+  const corrections = db.prepare(`SELECT correction_id, prior_value_json, corrected_value_json
+    FROM human_corrections WHERE record_id=? AND field_name=? ORDER BY rowid`)
+    .all(recordId, field.field_name);
+  for (const correction of corrections) {
+    if (correction.prior_value_json !== valueJson) return false;
+    valueJson = correction.corrected_value_json;
+  }
+  return corrections.at(-1)?.correction_id === field.selected_correction_id &&
+    field.selected_value_json === valueJson;
+}
+
 export function inspectOrganizerLogAssignment({ db, artifactsPath, eventId, assignment }) {
   if (!assignment.evidence_reference?.startsWith(REFERENCE_PREFIX)) return null;
   const receiptId = assignment.evidence_reference.slice(REFERENCE_PREFIX.length);
@@ -274,7 +290,7 @@ export function inspectOrganizerLogAssignment({ db, artifactsPath, eventId, assi
     AND json_extract(redacted_after_json,'$.evidenceSha256')=?`)
     .get(REVIEW_ACTION, e.submissionId, receiptId, assignment.record_id, receipt.evidenceSha256);
   const field = assignment.fields.find(item => item.field_name === e.metric);
-  if (!review || field?.review_state !== 'human_reviewed' || field.selected_value_json !== JSON.stringify(e.value) ||
+  if (!review || !matchesApprovedMeasurement(db, assignment.record_id, field, e.value) ||
       assignment.scoreMetricClaims?.some(claim => claim.metricCode === e.metric && claim.value !== e.value)) {
     fail('organizer_log_evidence_changed');
   }

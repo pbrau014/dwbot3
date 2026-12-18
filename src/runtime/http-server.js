@@ -558,7 +558,7 @@ export async function startLocalServer(options = {}) {
   });
   const shipCatalogReadiness = await resolveShipCatalogReadiness({
     catalogs: options.shipCatalogs,
-    loader: options.shipCatalogLoader || loadBundledShipCatalogs,
+    loader: options.shipCatalogLoader || (() => loadBundledShipCatalogs(localReplayPaths.gameDataRoot)),
   });
   const gameAccountService = createGameAccountVerificationService({ opened });
   const readerMessages=createReaderMessages(opened,(eventId,participantId)=>{

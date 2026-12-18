@@ -70,6 +70,7 @@ test('organizer import, approval and scoring with a frozen ' + logPolicy + ' log
       CREATE TABLE participant_game_accounts(participant_id,realm,game_account_link_id,revoked_at);
       CREATE TABLE reconciled_records(record_id,submission_id,status,selected_at,required_fields_json);
       CREATE TABLE reconciled_fields(record_id,field_name,selected_value_json,review_state,selected_replay_candidate_id,selected_candidate_id,selected_python_log_candidate_id,selected_correction_id);
+      CREATE TABLE human_corrections(correction_id,record_id,field_name,prior_value_json,corrected_value_json);
       CREATE TABLE submission_game_assignments(submission_id,game_id,assignment_method,assigned_by,assigned_at,evidence_reference);
       CREATE TABLE replay_artifacts(replay_artifact_id,submission_id,storage_key,sha256,byte_length,deletion_state);
       CREATE TABLE replay_parse_runs(replay_artifact_id,metadata_json,finished_at,replay_run_id);
@@ -171,6 +172,16 @@ test('organizer import, approval and scoring with a frozen ' + logPolicy + ' log
     const scored=scoreDWBOTEvent({kind:'damage',players:mapped.players,settings:{pool:1000,multiplier:1,tierPower:1},singleGamePilot:true});
     assert.equal(scored.denominator,37194);
     assert.deepEqual(scored.results,[{participantId:'player',score:2000,terms:[1]}]);
+
+    const correction=db.prepare('INSERT INTO human_corrections VALUES(?,?,?,?,?)');
+    correction.run('first',reviewed.recordId,'damage','37194','40000');
+    correction.run('second',reviewed.recordId,'damage','40000','41000');
+    db.exec("UPDATE reconciled_fields SET selected_value_json='41000', selected_correction_id='second'");
+    const corrected=mapRoundScoringInputs({classWeights:{Destroyer:1,Cruiser:1,Battleship:1},evidence:round()});
+    assert.equal(corrected.ready,true,JSON.stringify(corrected.blockers));
+    assert.equal(corrected.players[0].games[0].metric,41000);
+    db.exec("UPDATE human_corrections SET prior_value_json='39000' WHERE correction_id='second'");
+    assert.ok(round().assignments[0].evidenceBlockers.some(blocker=>blocker.code==='organizer_log_evidence_changed'));
 
     db.exec("UPDATE participant_game_accounts SET revoked_at='2026-12-19T00:00:00.000Z'");
     assert.throws(()=>inspectOrganizerLogAssignment({db,artifactsPath:root,eventId:'event',assignment}),{code:'organizer_log_evidence_changed'});

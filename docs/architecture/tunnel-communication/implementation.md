@@ -4,6 +4,22 @@
 
 **Tunnel evidence rule.** Only `python.log` (including rotated or renamed copies) is explicitly prohibited as a file. Parse it locally. Send only selected typed battle measurements and required battle references. Never send raw lines, excerpts, account, personal or machine data from the log. This applies to retries and fallback. For other supported event evidence prefer sufficient extracted data. When partial parsing cannot satisfy the requirement, allow the complete file with participant confirmation. Show the purpose and warn that replays can contain player names. Required screenshots may be sent with consent. Validate each format and scope before intake.
 
+## Consolidation and local follow-up for 35d5a5e
+
+Workflow #139 passed all five branch jobs. The authorized fast-forward moved main from 65d3e6a to 35d5a5e. [Workflow #140](https://github.com/pbrau014/dwbot3/actions/runs/50400696452) passed all five jobs on main at 35d5a5e. Windows Node passed 1,918 with 43 skips. Ubuntu Node passed 1,895 with 66 skips. Each Python job passed 46 tests and 16 subtests. Windows diagnostics passed all six checks. The subsequent local follow-up passed 194 Windows tests with 14 skips and zero failures. Branch CI for those changes is pending. Earlier checklists below describe their own revisions. The unsigned Windows VM checks passed clean install, upgrades, restart, retention and reinstall. Prior application startup passed for 0107. For 0109 only the database restoration passed. Cellular VM enrollment, signed refresh after restart and isolated Discord standings passed. The earlier replay publication used 65d3e6a with synthetic Damage. Current live replay scoring and corrected publication remain open.
+
+### Local game data for the follow-up build
+
+Use an authorized local reference set. Under the organizer data directory create game-data/13533378/ or point DWBOT_GAME_DATA_ROOT at the absolute parent of 13533378. Place ships.manifest.json, battle-results-constants.source.json and battle-results-constants.provenance.json in that build folder. Preserve the source notices locally. Restart the organizer. Verify ship catalog readiness and run the parser with a matching replay. The catalog and schema use separate pinned hashes. A successful occurrence lookup alone does not verify full results. Keep game data out of distributable packages. Workbook verification uses the separate CI fixtures.
+
+The package, CI and local verification use Node 26.15.0. The charter still lists 26.13.1. Owner reconciliation, production signing, signed installer acceptance and release approval remain open. The local catalog and upgrade-checker fixes require a new build and verification.
+
+### Offline Bremen replay and 0109 rollback preparation
+
+An isolated run used the packaged parser, the existing Bremen replay and a test-only account link and frozen occurrence. The approved structured Damage measurement was synthetic. Intake retry reused one submission. The original calculation used 37,194 Damage. The first correction attempt exposed a scoring blocker where the selected field was expected to match the original receipt after a correction. The local fix validates the recorded chain from the approved value to the selected correction while still rechecking the original receipt and replay. A second run persisted a new calculation using 40,000 Damage. The single-player pool total remained 2,000 points in both revisions. Repeating refresh produced no extra revision. SQLite integrity and foreign-key checks passed. No external publication was exercised. The focused regression run passed 24 tests.
+
+The 0109 fixture SHA-256 matched its manifest and all 109 migration checksums matched the prior source at e00a9a23082d42e381ed50a07788e05103d72319 with the packaged line endings accounted for. The fixture passed integrity and foreign-key checks. Prior-application startup still requires a verified 0109 package. The local runbook and preflight receipt are under .tmp-test-db/offline-closeout/.
+
 ## Workflow 138 on e00a9a2
 
 [Workflow 138](https://github.com/pbrau014/dwbot3/actions/runs/50382726623) tested e00a9a23082d42e381ed50a07788e05103d72319. The workflow concluded cancelled. Both platform regression jobs and both Python jobs passed.
