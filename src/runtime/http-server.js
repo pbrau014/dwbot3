@@ -7,6 +7,7 @@ import { PARTICIPANT_LIVE_GATEWAY_ENABLED } from '../config/runtime-feature-stat
 import { createRoundCalculationService } from '../application/round-calculation.js';
 import { createRoundScoringPreviewService } from '../application/round-scoring-preview.js';
 import { loadBundledShipCatalogs } from '../replay/bundled-ship-catalogs.js';
+import { resolveLocalReplayPaths } from '../replay/local-replay-paths.js';
 import { createRoundScoringReadinessService } from '../application/round-scoring-readiness.js';
 import { createRoundScoringProfileService } from '../application/round-scoring-profile.js';
 import { createTournamentPrizePoolSummaryService } from '../application/tournament-prize-pool-summary.js';
@@ -515,8 +516,9 @@ export async function startLocalServer(options = {}) {
   const submissionService = consentNoticeVersion
     ? createSubmissionService({ opened, consentNoticeVersion, maxUploadBytes, writeQueue: options.writeQueue })
     : null;
+  const localReplayPaths = await resolveLocalReplayPaths({ dataDir: opened.dataDir, env: runtimeEnv });
   const replayParser = options.replayParser || createReplayParser({
-    gameDataRoot: runtimeEnv.DWBOT_GAME_DATA_ROOT,
+    gameDataRoot: localReplayPaths.gameDataRoot,
     pythonExecutable: options.replayPythonExecutable ?? runtimeEnv.DWBOT_REPLAY_PYTHON_EXECUTABLE,
     scriptPath: options.replayParserScriptPath,
     artifactRoot: opened.artifactsPath,
@@ -882,8 +884,8 @@ export async function startLocalServer(options = {}) {
       : Object.freeze({ state: body.enableParticipantCommands ? 'configuration_required' : 'not_enabled' });
     return { saved, result, participantView };
   }
-  const gameDirectory = options.postMatchGameDirectory ?? runtimeEnv.DWBOT_WOWS_GAME_DIR;
-  const executable = options.postMatchReplaySharkExecutable ?? runtimeEnv.DWBOT_REPLAYSHARK_EXECUTABLE;
+  const gameDirectory = options.postMatchGameDirectory ?? localReplayPaths.gameDirectory;
+  const executable = options.postMatchReplaySharkExecutable ?? localReplayPaths.executable;
   const watcherReadiness = await readPostMatchWatcherReadiness({
     gameDirectory, executable, toolkit: options.postMatchToolkit, simulationMode,
   });

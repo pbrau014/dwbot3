@@ -155,7 +155,8 @@
       </form>
       <details>
         <summary>Replay watcher and inbound intake</summary>
-        <p>Set <code>DWBOT_WOWS_GAME_DIR</code> and <code>DWBOT_REPLAYSHARK_EXECUTABLE</code> to absolute paths and restart the organizer to enable the watcher commands.</p>
+        <p>On Windows, the organizer checks the standard Games and Steam locations. Place the ReplayShark CLI and its companion files in <code>tools/replayshark</code> under the organizer data directory. For other locations, set <code>DWBOT_WOWS_GAME_DIR</code> and <code>DWBOT_REPLAYSHARK_EXECUTABLE</code> to absolute paths. Restart the organizer after making changes.</p>
+        <p>Place approved build-specific game definitions and provenance in <code>game-data</code> under the organizer data directory, or set <code>DWBOT_GAME_DATA_ROOT</code> to the absolute path to that folder. The organizer checks the source hash and provenance before use.</p>
         <p id="discord-replay-watcher-status" role="status">Watcher readiness has not been checked.</p>
         <p>For inbound intake, set <code>DWBOT_ENABLE_DISCORD_REPLAY_INTAKE=1</code>, <code>DWBOT_DISCORD_GUILD_ID</code>, <code>DWBOT_DISCORD_REPLAY_INTAKE_CHANNEL_ID</code>, and <code>DWBOT_DISCORD_REPLAY_INTAKE_WEBHOOK_ID</code>, then restart. Outbound forwarding remains on hold.</p>
         <button type="button" id="verify-discord-replay-intake" class="button secondary">Verify inbound channel and webhook</button>
