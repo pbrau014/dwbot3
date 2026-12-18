@@ -3,6 +3,7 @@ import { recordActiveLoopbackPort } from '../participant-viewer/stable-origin-po
 import { createEvidenceRetentionService } from '../application/evidence-retention.js';
 import { createCorrectionService } from '../application/corrections.js';
 import { PARTICIPANT_LIVE_GATEWAY_ENABLED } from '../config/runtime-feature-state.js';
+import { communicationResume } from './communication-resume.js';
 import { openCommunicationSettings } from './communication-settings.js';
 import { participantEndpoint } from '../domain/participant-endpoint.js';
 import { createRoundCalculationService } from '../application/round-calculation.js';
@@ -52,6 +53,7 @@ import { publicSnapshotSha256 } from '../feed/public-feed-contract.js';
 import { createPublicTournamentProjectionService } from '../application/public-tournament-projection.js';
 import { createParticipantReadOnlyGateway } from '../application/participant-read-only-gateway.js';
 import { createDirectReplayIntake, createParticipantReplayDelivery, createReplayEvidenceAuthorizer } from '../application/participant-replay-delivery.js';
+import { createReaderMessages } from '../application/reader-messages.js';
 import { createReaderMetricOperations } from '../application/participant-tournament-chat.js';
 import { createParticipantLogScoreIntake } from '../application/participant-log-score-intake.js';
 import { startParticipantReadOnlyGatewayServer } from './participant-read-only-gateway-server.js';
@@ -511,6 +513,8 @@ export async function startLocalServer(options = {}) {
       dataDir: opened.dataDir, writeQueue: opened.writeQueue,
       defaults: {
         discord: opened.repositories.discordWorkspaces.listWorkspaces().length > 0 ||
+          runtimeStore.hasEnabledDiscordPublication() ||
+          /^\d{17,20}$/.test(runtimeEnv.DWBOT_TOURNAMENT_REPORT_CHANNEL_ID || '') ||
           runtimeEnv.DWBOT_ENABLE_DISCORD_VIEWER_GATEWAY === '1' || runtimeEnv.DWBOT_ENABLE_DISCORD_REPLAY_INTAKE === '1',
         tunnel: Boolean(participantGatewayPublicUrl || runtimeEnv.DWBOT_DIRECT_COMMUNICATIONS_ENABLED === '1'),
         existing: opened.repositories.events.listEvents({limit:1}).events.length > 0,
@@ -520,7 +524,8 @@ export async function startLocalServer(options = {}) {
     if (ownsPersistence) opened.close();
     throw error;
   }
-  const { discord: discordEnabled, tunnel: tunnelEnabled, offline } = communication.active;
+  const resume=communicationResume({opened,settings:communication,publicOrigin:participantGatewayPublicUrl,simulationMode});
+  const { discord: discordEnabled, tunnel: tunnelEnabled, offline } = resume.held?{discord:false,tunnel:false,offline:true}:communication.active;
   if (!tunnelEnabled) participantGatewayPublicUrl = null;
   if (!discordEnabled) options.publicationCredentialStore = null;
   if (offline) {
@@ -556,6 +561,11 @@ export async function startLocalServer(options = {}) {
     loader: options.shipCatalogLoader || loadBundledShipCatalogs,
   });
   const gameAccountService = createGameAccountVerificationService({ opened });
+  const readerMessages=createReaderMessages(opened,(eventId,participantId)=>{
+    if(!discordEnabled||communication.active.mode!=='hybrid'||publicationRuntime?.discordGatewayStatus?.state!=='connected')return null;
+    const member=opened.repositories.events.findActiveRosterMemberByParticipantId({eventId,participantId});
+    return /^\d{17,20}$/.test(member?.discordUserId||'') ? publicationRuntime.readerChatService?.(eventId) : null;
+  });
   const roundCalculation = createRoundCalculationService({ opened });
   const roundScoringPreview = createRoundScoringPreviewService({ eventGamesRepository: opened.repositories.eventGames, eventConfigurationsRepository: opened.repositories.eventConfigurations, eventScoringCoefficientsRepository: opened.repositories.eventScoringCoefficients });
   const roundScoringProfile = createRoundScoringProfileService({ eventGamesRepository: opened.repositories.eventGames, eventConfigurationsRepository: opened.repositories.eventConfigurations, eventScoringCoefficientsRepository: opened.repositories.eventScoringCoefficients });
@@ -800,6 +810,13 @@ export async function startLocalServer(options = {}) {
       return {...receipt,submissionStatus:own.submissionStatus,scoreStatus:own.score.status,
         totalMicrounits:own.score.status === 'current' ? own.score.totalMicrounits : null};
     },
+    canFallback:(eventId,participantId)=>{
+      if(!discordEnabled||communication.active.mode!=='hybrid'||!watcherReadiness.ready||
+        publicationRuntime?.discordGatewayStatus?.state!=='connected')return false;
+      const member=opened.repositories.events.findActiveRosterMemberByParticipantId({eventId,participantId});
+      return /^\d{17,20}$/.test(member?.discordUserId||'') && runtimeStore.publicHubChannels(eventId).length>0;
+    },
+    readerMessages: PARTICIPANT_LIVE_GATEWAY_ENABLED ? readerMessages : null,
     readerMetrics: PARTICIPANT_LIVE_GATEWAY_ENABLED ? createReaderMetricOperations({opened,correctionService:apiServices.corrections}) : null,
     acceptScreenshot: input => apiServices.screenshotEvidence.submit(input),
     readDiscordHistory: !discordEnabled ? null : async (eventId, eventCode) => {
@@ -1860,20 +1877,28 @@ export async function startLocalServer(options = {}) {
         } catch { sendJson(response,409,{error:'registration_unavailable'}); }
         return;
       }
-      if (url.pathname === '/api/setup/communication-mode' && ['GET','POST'].includes(request.method)) {
+      if (['/api/setup/communication-mode','/api/setup/reader-inbox'].includes(url.pathname) && ['GET','POST'].includes(request.method)) {
         const access = await resolveApiActor({ options, request, expectedOrigin, sessionEstablished, sessionToken,
           operation: 'manage-organizer-setup', details: {} });
         if (access.error || access.actor?.role !== 'administrator') {
           sendJson(response, access.status || 403, {error:access.error || 'not_authorized'}); return;
         }
         try {
-          if (request.method === 'GET') sendJson(response, 200, await communication.read());
+          if(url.pathname==='/api/setup/reader-inbox'){
+            if(request.method==='GET')sendJson(response,200,readerMessages.inboxPage(url.searchParams.get('before')));
+            else sendJson(response,200,await readerMessages.reply(access.actor,await readJsonBody(request,8192)));
+            return;
+          }
+          if (request.method === 'GET') sendJson(response, 200, await resume.describe());
           else {
             const input = await readJsonBody(request, 1024);
+            if(hasOnlyKeys(input,['approveDigest'],['approveDigest'])&&typeof input.approveDigest==='string'){
+              sendJson(response,200,await resume.approve(access.actor,input.approveDigest));return;
+            }
             if (!hasOnlyKeys(input,['mode','revision'],['mode','revision']) || !Number.isSafeInteger(input.revision)) {
               sendJson(response,400,{error:'invalid_communication_mode'}); return;
             }
-            sendJson(response,200,await communication.save(input));
+            await communication.save(input);sendJson(response,200,await resume.describe());
           }
         } catch(error) {
           const status = error instanceof RangeError ? 400 : [400,409,413].includes(error.status) ? error.status : 503;
@@ -3241,7 +3266,10 @@ if (publicationTargetMatch && request.method === 'GET') {
           return;
         }
         try {
-          sendJson(response, 200, await apiServices.events.getEvent(eventItemMatch[1], access.actor));
+          const details=await apiServices.events.getEvent(eventItemMatch[1], access.actor);
+          const inviteEnabled=access.actor?.role==='administrator' && tunnelEnabled && PARTICIPANT_LIVE_GATEWAY_ENABLED &&
+            typeof apiServices.participantViewerInvites?.issue==='function' && ['active','closed'].includes(details?.event?.status);
+          sendJson(response,200,inviteEnabled?{...details,viewerInvitesEnabled:true}:details);
         } catch (error) {
           const result = routeError(error);
           sendJson(response, result.status, { error: result.error });
@@ -3819,8 +3847,8 @@ if (publicationTargetMatch && request.method === 'GET') {
           if (!result) { sendJson(response, 404, { error: 'participant_reward_claim_not_found' }); return; }
           if(readerOwner && result.reviewState==='accepted_for_score'){
             const submissionId=localReader ? localReader.assignedSubmissionId :
-              opened.db.prepare('SELECT submission_id FROM participant_manual_metric_claims WHERE claim_id=?').get(claimId)?.submission_id;
-            const refresh=await roundCalculation.refreshReviewed({submissionId,actor:access.actor}).catch(()=>({status:'retry_required'}));
+              runtimeStore.reviewedSubmissionId(claimId);
+            const refresh=submissionId ? await roundCalculation.refreshReviewed({submissionId,actor:access.actor}).catch(()=>({status:'retry_required'})) : {status:'retry_required'};
             sendJson(response,200,{...result,refresh});return;
           }
           sendJson(response, 200, result);

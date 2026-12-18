@@ -985,6 +985,35 @@ export async function startParticipantViewer({ gatewayUrl = null, eventCode = nu
       }
       return;
     }
+    if (['/api/reader-messages','/api/reader-submissions'].includes(url.pathname) && request.method === 'POST') {
+      const history=url.pathname==='/api/reader-submissions';
+      if (!secretMatches(request.headers['x-dwbot-viewer-launch-token'],launchToken)) {
+        send(response,403,{error:'invalid_launch_session'}); return;
+      }
+      const active=session;
+      if(!active || active.expiresAt<=Date.now()){send(response,401,{error:'viewer_session_expired'});return;}
+      try {
+        const data=await readBody(request,8192);
+        const fields=['eventCode','kind','content','retryKey'];
+        if(data?.kind==='appeal')fields.push('reference');
+        const validRead=exactKeys(data,['eventCode']) || (exactKeys(data,['eventCode','before']) &&
+          (history ? typeof data.before==='string'&&/^[a-zA-Z0-9_-]{1,80}$/.test(data.before) :
+          Array.isArray(data.before)&&data.before.length===2&&data.before.every(n=>Number.isSafeInteger(n)&&n>=0)));
+        const validWrite=!history&&exactKeys(data,fields)&&['support','chat','discord','appeal'].includes(data.kind)&&
+          typeof data.content==='string'&&data.content.trim()&&data.content.length<=1200&&
+          typeof data.retryKey==='string'&&/^[a-zA-Z0-9_-]{16,80}$/.test(data.retryKey)&&
+          (data.kind!=='appeal'||(typeof data.reference==='string'&&data.reference.length<=100))&&
+          !/\[SysMessagesFactory\]|\[BattleReplay\]|['"]arenaUniqueID['"]\s*:|['"]type['"]\s*:\s*['"]BattleResults['"]/i.test(data.content+' '+(data.reference||''));
+        if(session!==active||active.eventCode!==data?.eventCode||(!validRead&&!validWrite)){
+          send(response,400,{error:'invalid_message'});return;
+        }
+        const result=await feedRequest(getRoot(active.eventCode)+(history?'/v1/my-submissions':'/v1/messages'),{method:'POST',
+          headers:{authorization:'Bearer '+active.token,'content-type':'application/json'},body:JSON.stringify(data)});
+        if(session!==active||active.expiresAt<=Date.now()){send(response,401,{error:'viewer_session_expired'});return;}
+        send(response,200,result);
+      }catch{send(response,502,{error:'messages_unavailable'});}
+      return;
+    }
     if (url.pathname === '/api/participant-operations/capabilities' && request.method === 'GET') {
       if (!secretMatches(request.headers['x-dwbot-viewer-launch-token'], launchToken)) { send(response, 403, { error: 'invalid_launch_session' }); return; }
       if (!session || session.expiresAt <= Date.now()) { session = null; send(response, 401, { error: 'viewer_session_expired' }); return; }

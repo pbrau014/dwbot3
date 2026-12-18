@@ -177,6 +177,18 @@ export function createParticipantDiscordOperationsService(options) {
 
 // The Reader can look up requirements, submit typed claims and correct its own numeric fields.
 // Derive every identifier except the submission and retry key on the host.
+export function createReaderAppeal(opened){
+  const service=createOperations({opened},true);
+  return async ({eventCode,participantId,reference,message,retryKey})=>{
+    const digest=createHash('sha256').update(JSON.stringify([eventCode,participantId,retryKey])).digest('hex');
+    const createdAt=Date.now();
+    const response=await service.dispatch({operationId:'submit-support-request',eventCode,participantId,
+      requestId:'act_'+digest.slice(0,32),schemaVersion:1,idempotencyKey:'reader_appeal_'+digest,
+      attempt:1,createdAt,expiresAt:createdAt+120000,payload:{category:'appeal',reference,message}});
+    return response.status==='completed'?{id:response.result.appealCaseId}:{declined:response.result.reasonCode};
+  };
+}
+
 export function createReaderMetricOperations({opened,correctionService,clock = () => new Date()}) {
   const service = createOperations({opened,correctionService,clock}, true);
   return async ({eventCode,participantId,submissionId,retryKey,values,correction}) => {
@@ -196,6 +208,36 @@ export function createReaderMetricOperations({opened,correctionService,clock = (
     return writing ? {recorded:result.claimsRecorded,metrics:result.metricCodes} :
       {required:result.requiredManualMetrics,definitions:result.manualMetricDefinitions};
   };
+}
+
+// Compare normalized rows inside the writer transaction. Never collapse a
+// changed report, a reviewed claim or a report with different evidence rules.
+function repeatsPendingReport(db, request, eventId, participantId, direct) {
+  const key = request.idempotencyKey;
+  if (!direct && !/^discord-\d{17,20}$/.test(key)) return false;
+  const scope = [eventId, participantId, request.payload.submissionId];
+  let previousKey;
+  for (const metric of Object.keys(request.payload.values)) {
+    const reward = REWARD_METRICS.includes(metric);
+    const table = reward ? 'participant_manual_reward_claim' : 'participant_manual_metric_claim';
+    const column = reward ? 'numeric_value' : 'value_json';
+    const [current, prior] = db.prepare(`SELECT c.idempotency_key AS token, c.${column} AS measurement,
+      c.evidence_state AS evidence, c.source_review_acknowledged AS acknowledged, r.review_state AS review
+      FROM ${table}s c LEFT JOIN ${table}_reviews r ON r.claim_id=c.claim_id
+      WHERE c.event_id=? AND c.participant_id=? AND c.submission_id=? AND c.metric_code=?
+      ORDER BY c.rowid DESC LIMIT 2`).all(...scope, metric);
+    if (!prior || current.token !== key || prior.review || !prior.acknowledged ||
+        current.measurement !== prior.measurement || current.evidence !== prior.evidence ||
+        (previousKey && previousKey !== prior.token)) return false;
+    if (direct ? !/^discord-\d{17,20}$/.test(prior.token) : !/^reader_manual_[a-f0-9]{64}$/.test(prior.token)) return false;
+    previousKey = prior.token;
+  }
+  if (!previousKey) return false;
+  const size = db.prepare(`SELECT
+    (SELECT COUNT(*) FROM participant_manual_reward_claims WHERE event_id=? AND participant_id=? AND submission_id=? AND idempotency_key=?) +
+    (SELECT COUNT(*) FROM participant_manual_metric_claims WHERE event_id=? AND participant_id=? AND submission_id=? AND idempotency_key=?) AS n`)
+    .get(...scope, previousKey, ...scope, previousKey).n;
+  return size === Object.keys(request.payload.values).length;
 }
 
 function createOperations({ opened, discordClient, correctionService = null, guildId, clock = () => new Date() } = {}, direct) {
@@ -230,7 +272,10 @@ function createOperations({ opened, discordClient, correctionService = null, gui
     const targets=opened.repositories.publicationOutbox.listEventPublicationTargets({eventId:event.eventId}).targets;
     // Appeals refer to a result participants have already seen. A pending correction/status refresh must not erase
     // the prior public post as an appeal anchor while its replacement is queued.
-    const resultPost=targets.filter(item=>item.destination==='discord'&&item.purpose==='participant_hub'&&item.visibility==='public'&&item.enabled&&item.lastPublishedAt)
+    const directPost=direct && opened.db.prepare('SELECT posted_at AS lastPublishedAt FROM reader_result_posts WHERE event_id=?').get(event.eventId);
+    const resultPost=targets.filter(item=>item.enabled && item.lastPublishedAt &&
+      ((item.destination==='discord' && item.visibility==='public' && (item.purpose==='participant_hub'||(direct&&item.purpose==='standings')))||
+        (direct&&item.destination==='feed'))).concat(directPost?[directPost]:[])
       .sort((a,b)=>String(b.lastPublishedAt).localeCompare(String(a.lastPublishedAt)))[0];
     if(!resultPost)return Object.freeze({status:'declined',result:Object.freeze({reasonCode:'results_not_published'})});
     const config=opened.repositories.eventConfigurations.getLatest({eventId:event.eventId})?.configuration;
@@ -240,13 +285,17 @@ function createOperations({ opened, discordClient, correctionService = null, gui
     const interactionSnowflake=/^discord-(\d{17,20})$/.exec(request.idempotencyKey)?.[1];
     const interactionAt=(interactionSnowflake&&discordSnowflakeTimestamp(interactionSnowflake))||null;
     let deadlineAt=null;
-    if(event.status==='closed'||event.status==='archived')deadlineAt=event.appealDeadlineAt;
+    if(event.status==='closed'||event.status==='archived'){
+      deadlineAt=event.appealDeadlineAt;
+      if(direct && (!deadlineAt || !Number.isFinite(Date.parse(deadlineAt))))
+        return Object.freeze({status:'declined',result:Object.freeze({reasonCode:'workspace_unavailable'})});
+    }
     else if(choiceId!=='one_hour_after_last_game'){
       try{deadlineAt=calculateAppealDeadline({choiceId,resultPostedAt:resultPost.lastPublishedAt});}
       catch{return Object.freeze({status:'declined',result:Object.freeze({reasonCode:'workspace_unavailable'})});}
     }
     let deadlineGrace={deadlineAt,originalDeadlineAt:deadlineAt,graceAppliedMs:0,outagesApplied:0,outageIdsApplied:[]};
-    if(deadlineAt){
+    if(deadlineAt&&!direct){
       try{
         if(opened.repositories.discordGatewayOutages.getTrackingState?.()&&opened.repositories.discordGatewayOutages.getTrackingState()!=='ready')
           throw new Error('Discord Gateway outage tracking is degraded.');
@@ -279,7 +328,7 @@ function createOperations({ opened, discordClient, correctionService = null, gui
   async function deliverAppealNotice({event,appeal}) {
     const result=()=>Object.freeze({appealCaseId:appeal.appealId,notificationStatus:appeal.notificationStatus||'pending',
       deadlineAt:appeal.deadlineAt||null,originalDeadlineAt:appeal.originalDeadlineAt||appeal.deadlineAt||null,deadlineGraceMs:appeal.deadlineGraceMs||0});
-    if(appeal.notificationStatus==='delivered')return Object.freeze({status:'completed',result:result()});
+    if(direct||appeal.notificationStatus==='delivered')return Object.freeze({status:'completed',result:result()});
     const workspace=discordWorkspaces.getForGuild({guildId});
     const channel=workspace?.channels?.['admin-operations'];
     if(!channel||channel.visibility!=='private')return Object.freeze({status:'completed',result:result()});
@@ -310,6 +359,13 @@ function createOperations({ opened, discordClient, correctionService = null, gui
         ...(opened.repositories.participantManualRewardClaims?.listForOperation(query) || []),
         ...(opened.repositories.participantManualMetricClaims?.listForOperation(query) || []),
       ];
+      // A cross-channel repeat has a completed, hash-checked receipt but
+      // deliberately shares the original review rows under another key.
+      if (!claims.length && receipt.outcomeCode === 'values_recorded' && request?.payload?.values) {
+        const codes = Object.keys(request.payload.values);
+        return Object.freeze({status:'completed',result:Object.freeze({claimsRecorded:true,
+          valuesRemainUnverified:true,metricCodes:Object.freeze(codes)})});
+      }
       return Object.freeze({ status: 'completed', result: Object.freeze({ claimsRecorded: claims.length > 0,
         valuesRemainUnverified: claims.length > 0, metricCodes: Object.freeze(claims.map((claim) => claim.metricCode)) }) });
     }
@@ -407,6 +463,7 @@ function createOperations({ opened, discordClient, correctionService = null, gui
         const claimResults = await opened.writeQueue.run(() => {
           opened.db.exec('BEGIN IMMEDIATE');
           try {
+          opened.db.exec('SAVEPOINT manual_report');
           const results = [];
           if (Object.keys(rewardValues).length) results.push(claimsRepository[direct ? 'recordReaderClaims' : 'recordClaims']({
             eventId: event.eventId, participantId: member.participantId, submissionId: request.payload.submissionId,
@@ -430,6 +487,11 @@ function createOperations({ opened, discordClient, correctionService = null, gui
                 screenshotRequiredForSubmission(opened,event.eventId,request.payload.submissionId,CLAIM_SCREENSHOT_KIND[metric])])),
             }));
           }
+          if (results.every(result => !result.duplicate) &&
+              repeatsPendingReport(opened.db, request, event.eventId, member.participantId, direct)) {
+            opened.db.exec('ROLLBACK TO manual_report');
+          }
+          opened.db.exec('RELEASE manual_report');
           if (direct) participantActionReceipts.record({
             actionId:request.requestId,eventId:event.eventId,participantId:member.participantId,
             operationId:request.operationId,idempotencyKey:request.idempotencyKey,requestHash:digest,
@@ -464,6 +526,9 @@ function createOperations({ opened, discordClient, correctionService = null, gui
       return Object.freeze({ status: 'declined', result: Object.freeze({ reasonCode: 'workspace_unavailable' }) });
     }
 
+    if (/\[SysMessagesFactory\]|\[BattleReplay\]|['"]arenaUniqueID['"]\s*:|['"]type['"]\s*:\s*['"]BattleResults['"]/i.test(request.payload.message+' '+(request.payload.reference||''))) {
+      return Object.freeze({status:'declined',result:Object.freeze({reasonCode:'invalid_request'})});
+    }
     const content = isChat
       ? '[' + event.eventCode + '] ' + escapeDiscordDisplay(member.displayName) + ': ' + request.payload.message
       : [
@@ -497,10 +562,27 @@ function createOperations({ opened, discordClient, correctionService = null, gui
     if (typeof createdAt !== 'string' || !UTC.test(createdAt) || Number.isNaN(Date.parse(createdAt)) || new Date(createdAt).toISOString() !== createdAt) {
       throw new Error('Participant chat clock did not return normalized UTC.');
     }
-    return opened.writeQueue.run(() => participantActionReceipts.record({
+    return opened.writeQueue.run(() => {
+      const mirror=status==='completed' && outcomeCode==='posted' && opened.db &&
+        ['send-tournament-chat','submit-support-request'].includes(request.operationId);
+      if(mirror)opened.db.exec('BEGIN IMMEDIATE');
+      try {
+        if(mirror)opened.db.prepare(`INSERT INTO reader_messages(event_id,participant_id,retry_key,kind,content,created_at)
+          VALUES(?,?,?,?,?,?) ON CONFLICT(event_id,participant_id,retry_key) DO NOTHING`).run(
+          eventId,participantId,'discord:'+discordMessageId,request.operationId==='send-tournament-chat'?'chat':'support',
+          request.operationId==='send-tournament-chat' ? request.payload.message :
+            [request.payload.category, request.payload.reference, request.payload.message].filter(Boolean).join(' · '),createdAt);
+        const saved=participantActionReceipts.record({
       actionId: request.requestId, eventId, participantId, operationId: request.operationId, idempotencyKey: request.idempotencyKey,
       requestHash: digest, status, outcomeCode, discordMessageId, createdAt,
-    }));
+        });
+        if(mirror)opened.db.exec('COMMIT');
+        return saved;
+      } catch(error) {
+        if(mirror)opened.db.exec('ROLLBACK');
+        throw error;
+      }
+    });
   }
 
   return Object.freeze({ dispatch });

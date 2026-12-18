@@ -15,7 +15,7 @@ function bearerToken(value) {
 }
 function result(status, body, extra = {}) { return Object.freeze({ status, body: Object.freeze(body), ...extra }); }
 
-export function createParticipantReadOnlyGateway({ eventsRepository, participantAccounts, enrollReader, projection, auditRepository, signer = null, readDiscordHistory = null, acceptReplaySubmission = null, acceptScreenshot = null, readerMetrics = null, submissionHistory = null, readReaderReceipt = null, replayEnabled = () => true, getRouteStatus = () => ({ state: 'pending', routeState: 'pending' }), routeReadiness = null, sessionStore = null, clock = () => Date.now(), randomBytes = cryptoRandomBytes, sessionTtlMs = 4 * 60 * 60 * 1000 } = {}) {
+export function createParticipantReadOnlyGateway({ eventsRepository, participantAccounts, enrollReader, projection, auditRepository, signer = null, readDiscordHistory = null, acceptReplaySubmission = null, acceptScreenshot = null, canFallback = () => false, readerMessages = null, readerMetrics = null, submissionHistory = null, readReaderReceipt = null, replayEnabled = () => true, getRouteStatus = () => ({ state: 'pending', routeState: 'pending' }), routeReadiness = null, sessionStore = null, clock = () => Date.now(), randomBytes = cryptoRandomBytes, sessionTtlMs = 4 * 60 * 60 * 1000 } = {}) {
   const replayAvailable = () => typeof acceptReplaySubmission === 'function' && replayEnabled() === true;
   if (typeof eventsRepository?.getEventDetails !== 'function') throw new Error('The local event repository is required.');
   if (typeof projection?.buildPreview !== 'function') throw new Error('The public tournament projection service is required.');
@@ -32,10 +32,10 @@ export function createParticipantReadOnlyGateway({ eventsRepository, participant
   const failedExchanges = new Map();
   const gatewayInstanceId = randomBytes(24).toString('base64url');
 
-  function activeParticipant(eventId, eventCode, participantId) {
+  function eligibleParticipant(eventId, eventCode, participantId, access='active') {
     const details = eventsRepository.getEventDetails({ eventId });
-    if (!details || details.event?.eventCode !== eventCode || details.event.status !== 'active') return null;
-    const participant = details.participants.find((item) => item.participantId === participantId && RECIPIENT_ROLES.has(item.eventRole));
+    if (!details || details.event?.eventCode !== eventCode || (details.event.status !== 'active' && !(access==='history' && details.event.status==='closed'))) return null;
+    const participant = details.participants.find((item) => item.participantId === participantId && RECIPIENT_ROLES.has(item.eventRole) && (item.withdrawnFromRound == null || access==='replay'));
     return participant ? { details, participant } : null;
   }
 
@@ -59,7 +59,7 @@ export function createParticipantReadOnlyGateway({ eventsRepository, participant
     if (routeStatus?.state !== 'ready' || routeStatus?.routeState !== 'ready') throw Object.assign(new Error('The participant gateway route is not ready.'), { code: 'participant_gateway_route_not_ready' });
     if (!ID.test(eventId || '') || !ID.test(participantId || '')) throw new Error('Event or participant identity is invalid.');
     const details = eventsRepository.getEventDetails({ eventId });
-    if (!details || details.event?.status !== 'active' || !EVENT_CODE.test(details.event.eventCode || '')) throw new Error('Gateway invitations require an active event.');
+    if (!details || !['active','closed'].includes(details.event?.status) || !EVENT_CODE.test(details.event.eventCode || '')) throw new Error('Gateway invitations require an active or closed event.');
     const participant = details.participants.find((item) => item.participantId === participantId && RECIPIENT_ROLES.has(item.eventRole) && item.withdrawnFromRound == null);
     if (!participant) throw new Error('An active event participant was not found.');
     cleanExpired();
@@ -81,7 +81,7 @@ export function createParticipantReadOnlyGateway({ eventsRepository, participant
     return Object.freeze({ eventCode: details.event.eventCode, participantName: participant.displayName, code, expiresAt });
   }
 
-  function exchangeViewerCode({ eventCode, code, clientKey = 'unknown' } = {}) {
+  function exchangeViewerCode({ eventCode, code, browser=false, clientKey = 'unknown' } = {}) {
     cleanExpired();
     const key = String(clientKey).slice(0, 120);
     const now = clock();
@@ -96,39 +96,44 @@ export function createParticipantReadOnlyGateway({ eventsRepository, participant
       throw Object.assign(new Error('Viewer code is invalid or expired.'), { status: 403 });
     }
     invitations.delete(digest);
-    if (!activeParticipant(invitation.eventId, invitation.eventCode, invitation.participantId)) throw Object.assign(new Error('Viewer code is invalid or expired.'), { status: 403 });
+    const recipient=eligibleParticipant(invitation.eventId, invitation.eventCode, invitation.participantId,'history');
+    if (!recipient) throw Object.assign(new Error('Viewer code is invalid or expired.'), { status: 403 });
     cleanExpired();
     if (sessions.size >= MAX_MAP_ITEMS) throw Object.assign(new Error('Viewer sessions are temporarily full.'), { status: 503 });
     const token = randomBytes(32).toString('base64url');
     const expiresAt = now + sessionTtlMs;
     sessions.set(hash(token), { eventId: invitation.eventId, eventCode: invitation.eventCode, participantId: invitation.participantId, expiresAt });
     failedExchanges.delete(key);
+    const uploads=recipient.details.event.status==='active' && replayAvailable();
     return Object.freeze({ eventCode: invitation.eventCode, token, expiresAt,
-      ...(replayAvailable() ? { replayUploadAvailable: true } : {}),
+      ...(browser && readerMessages ? {messagesAvailable:true} : {}),
+      ...(browser && uploads && canFallback(invitation.eventId,invitation.participantId) ? {discordReplayFallback:true} : {}),
+      ...(uploads ? { replayUploadAvailable: true } : {}),
     });
   }
 
-  function requireActiveSession(eventCode, authorization) {
+  function requireActiveSession(eventCode, authorization, access='active') {
     cleanExpired();
     const token = bearerToken(authorization);
     const session = token ? sessions.get(hash(token)) : null;
     if (!session) throw Object.assign(new Error('Viewer session is not authorized.'), { status: 401 });
     if (session.expiresAt <= clock()) { sessions.delete(hash(token)); throw Object.assign(new Error('Viewer session expired.'), { status: 401 }); }
-    if (session.eventCode !== eventCode || !activeParticipant(session.eventId, session.eventCode, session.participantId)) throw Object.assign(new Error('Viewer session is not authorized.'), { status: 403 });
+    if (session.eventCode !== eventCode || !eligibleParticipant(session.eventId, session.eventCode, session.participantId,access)) throw Object.assign(new Error('Viewer session is not authorized.'), { status: 403 });
     return session;
   }
 
   function readSnapshot({ eventCode, authorization, transferRequested = false, baseSequence = null } = {}) {
-    const session = requireActiveSession(eventCode, authorization);
+    const session = requireActiveSession(eventCode, authorization,'history');
     const snapshot = projection.buildPreview({ eventId: session.eventId });
     validatePublicTournamentSnapshot(snapshot, { expectedEventCode: session.eventCode });
     const bytes = Buffer.byteLength(JSON.stringify(snapshot), 'utf8');
     if (bytes > publicSnapshotLimits().maxBytes) throw Object.assign(new Error('Public snapshot exceeds its size limit.'), { status: 503 });
     const publicResult = { eventCode: session.eventCode, snapshot, sha256: publicSnapshotSha256(snapshot), dataAsOf: snapshot.dataAsOf,
-      ...(typeof acceptReplaySubmission === 'function' ? { replayUploadAvailable: replayAvailable() } : {}),
+      ...(typeof acceptReplaySubmission === 'function' ? { replayUploadAvailable: replayAvailable() && Boolean(eligibleParticipant(session.eventId,eventCode,session.participantId)) } : {}),
     };
     if (!signer) return Object.freeze(publicResult);
     return Promise.resolve(signer.sign(snapshot, { baseSequence })).then((signedSnapshot) => {
+      readerMessages?.published(session.eventId,snapshot);
       if (!transferRequested) return Object.freeze({ ...publicResult, signedSnapshot });
       const { snapshot: ignored, ...metadata } = publicResult;
       if (signedSnapshot.schemaVersion === 2 && signedSnapshot.updateSequence === baseSequence) {
@@ -148,7 +153,7 @@ export function createParticipantReadOnlyGateway({ eventsRepository, participant
     const participant = Array.isArray(details?.participants)
       ? details.participants.find((item) => item.participantId === participantId && RECIPIENT_ROLES.has(item.eventRole) && item.withdrawnFromRound == null)
       : null;
-    if (details?.event?.status !== 'active' || !EVENT_CODE.test(eventCode || '') || !participant) {
+    if (!['active','closed'].includes(details?.event?.status) || !EVENT_CODE.test(eventCode || '') || !participant) {
       throw Object.assign(new Error('The enrolled participant is not authorized.'), { status: 403 });
     }
     if (!signer) throw Object.assign(new Error('Signed snapshots are unavailable.'), { status: 503 });
@@ -213,18 +218,21 @@ export function createParticipantReadOnlyGateway({ eventsRepository, participant
       }
       if (method === 'POST' && pathname === '/v1/registration-requests') return register(body);
       if (method === 'POST' && pathname === '/v1/my-submissions' && submissionHistory) {
-        if (!body || Object.keys(body).join(',') !== 'eventCode' ||
+        if (!body || !['eventCode','before,eventCode'].includes(Object.keys(body).sort().join(',')) ||
+            ('before' in Object(body) && (typeof body.before!=='string'||!/^[A-Za-z0-9_-]{1,80}$/.test(body.before))) ||
             typeof body.eventCode !== 'string' || !EVENT_CODE.test(body.eventCode)) return result(400,{error:'invalid_request'});
-        const {eventId,eventCode,participantId} = requireActiveSession(body.eventCode,headers.authorization);
+        const {eventId,eventCode,participantId} = requireActiveSession(body.eventCode,headers.authorization,'history');
         const scope = {eventId,eventCode,participantId};
         const items = [];
-        for (const submissionId of submissionHistory.listParticipantSubmissionIds({...scope,limit:10})) {
+        const ids=submissionHistory.listParticipantSubmissionIds({...scope,limit:10,...(body.before?{before:body.before}:{})});
+        for (const submissionId of ids) {
           const own = submissionHistory.getParticipantStatus({...scope,submissionId});
           if (!own) continue;
           items.push({submissionId,receivedAt:own.receivedAt,submissionStatus:own.submissionStatus,
             scoreStatus:own.score.status,totalMicrounits:own.score.status === 'current' ? own.score.totalMicrounits : null});
         }
-        return result(200,{items});
+        const before=ids.length===10 && submissionHistory.listParticipantSubmissionIds({...scope,limit:1,before:ids[9]}).length ? ids[9] : null;
+        return result(200,{items,...(before?{before}:{})});
       }
       if (method === 'POST' && pathname === '/v1/receipt-status' && readReaderReceipt && replayAvailable()) {
         const exact = Object.hasOwn(body || {},'requestSha256');
@@ -233,10 +241,18 @@ export function createParticipantReadOnlyGateway({ eventsRepository, participant
             typeof body.eventCode !== 'string' || !EVENT_CODE.test(body.eventCode) ||
             typeof body.submissionId !== 'string' || !/^[A-Za-z0-9_-]{16,100}$/.test(body.submissionId))
           return result(400,{error:'invalid_request'});
-        const {eventId,eventCode,participantId} = requireActiveSession(body.eventCode,headers.authorization);
+        const {eventId,eventCode,participantId} = requireActiveSession(body.eventCode,headers.authorization,'history');
         const receipt = readReaderReceipt({eventId,eventCode,participantId,submissionId:body.submissionId,
           ...(exact ? {requestSha256:body.requestSha256} : {})});
         return receipt ? result(200,{submissionId:body.submissionId,...receipt}) : result(404,{error:'receipt_unavailable'});
+      }
+      if(method==='POST' && pathname==='/v1/messages' && readerMessages){
+        if(!body||typeof body.eventCode!=='string')return result(400,{error:'invalid_request'});
+        const allowClosed=body.kind==='appeal'||['eventCode','before,eventCode'].includes(Object.keys(body).sort().join(','));
+        const current=requireActiveSession(body.eventCode,headers.authorization,allowClosed?'history':'active');
+        const output=await readerMessages.participant(current,body);
+        requireActiveSession(body.eventCode,headers.authorization,allowClosed?'history':'active');
+        return result(200,output);
       }
       if (method === 'POST' && ['/v1/manual-metrics','/v1/corrections'].includes(pathname) && readerMetrics && replayAvailable()) {
         const correcting = pathname === '/v1/corrections';
@@ -273,9 +289,11 @@ export function createParticipantReadOnlyGateway({ eventsRepository, participant
           readReplayPackage:async () => bytes});
       }
       const replayMatch = method === 'POST' && /^\/v1\/events\/([A-Z0-9][A-Z0-9_-]{0,39})\/replay-submissions$/.exec(pathname || '');
+      // Existing active-event sessions need the admission service's durable
+      // denial or earlier receipt even after a participant withdraws.
       if (replayMatch) {
         if (!replayAvailable()) return result(404, { error: 'not_found' });
-        const session = requireActiveSession(replayMatch[1], headers.authorization);
+        const session = requireActiveSession(replayMatch[1], headers.authorization,'replay');
         const submissionId = headers['x-dwbot-idempotency-key'];
         if (typeof submissionId !== 'string' || !/^[A-Za-z0-9_-]{16,100}$/.test(submissionId)) return result(400, { error: 'invalid_submission_id' });
         return await acceptReplaySubmission({
@@ -283,25 +301,25 @@ export function createParticipantReadOnlyGateway({ eventsRepository, participant
           submissionId, gameId: headers['x-dwbot-occurrence-id'] || null,
           readReplayPackage: async (maxBytes) => {
             const bytes = await readReplayPackage(maxBytes);
-            requireActiveSession(replayMatch[1], headers.authorization);
+            requireActiveSession(replayMatch[1], headers.authorization,'replay');
             return bytes;
           },
         });
       }
       if (method === 'POST' && pathname === '/v1/viewer-sessions') {
         if (!body || typeof body !== 'object' || Array.isArray(body) || Object.keys(body).sort().join(',') !== 'code,eventCode' || !EVENT_CODE.test(body.eventCode || '')) return result(400, { error: 'invalid_viewer_code' });
-        const session = exchangeViewerCode({ ...body, clientKey });
+        const session = exchangeViewerCode({ ...body, browser:headers['x-dwbot-reader']==='1',clientKey });
         return result(201, session);
       }
       if (method === 'GET') {
         const history = /^\/v1\/events\/([A-Z0-9][A-Z0-9_-]{0,39})\/reader-history$/.exec(pathname || '');
         if (history) {
-          const session = requireActiveSession(history[1], headers.authorization);
+          const session = requireActiveSession(history[1], headers.authorization,'history');
           if (!readDiscordHistory) return result(503, { error: 'reader_history_unavailable' });
           let archive;
           try { archive = await readDiscordHistory(session.eventId, session.eventCode); }
           catch { return result(503, { error: 'reader_history_unavailable' }); }
-          requireActiveSession(history[1], headers.authorization);
+          requireActiveSession(history[1], headers.authorization,'history');
           return result(200, archive);
         }
         const match = /^\/v1\/events\/([A-Z0-9][A-Z0-9_-]{0,39})\/snapshot$/.exec(pathname || '');

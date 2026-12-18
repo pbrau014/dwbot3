@@ -129,3 +129,29 @@ test('shows the shared runtime notice on both organizer setup formats', async ()
     assert.match(source, /application-settings-entry/);
   }
 });
+
+test('offline synchronization requires review of both the Reader and each queued publication',async()=>{
+  const previous=globalThis.document;
+  globalThis.document={createElement:tag=>new Element(tag)};
+  try{
+    const review={digest:'d'.repeat(64),events:[],origin:'https://reader.example.test',
+      targets:[{eventCode:'SYN',purpose:'standings',destination:'synthetic',published:1,revision:3}]};
+    const state={activeMode:'offline',mode:'hybrid',revision:3,restartRequired:true,review};
+    let requests=0;
+    const panel=communicationControl(async(path,options)=>{
+      assert.equal(path,'/api/setup/communication-mode');
+      assert.deepEqual(JSON.parse(options.body),{approveDigest:review.digest});
+      requests++;
+      return {...state,review:{...review,approved:true}};
+    },state);
+    const region=panel.children.at(-1);
+    const [,first,second,accept]=region.children;
+    assert.equal(accept.disabled,true);
+    first.children[0].checked=true;first.children[0].onchange();
+    await accept.onclick();assert.equal(requests,0);
+    second.children[0].checked=true;second.children[0].onchange();
+    assert.equal(accept.disabled,false);
+    await accept.onclick();assert.equal(requests,1);
+    assert.equal(region.children.at(-1).disabled,true);
+  }finally{globalThis.document=previous;}
+});

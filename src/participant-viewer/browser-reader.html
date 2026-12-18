@@ -33,12 +33,24 @@
   <p id="status" role="status">Use the link supplied by your organizer. Keep this tab open during the event.</p>
   <section id="connected" hidden>
     <h2>Standings</h2><ul id="results"></ul>
+    <details id="messages" hidden><summary>Tournament chat, private support and appeals</summary>
+      <button id="read-messages" type="button">Refresh messages and case status</button>
+      <ol id="message-list"></ol>
+      <button id="older-messages" type="button" hidden>Older messages and cases</button>
+      <form id="compose">
+        <label>Audience<select id="audience"><option value="support">Private organizer support</option><option value="chat">Tournament chat (all Reader participants)</option><option id="discord-chat" value="discord" hidden>Public Discord and Reader chat (500 characters)</option><option value="appeal">Formal appeal to organizer</option></select></label>
+        <label id="case-label" hidden>Result reference<input id="case-reference" maxlength="100"></label>
+        <label>Message (game details only)<textarea id="message-body" maxlength="1200" required></textarea></label>
+        <button id="send-message">Send message</button>
+      </form><p id="message-status" role="status"></p>
+    </details>
     <button id="refresh">Refresh signed standings</button>
     <details>
       <summary>My recent submissions</summary>
       <button id="recent">Load latest 10</button>
       <p id="recent-status" role="status"></p>
       <ul id="recent-list"></ul>
+      <button type="button" id="older-submissions" hidden>Older submissions</button>
     </details>
     <form id="receipt" hidden>
       <h2>Check a replay or score</h2>

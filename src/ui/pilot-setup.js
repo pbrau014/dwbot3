@@ -154,6 +154,47 @@ export function communicationControl(request, initial) {
   const message = document.createElement('p');
   message.setAttribute('role','status');
   section.append(label,save,message);
+  const loadInbox=document.createElement('button');
+  loadInbox.type='button';loadInbox.textContent='Review Reader messages';
+  const inbox=document.createElement('div');
+  const moreInbox=document.createElement('button'),shown=new Set();
+  moreInbox.type='button';moreInbox.hidden=true;moreInbox.textContent='Older Reader messages';
+  loadInbox.onclick=()=>readInbox();
+  async function readInbox(before){
+    moreInbox.disabled=true;
+    loadInbox.disabled=true;
+    try{
+      const data=await request('/api/setup/reader-inbox'+(before?'?before='+encodeURIComponent(before):''));
+      if(!before){inbox.replaceChildren();shown.clear();}
+      moreInbox.hidden=!data.before;
+      moreInbox.onclick=()=>readInbox(data.before);
+      if(!data.messages.length)inbox.textContent='No Reader messages.';
+      for(const row of data.messages){
+        if(shown.has(row.id))continue;
+        shown.add(row.id);
+        const item=document.createElement('p');
+        item.textContent=[row.eventCode,row.kind,row.author,row.createdAt,row.content].join(' · ');
+        inbox.append(item);
+        if(row.reply){item.textContent+=' · Organizer reply: '+row.reply;continue;}
+        const input=document.createElement('textarea');
+        input.maxLength=1200;input.setAttribute('aria-label','Reply to '+row.author);
+        const send=document.createElement('button');
+        send.type='button';send.textContent=row.kind==='chat'?'Reply to all Reader participants':'Reply privately';
+        send.onclick=async()=>{
+          if(!input.value.trim())return;
+          send.disabled=true;
+          try{
+            await request('/api/setup/reader-inbox',{method:'POST',body:JSON.stringify({id:row.id,content:input.value})});
+            item.textContent+=' · Organizer reply: '+input.value;input.remove();send.remove();
+          }catch{send.textContent='Reply unconfirmed. Refresh inbox.';}
+        };
+        inbox.append(input,send);
+      }
+    }catch{if(!before)inbox.textContent='Inbox unavailable. Retry.';else moreInbox.textContent='Retry older messages';}
+    finally{loadInbox.disabled=false;moreInbox.disabled=false;}
+  };
+  const review=document.createElement('div');
+  section.append(loadInbox,inbox,moreInbox,review);
   let state;
   function paint(next) {
     state = next;
@@ -162,8 +203,40 @@ export function communicationControl(request, initial) {
       select.disabled = save.disabled = true;
       return;
     }
+    if(review.replaceChildren)review.replaceChildren();
+    if(state.review){
+      const {events,targets,origin,digest,approved}=state.review;
+      const summary=document.createElement('p');
+      summary.textContent=['Offline synchronization review',
+        ...events.map(e=>e.code+' · '+e.status+' · '+e.submissions+' submissions, '+e.scores+' scores, '+e.corrections+' corrections'),
+        approved?'Destinations approved.':'Confirm every destination before reconnecting.'
+      ].filter(Boolean).join(' | ');
+      const accept=document.createElement('button');
+      accept.type='button';accept.disabled=approved;
+      accept.textContent=approved?'Approved. Restart to reconnect.':'Approve synchronization on restart';
+      accept.onclick=async()=>{
+        if(accept.disabled)return;
+        accept.disabled=true;
+        for(const input of checks)input.disabled=true;
+        try{paint(await request('/api/setup/communication-mode',{method:'POST',body:JSON.stringify({approveDigest:digest})}));}
+        catch{message.textContent='Approval not confirmed. Reopen settings and review the current revisions.';}
+      };
+      review.append(summary);
+      const checks=[];
+      const destinations=targets.map(row=>row.eventCode+' · '+row.purpose+' → '+row.destination+' · revision '+row.published+' → '+row.revision);
+      if(origin)destinations.push('Reader → '+origin);
+      if(!approved)for(const destination of destinations){
+        const label=document.createElement('label');
+        const check=document.createElement('input');check.type='checkbox';
+        check.onchange=()=>{accept.disabled=checks.some(input=>!input.checked);};
+        checks.push(check);label.append(check,' Reviewed '+destination);review.append(label);
+      }
+      accept.disabled=approved||checks.length>0;
+      review.append(accept);
+    }
     select.value = state.mode;
     select.disabled = save.disabled = false;
+    if(state.review&&!state.review.approved){message.textContent='Offline until you review and approve synchronization.';return;}
     message.textContent = 'Active mode: ' + modes.get(state.activeMode) + '. ' +
       (state.restartRequired ? 'Restart DWBot to apply ' + modes.get(state.mode) + '. Current connections remain active until restart.'
         : 'Mode changes take effect after restarting DWBot.');

@@ -1,4 +1,17 @@
 import test from 'node:test';
+import {readerChatGuild} from '../src/runtime/publication-credential-runtime.js';
+
+test('Reader public chat requires a single enabled public tournament destination',()=>{
+  const workspace={guildId:'one',participantCommandsEnabled:true,channels:{
+    'tournament-chat':{visibility:'public',channelId:'chat'},hub:{visibility:'public',channelId:'hub'}}};
+  const hubs=[{channel_id:'hub'}];
+  assert.equal(readerChatGuild([workspace],hubs),'one');
+  assert.equal(readerChatGuild([workspace],[]),null);
+  assert.equal(readerChatGuild([workspace,{...workspace,guildId:'two'}],hubs),null);
+  assert.equal(readerChatGuild([{...workspace,participantCommandsEnabled:false}],hubs),null);
+  workspace.channels['tournament-chat'].visibility='private';
+  assert.equal(readerChatGuild([workspace],hubs),null);
+});
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import os from 'node:os';
@@ -26,7 +39,7 @@ test('owner chat dispatcher rechecks the local roster, posts only in configured 
     opened.db.prepare("INSERT INTO discord_workspace_channels (workspace_id,purpose,channel_id,channel_name,visibility,created_by_dwbot) VALUES ('workspace_1','tournament-chat',?,'tournament-chat','public',1)")
       .run(channelId);
     const service = createParticipantDiscordOperationsService({ opened, discordClient: {
-      async publishMessage(input) { published.push(input); return { messageId: '22345678901234572', created: true }; },
+      async publishMessage(input) { published.push(input); return { messageId: published.length===1?'22345678901234572':'22345678901234573', created: true }; },
     }, guildId: '22345678901234569', clock: () => now });
     const request = {
       requestId: 'act_0123456789abcdef0123456789abcdef', eventCode: 'CHAT_1', participantId,
@@ -47,6 +60,20 @@ test('owner chat dispatcher rechecks the local roster, posts only in configured 
     const receipt = opened.repositories.participantActionReceipts.findByActionId({ actionId: request.requestId });
     assert.equal(receipt.status, 'completed');
     assert.equal(receipt.discordMessageId, '22345678901234572');
+    const {createReaderMessages}=await import('../src/application/reader-messages.js');
+    const reader=createReaderMessages(opened,()=>service);
+    const session={eventId,participantId,eventCode:'CHAT_1'};
+    const read=()=>reader.participant(session,{eventCode:'CHAT_1'});
+    assert.equal((await read()).messages[0].content,request.payload.message);
+    const input={kind:'discord',content:'Round two is ready',retryKey:crypto.randomUUID(),eventCode:'CHAT_1'};
+    await assert.rejects(createReaderMessages(opened).participant(session,input));
+    const sent=await reader.participant(session,input);
+    assert.deepEqual(await reader.participant(session,input),sent);
+    assert.equal(published.length,2);
+    assert.equal((await read()).messages.length,2);
+    assert.equal((await read()).messages[0].id,sent.id);
+    await reader.participant(session,{...input,kind:'support',retryKey:crypto.randomUUID()});
+    assert.equal(published.length,2);
   } finally {
     opened.close(); await fs.rm(root, { recursive: true, force: true });
   }
@@ -94,6 +121,10 @@ test('participant support requests are delivered only to the configured private 
     assert.match(published[0].content, /Battle 7/);
     assert.match(published[0].content, /did not appear/);
     const receipt = opened.repositories.participantActionReceipts.findByActionId({ actionId: request.requestId });
+    const mirrored=opened.db.prepare('SELECT kind,content FROM reader_messages').all();
+    assert.equal(mirrored.length,1);
+    assert.equal(mirrored[0].kind,'support');
+    assert.match(mirrored[0].content,/Battle 7/);
     assert.equal(receipt.operationId, 'submit-support-request');
     assert.equal(receipt.status, 'completed');
     assert.equal(Object.hasOwn(receipt, 'message'), false);

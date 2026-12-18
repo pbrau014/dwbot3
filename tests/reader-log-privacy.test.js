@@ -57,3 +57,41 @@ test('economic preview is battle scoped, distinct from Base XP and excluded from
   assert.equal(await extractBattleMeasurements(file(items),'41'),null);
   assert.deepEqual(await extractScoreFromLog(file(items),'damage','42'),{damage:10});
 });
+
+import {METRIC_CATALOG} from '../src/scoring/metric-catalog.js';
+import {waitForBattleMeasurement} from '../src/participant-viewer/log-score-extract.js';
+
+test('installed Reader watches only python.log and returns only the selected metric until cancelled',async()=>{
+  const stop=new AbortController();
+  let attempts=0;
+  const directory={async getFileHandle(name){
+    assert.equal(name,'python.log');
+    if(!attempts++)throw new DOMException('Waiting','NotFoundError');
+    return {getFile:async()=>new File(['private-path\n',line(42,0)],name)};
+  }};
+  const found=await waitForBattleMeasurement(directory,'42','kills',stop.signal,async()=>{});
+  assert.deepEqual(found,{kills:0});
+  assert.equal(attempts,2);
+  await assert.rejects(waitForBattleMeasurement(directory,'42','credits',stop.signal));
+  assert.equal(await waitForBattleMeasurement(directory,'43','damage',stop.signal,async()=>stop.abort()),null);
+  assert.equal(attempts,3);
+});
+
+import {measurementLabels} from '../src/participant-viewer/log-score-extract.js';
+test('every catalog measurement has an explicit Reader scoring boundary',async()=>{
+  const catalog=METRIC_CATALOG;
+  assert.equal(new Set(catalog.map(row=>row.id)).size,58);
+  const automatic=catalog.filter(row=>row.sourceType==='python_log' && row.scoreEligible).map(row=>row.id).sort();
+  assert.deepEqual(automatic,['damage','kills']);
+  assert.deepEqual(Object.keys(measurementLabels).sort(),['credits','damage','free_xp','kills','ship_xp']);
+  const log=new File([line(42,0)],'python.log');
+  for(const {id} of catalog){
+    const result=await extractScoreFromLog(log,id,'42');
+    assert.deepEqual(result,id==='damage'?{damage:123}:id==='kills'?{kills:0}:null,id);
+  }
+});
+
+test('unrelated nested identifiers and account fields never become measurements',async()=>{
+  const record=line(42,0).replace("'account': 'private'", "'accLeveling': {'damage': 98765, 'account': 'hidden'}, 'machineId': 981, 'playerID': 7722");
+  assert.deepEqual(await extractBattleMeasurements(new File([record],'python_2.log'),'42'),{damage:123,kills:0});
+});

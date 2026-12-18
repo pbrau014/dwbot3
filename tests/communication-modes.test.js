@@ -1,3 +1,6 @@
+import {DatabaseSync} from 'node:sqlite';
+import {createHash} from 'node:crypto';
+import {mkdir,readdir,readFile} from 'node:fs/promises';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdtemp, rm, writeFile} from 'node:fs/promises';
@@ -136,4 +139,101 @@ test('custom HTTPS port survives restart and still requires external verificatio
     } finally {await app.close();}
   }
   assert.deepEqual(urls,Array(2).fill([publicUrl+'/healthz','error']));
+});
+
+test('offline synchronization holds on restart until an administrator approves the unchanged destination revision',async t=>{
+  const {dataDir}=await fixture(t);
+  const opened=openDatabase({dataDir});
+  const start=()=>startLocalServer({opened,dataDir,port:0,resolveLocalActor:async()=>({role:'administrator',identity:'test'})});
+  await writeFile(join(dataDir,'communication-mode.json'),JSON.stringify({version:1,revision:1,mode:'offline'}));
+  let app=await start();
+  try{
+    let req=await connect(app);
+    const next=await (await req('communication-mode',{revision:1,mode:'tunnel'})).json();
+    assert.equal(next.review.approved,false);
+    await app.close();app=await start();req=await connect(app);
+    const held=await (await req('communication-mode')).json();
+    assert.equal(held.activeMode,'offline');
+    assert.equal((await req('participant-gateway/verify-route',{})).status,409);
+    assert.equal((await req('communication-mode',{approveDigest:'wrong'})).status,409);
+    const approved=await (await req('communication-mode',{approveDigest:held.review.digest})).json();
+    assert.equal(approved.review.approved,true);
+    const changed=await (await req('communication-mode',{mode:'hybrid',revision:2})).json();
+    assert.equal(changed.review.approved,false);
+    await app.close();app=await start();req=await connect(app);
+    assert.equal((await (await req('communication-mode')).json()).activeMode,'offline');
+    assert.equal((await req('communication-mode',{approveDigest:changed.review.digest})).status,200);
+    await app.close();app=await start();req=await connect(app);
+    assert.equal((await (await req('communication-mode')).json()).activeMode,'hybrid');
+  }finally{await app.close();opened.close();}
+});
+
+test('upgrade detects a legacy publication and saved tunnel once, then preserves an explicit offline choice',async t=>{
+  const {dataDir}=await fixture(t);
+  const opened=openDatabase({dataDir});
+  const {db}=opened;
+  const at=new Date().toISOString();
+  const start=()=>startLocalServer({opened,dataDir,port:0,resolveLocalActor:async()=>({role:'administrator',identity:'test'})});
+  let app;
+  try{
+    db.prepare("INSERT INTO scoring_rule_sets(rule_set_id,version,source_authority_ref,source_sha256,status) VALUES('rules','test','fixture',?,'draft')").run('a'.repeat(64));
+    db.prepare("INSERT INTO events(event_id,event_code,name,format,timezone,status,rules_version,scoring_rule_set_id,created_at,updated_at) VALUES('legacy','LEGACY','Synthetic','pilot','UTC','active','test','rules',?,?)").run(at,at);
+    const target={eventId:'legacy',publicationId:'previous',channelId:'22345678901234567',purpose:'standings'};
+    opened.repositories.publicationOutbox.configureDiscordPublication(target);
+    const route={schemaVersion:1,publicUrl:'https://reader.example.test:8443',custom:true};
+    await writeFile(join(dataDir,'participant-gateway-route.json'),JSON.stringify(route));
+    app=await start();
+    let req=await connect(app);
+    const state=await (await req('communication-mode')).json();
+    assert.equal(state.activeMode,'hybrid');
+    assert.equal((await req('communication-mode',{mode:'offline',revision:state.revision})).status,200);
+    await app.close();app=await start();req=await connect(app);
+    const offline=await (await req('communication-mode')).json();
+    assert.equal(offline.activeMode,'offline');
+    const online=await (await req('communication-mode',{mode:'hybrid',revision:offline.revision})).json();
+    assert.equal(online.review.origin,route.publicUrl);
+    assert.equal(online.review.targets[0].destination,target.channelId);
+    db.prepare("UPDATE discord_publications SET source_version=source_version+1 WHERE publication_id='previous'").run();
+    assert.equal((await req('communication-mode',{approveDigest:online.review.digest})).status,409);
+    assert.equal((await (await req('communication-mode')).json()).review.approved,false);
+  }finally{await app?.close();opened.close();}
+});
+
+test('0107 to 0109 makes a readable backup and preserves the legacy participant and mode',async t=>{
+  const {dataDir}=await fixture(t);
+  await mkdir(join(dataDir,'db'));
+  const prior=new DatabaseSync(join(dataDir,'db','dwbot.sqlite3'));
+  const directory=new URL('../src/persistence/migrations/',import.meta.url);
+  const at=new Date().toISOString();
+  try{
+    prior.exec('PRAGMA foreign_keys=ON');
+    for(const name of (await readdir(directory)).sort()){
+      if(!/^\d{4}_.*\.sql$/.test(name)||name.slice(0,4)>'0107')continue;
+      const sql=(await readFile(new URL(name,directory),'utf8')).replace(/^\uFEFF/,'');
+      prior.exec('BEGIN IMMEDIATE');
+      prior.exec(sql);
+      prior.prepare('INSERT INTO schema_migrations(migration_id,checksum,applied_at,migration_tool_version) VALUES(?,?,?,?)')
+        .run(name.slice(0,4),createHash('sha256').update(sql).digest('hex'),at,'0.1.0');
+      prior.exec('COMMIT');
+    }
+    prior.prepare("INSERT INTO participants(participant_id,discord_user_id,display_name,created_at,updated_at) VALUES('legacy','pilot:legacy:1','Synthetic prior',?,?)").run(at,at);
+  }finally{prior.close();}
+  const mode=JSON.stringify({version:1,mode:'tunnel',revision:4});
+  await writeFile(join(dataDir,'communication-mode.json'),mode);
+  const opened=openDatabase({dataDir});
+  try{
+    assert.ok(opened.migrationBackupPath);
+    const backup=new DatabaseSync(opened.migrationBackupPath,{readOnly:true});
+    try{
+      for(const db of [backup,opened.db]){
+        assert.equal(db.prepare('PRAGMA integrity_check').get().integrity_check,'ok');
+        assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(),[]);
+        assert.equal(db.prepare("SELECT display_name FROM participants WHERE participant_id='legacy'").get().display_name,'Synthetic prior');
+      }
+      assert.equal(backup.prepare('SELECT MAX(migration_id) AS id FROM schema_migrations').get().id,'0107');
+      assert.equal(opened.db.prepare("SELECT COUNT(*) n FROM schema_migrations WHERE migration_id='0109'").get().n,1);
+      assert.equal(opened.db.prepare('SELECT COUNT(*) n FROM reader_messages').get().n,0);
+      assert.equal(await readFile(join(dataDir,'communication-mode.json'),'utf8'),mode);
+    }finally{backup.close();}
+  }finally{opened.close();}
 });

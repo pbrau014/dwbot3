@@ -56,6 +56,14 @@ export async function downloadDiscordAttachment({ url, maximumBytes, signal } = 
   return Object.freeze({ bytes: Buffer.concat(chunks, total), declaredMediaType: response.headers.get('content-type') || '' });
 }
 
+export function readerChatGuild(workspaces,publications){
+  const hubs=new Set(publications.map(item=>item.channel_id));
+  const eligible=workspaces.filter(workspace=>workspace.participantCommandsEnabled===true &&
+    workspace.channels?.['tournament-chat']?.visibility==='public' &&
+    Object.values(workspace.channels).some(channel=>channel.visibility==='public'&&hubs.has(channel.channelId)));
+  return eligible.length===1?eligible[0].guildId:null;
+}
+
 export function createDiscordViewerInviteAdapter({ guildId, events, workspaces, publicHubChannels, issueInvite }) {
   if (typeof issueInvite !== 'function' || typeof publicHubChannels !== 'function') return null;
   return Object.freeze({
@@ -430,6 +438,12 @@ export async function createPublicationCredentialRuntime({ store = createWindows
       }
     },
     get feedPublishingAvailable() { return false; },
+    readerChatService(eventId) {
+      if(typeof publicHubChannels!=='function')return null;
+      const guildId=readerChatGuild(opened.repositories.discordWorkspaces.listWorkspaces(),publicHubChannels(eventId));
+      return guildId && participantGateways.get(guildId)?.getStatus().state==='connected'
+        ? createLocalParticipantOperations(guildId) : null;
+    },
     get discordPublishingAvailable() { return Boolean(discordClient); },
     get discordGatewayStatus() {
       return combinedGatewayStatus();

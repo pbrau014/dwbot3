@@ -56,7 +56,7 @@ export function renderAdminRoster(target, payload, { eventId = null, viewerInvit
       }
     }
     if (typeof eventId === 'string' && eventId && ID.test(eventId) && typeof participant?.participantId === 'string' && /^[A-Za-z0-9_-]{1,100}$/.test(participant.participantId) && RECIPIENT_ROLES.has(participant.eventRole)) {
-      if (viewerInvitesEnabled === true) {
+      if (viewerInvitesEnabled === true && participant.withdrawnFromRound == null && ['active','closed'].includes(payload.event?.status)) {
         const invite = target.ownerDocument.createElement('button');
         invite.type = 'button'; invite.textContent = 'Create viewer invite';
         invite.dataset.viewerInviteEvent = eventId; invite.dataset.viewerInviteParticipant = participant.participantId;

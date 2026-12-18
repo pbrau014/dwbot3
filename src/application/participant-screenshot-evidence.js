@@ -51,17 +51,22 @@ export function createParticipantScreenshotEvidenceService({ opened, maxBytes = 
     if (gameId && !relatedSubmissionId) throw Object.assign(new Error('A screenshot selected for a game occurrence must reference its replay submission.'), { code: 'related_submission_required' });
     const requestHash = createHash('sha256').update(image.bytes).digest('hex');
     return opened.writeQueue.run(async () => {
-      const prior = evidence.findScreenshotUpload({ uploadId });
-      if (prior) {
-        if (prior.eventCode !== eventCode || prior.participantId !== participantId || prior.screenshotKind !== screenshotKind || prior.requestSha256 !== requestHash || (prior.gameId||null)!==(gameId||null) || (prior.relatedSubmissionId||null) !== (relatedSubmissionId||null)) {
-          throw Object.assign(new Error('Screenshot upload ID was already used for different data.'), { code: 'screenshot_idempotency_conflict' });
+      const replayReceipt = () => {
+        const alias = opened.db.prepare('SELECT original_upload_id FROM screenshot_receipt_aliases WHERE upload_id=?').get(uploadId);
+        const prior = evidence.findScreenshotUpload({uploadId:alias?.original_upload_id ?? uploadId});
+        if (prior) {
+          if (prior.eventCode !== eventCode || prior.participantId !== participantId || prior.screenshotKind !== screenshotKind || prior.requestSha256 !== requestHash || (prior.gameId||null)!==(gameId||null) || (prior.relatedSubmissionId||null) !== (relatedSubmissionId||null)) {
+            throw Object.assign(new Error('Screenshot upload ID was already used for different data.'), { code: 'screenshot_idempotency_conflict' });
+          }
+          const { submissionStatus, ...receipt } = prior;
+          if (submissionStatus !== 'review_required' && submissionStatus !== 'completed') {
+            throw Object.assign(new Error('Screenshot upload has no completed receipt.'), { code: 'screenshot_upload_unconfirmed' });
+          }
+          return Object.freeze({ ...receipt, uploadId, status: 'review_required', duplicate: true });
         }
-        const { submissionStatus, ...receipt } = prior;
-        if (submissionStatus !== 'review_required' && submissionStatus !== 'completed') {
-          throw Object.assign(new Error('Screenshot upload has no completed receipt.'), { code: 'screenshot_upload_unconfirmed' });
-        }
-        return Object.freeze({ ...receipt, status: 'review_required', duplicate: true });
-      }
+      };
+      const saved=replayReceipt();
+      if(saved)return saved;
       const validateAdmission = () => {
         const event = events.findActiveEventByCode({ eventCode });
         if (!event) throw Object.assign(new Error('The event is not accepting screenshot evidence.'), { code: 'event_not_active' });
@@ -107,6 +112,27 @@ export function createParticipantScreenshotEvidenceService({ opened, maxBytes = 
         const admission = validateAdmission();
         effectivePolicy = admission.effectivePolicy;
         const event = admission.event;
+        // A second connection may have committed while the candidate image was written.
+        let duplicate=replayReceipt();
+        if(!duplicate && relatedSubmissionId){
+          const match=opened.db.prepare(`SELECT p.upload_id FROM participant_screenshot_evidence p
+            JOIN submissions s ON s.submission_id=p.submission_id
+            LEFT JOIN evidence_occurrence_links l ON l.evidence_submission_id=s.submission_id
+            WHERE p.review_state='pending_review' AND s.status='review_required'
+              AND s.event_id=? AND s.participant_id=? AND p.related_submission_id=?
+              AND p.screenshot_kind=? AND p.request_sha256=? AND l.game_id IS ?
+            ORDER BY p.received_at DESC,p.upload_id DESC LIMIT 1`)
+            .get(event.eventId,participantId,relatedSubmissionId,screenshotKind,requestHash,gameId??null);
+          if(match){
+            opened.db.prepare('INSERT INTO screenshot_receipt_aliases VALUES(?,?,?)').run(uploadId,match.upload_id,receivedAt);
+            duplicate=replayReceipt();
+          }
+        }
+        if(duplicate){
+          opened.db.exec('COMMIT');transaction=false;
+          await fs.rm(target,{force:true});
+          return duplicate;
+        }
         submissions.createReceived({ submissionId, eventId: event.eventId, participantId,
           idempotencyKey: 'participant-screenshot:' + uploadId, receivedAt, insideTransaction: true,
           eventMetadata: { intake_source: 'participant_viewer_screenshot', source_types: ['participant_screenshot_evidence'],

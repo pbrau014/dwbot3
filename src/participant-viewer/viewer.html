@@ -119,6 +119,28 @@
         <h2>Where to submit evidence</h2>
         <p>Use the battle file controls below when your organizer enables them. Send required screenshots through the private evidence controls. For other requests, follow the organizer’s instructions.</p>
       </aside>
+      <details class="card" id="direct-inbox" hidden>
+        <summary>Reader messages and appeals</summary>
+        <button type="button" id="direct-refresh">Refresh messages and cases</button>
+        <ol id="direct-list"></ol>
+        <button type="button" id="direct-older" hidden>Older messages and cases</button>
+        <form id="direct-compose">
+          <label>Audience<select name="audience">
+            <option value="support">Private organizer support</option>
+            <option value="chat">Tournament Reader chat</option>
+            <option id="direct-public" value="discord" hidden>Public Discord and Reader chat (500 characters)</option>
+            <option value="appeal">Formal appeal</option>
+          </select></label>
+          <label id="direct-reference" hidden>Result reference<input name="reference" maxlength="100"></label>
+          <label>Message (game details only)<textarea name="content" maxlength="1200" required></textarea></label>
+          <button>Send message</button>
+        </form>
+        <p id="direct-status" role="status"></p>
+        <button id="direct-history" type="button">Refresh my submissions</button>
+        <ul id="direct-results"></ul>
+        <button id="direct-more" type="button" hidden>Older submissions</button>
+        <output id="direct-history-status"></output>
+      </details>
       <section class="card event-card">
         <div><p class="eyebrow">EVENT STATUS</p><h2 id="event-name"></h2><p id="event-meta" class="muted"></p></div>
         <div class="data-times"><span id="data-as-of"></span><span id="last-refresh"></span></div>
@@ -232,6 +254,8 @@
             <label>Battle ID <input id="first-log-score-arena" inputmode="numeric" pattern="[0-9]{1,40}" required></label>
             <label>Local battle log or replay <input id="first-log-score-file" type="file" accept=".log,.wowsreplay" required></label>
             <button type="submit">Find score</button>
+            <button id="watch-battle-log" type="button" hidden>Watch a folder for this battle</button>
+            <p>Folder monitoring reads only python.log locally while this Reader is open. Review the measurement before sending.</p>
             <button id="first-log-score-send" type="button" disabled>Send reviewed value</button>
             <p id="first-log-score-status" role="status"></p>
           </form>

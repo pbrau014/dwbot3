@@ -1398,7 +1398,7 @@ async function showAdminRoster(eventId) {
   try {
     const payload = await requestJson(`/api/events/${encodeURIComponent(eventId)}`);
     if (sequence !== activeRosterLoadSequence || activeRosterEventId !== eventId) return;
-    const roster = renderAdminRoster(list, payload, { eventId });
+    const roster = renderAdminRoster(list, payload, { eventId, viewerInvitesEnabled:payload.viewerInvitesEnabled===true });
     const limitsForm = byId('participation-limits-form');
     const policy = payload.participationLimits;
     limitsForm.dataset.event = eventId;
@@ -1500,7 +1500,7 @@ byId('review-reader-requests')?.addEventListener('click', async () => {
 async function issueParticipantViewerInvite(eventId, participantId, button) {
   const panel = byId('viewer-invite-result'); panel.hidden = true;
   button.disabled = true;
-  statusText('admin-roster-status', 'Creating a one-use invite for the selected active event participant…');
+  statusText('admin-roster-status', 'Creating a one-use invite for the selected roster participant…');
   try {
     const endpoint = '/api/events/' + encodeURIComponent(eventId) + '/participants/' + encodeURIComponent(participantId) + '/viewer-invites';
     const invite = await requestJson(endpoint, { method: 'POST', body: '{}' });
@@ -1516,7 +1516,7 @@ async function issueParticipantViewerInvite(eventId, participantId, button) {
       statusText('viewer-invite-copy-status', 'The earlier invitation is still shown. Check its participant and expiry before sharing it.');
     }
     statusText('admin-roster-status', error.message === 'viewer_invite_not_available'
-      ? 'This invite requires an active event participant and a verified live-view connection. Check the event and route readiness.'
+      ? 'This invite requires an eligible participant in an active or closed event and a verified Reader connection. Check the event and route readiness.'
       : 'A viewer invitation could not be created. Confirm local administrator access and participant route readiness.', 'error');
   } finally { button.disabled = false; }
 }

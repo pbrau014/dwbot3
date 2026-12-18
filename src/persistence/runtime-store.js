@@ -16,6 +16,18 @@ export function createRuntimeStore(opened) {
     archiveRounds(timestamp, keep) {
       return opened.writeQueue.run(() => archiveCompletedRounds(opened.db, timestamp, keep));
     },
+    hasEnabledDiscordPublication() {
+      return Boolean(opened.db.prepare('SELECT 1 FROM discord_publications WHERE enabled=1 LIMIT 1').get());
+    },
+    reviewedSubmissionId(claimId) {
+      const rows=opened.db.prepare(`SELECT c.submission_id FROM participant_manual_metric_claims c
+        JOIN participant_manual_metric_claim_reviews r USING(claim_id)
+        WHERE c.claim_id=? AND r.review_state='accepted_for_score'
+        UNION ALL SELECT c.submission_id FROM participant_manual_reward_claims c
+        JOIN participant_manual_reward_claim_reviews r USING(claim_id)
+        WHERE c.claim_id=? AND r.review_state='accepted_for_score'`).all(claimId,claimId);
+      return rows.length===1 ? rows[0].submission_id : null;
+    },
     publicHubChannels(eventId) {
       return opened.db.prepare("SELECT channel_id FROM discord_publications WHERE event_id=? AND purpose='participant_hub' AND visibility='public' AND enabled=1").all(eventId);
     },

@@ -25,6 +25,32 @@ export async function extractScoreFromLog(file, metric, arenaId) {
   return scanMeasurements(file, arenaId, [metric]);
 }
 
+// Session-only folder access. Never enumerate entries or send file data.
+export async function waitForBattleMeasurement(directory,arenaId,metric,signal,
+  pause=()=>new Promise(resolve=>setTimeout(resolve,10000))) {
+  if(!['damage','kills'].includes(metric)||typeof arenaId!=='string'||!/^\d{1,40}$/.test(arenaId))
+    throw new Error('Invalid battle selection');
+  while(!signal.aborted){
+    try{
+      const handle=await directory.getFileHandle('python.log');
+      if(signal.aborted)return null;
+      const file=await handle.getFile();
+      if(signal.aborted)return null;
+      if(file.name!=='python.log')throw new Error('Unexpected log file');
+      if(file.size){
+        const values=await extractScoreFromLog(file,metric,arenaId);
+        if(signal.aborted)return null;
+        if(values && Object.hasOwn(values,metric))return {[metric]:values[metric]};
+      }
+    }catch(error){
+      if(signal.aborted)return null;
+      if(!['NotFoundError','NotReadableError'].includes(error.name))throw error;
+    }
+    if(!signal.aborted)await pause();
+  }
+  return null;
+}
+
 export async function extractBattleMeasurements(file, arenaId) {
   if (/\.wowsreplay$/i.test(file?.name)) return extractReplayMeasurements(file,arenaId);
   return scanMeasurements(file, arenaId, [...Object.keys(FIELDS), 'economy']);

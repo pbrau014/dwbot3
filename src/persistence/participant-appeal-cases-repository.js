@@ -155,6 +155,6 @@ export function createParticipantAppealCasesRepository({ db } = {}) {
   function listHistory({appealId}={}) { const id=text(appealId,36,'Appeal ID'); if(!/^apl_[A-Fa-f0-9]{32}$/.test(id)) throw new Error('Appeal ID is invalid.');
     return Object.freeze(db.prepare('SELECT previous_status,next_status,actor_type,actor_reference,reason,created_at FROM participant_appeal_case_history WHERE appeal_id=? ORDER BY created_at,history_id').all(id).map(row=>Object.freeze({previousStatus:row.previous_status,nextStatus:row.next_status,actorType:row.actor_type,actorReference:row.actor_reference,reason:row.reason,createdAt:row.created_at}))); }
   return Object.freeze({create,findById({appealId}={}){const id=text(appealId,36,'Appeal ID');return /^apl_[A-Fa-f0-9]{32}$/.test(id)?map(byId.get(id)):null;},
-    findByIdempotencyKey({eventId,participantId,idempotencyKey}={}) { const event=text(eventId,80,'Event ID'),participant=text(participantId,80,'Participant ID'),key=text(idempotencyKey,100,'Appeal idempotency key'); return map(byKey.get(event,participant,key)); },
+    findByIdempotencyKey({eventId,participantId,idempotencyKey}={}) { const event=text(eventId,80,'Event ID'),participant=text(participantId,80,'Participant ID'),key=text(idempotencyKey,100,'Appeal idempotency key'); const row=byKey.get(event,participant,key); return row ? Object.freeze({...map(row),requestHash:row.request_hash}) : null; },
     listForEvent,listForParticipant,listHistory,transition,markNotificationDelivered,completeImplementation,listImplementationOptions});
 }

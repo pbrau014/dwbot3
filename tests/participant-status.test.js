@@ -307,18 +307,40 @@ test('participant status and claim submission follow host-selected Detailed Repo
     assert.deepEqual(status.result.requiredManualMetrics,['damage_received']);
     assert.ok(status.result.allowedManualMetrics.includes('spotting_damage'));
     assert.equal(status.result.manualMetricDefinitions.find(item=>item.id==='capture_points').valueShape,'pair');
-    const envelope = { operationId:'submit-manual-reward-values',schemaVersion:1,idempotencyKey:'manual-detail-metric-submit-01',
-      payload:{submissionId:'submission_1',values:{damage_received:40550,spotting_damage:31567,capture_points:{earned:0,total:122}},
+    const envelope = { operationId:'submit-manual-reward-values',schemaVersion:1,idempotencyKey:'discord-123456789012345678',
+      payload:{submissionId:'submission_1',values:{ship_xp:9000,damage_received:40550,spotting_damage:31567,capture_points:{earned:0,total:122}},
         reason:'Copied from the matching Detailed Report screenshot.',sourceReviewAcknowledged:true} };
     const submitted = await service.dispatch({ ...envelope,eventCode:'SYN',participantId:'p1',requestId:'act_abcdef0123456789abcdef0123456789',
       createdAt:Date.now(),expiresAt:Date.now()+120000,attempt:1 });
     assert.equal(submitted.status,'completed');
-    assert.deepEqual(submitted.result.metricCodes,['damage_received','spotting_damage','capture_points']);
+    assert.deepEqual(submitted.result.metricCodes,['ship_xp','damage_received','spotting_damage','capture_points']);
     const stored = opened.repositories.participantManualMetricClaims.listForSubmission({eventId:'event',participantId:'p1',submissionId:'submission_1'});
     assert.equal(stored.length,3);
     assert.deepEqual(stored.find(item=>item.metricCode==='capture_points').value,{earned:0,total:122});
     assert.equal(stored.every(item=>item.reviewState==='pending_review'),true);
     assert.equal(stored.every(item=>item.sourceReviewAcknowledged === 1),true);
+    const reader = createReaderMetricOperations({opened:{...opened,repositories:{...opened.repositories,
+      eventConfigurations:{getLatest:()=>configured}}},clock:()=>new Date(now)});
+    const command = {eventCode:'SYN',participantId:'p1',submissionId:'submission_1',
+      retryKey:'repeat_discord_00001',values:envelope.payload.values};
+    const count = () => opened.db.prepare('SELECT COUNT(*) AS n FROM participant_manual_metric_claims').get().n;
+    assert.equal((await reader(command)).recorded,true);
+    assert.equal((await reader(command)).recorded,true);
+    assert.equal(count(),3);
+    const changed = {...command.values,damage_received:40551};
+    assert.equal((await reader({...command,retryKey:'changed_reader_00001',values:changed})).recorded,true);
+    assert.equal(count(),6);
+    const retry = await service.dispatch({...envelope,eventCode:'SYN',participantId:'p1',
+      idempotencyKey:'discord-123456789012345679',requestId:'act_abcdef0123456789abcdef0123456788',
+      payload:{...envelope.payload,values:changed},createdAt:Date.now(),expiresAt:Date.now()+120000,attempt:1});
+    assert.equal(retry.status,'completed');
+    assert.equal(count(),6);
+    assert.equal(opened.db.prepare('SELECT COUNT(*) AS n FROM participant_manual_reward_claims').get().n,2);
+    const partial = await service.dispatch({...envelope,eventCode:'SYN',participantId:'p1',
+      idempotencyKey:'discord-123456789012345680',requestId:'act_abcdef0123456789abcdef0123456787',
+      payload:{...envelope.payload,values:{damage_received:40551}},createdAt:Date.now(),expiresAt:Date.now()+120000,attempt:1});
+    assert.equal(partial.status,'completed');
+    assert.equal(count(),7);
     assert.equal(opened.db.prepare('SELECT COUNT(*) AS count FROM human_corrections').get().count,0);
   });
 });
@@ -476,6 +498,17 @@ test('direct manual values use signed-in ownership, current policy and one recei
       assert.equal((await recent(other,{participantId:'p1'})).status,400);
       assert.deepEqual(await (await recent(token)).json(),{items:[{submissionId:'submission_1',receivedAt:now,
         submissionStatus:'completed',scoreStatus:'current',totalMicrounits:2500000}]});
+      const insert=opened.db.prepare("INSERT INTO submissions (submission_id,event_id,participant_id,idempotency_key,status,received_at) VALUES (?,'event','p1',?,'completed',?)");
+      for(let i=0;i<11;i++)insert.run('history_'+i,'history_key_'+i,now);
+      const first=await (await recent(token)).json();
+      assert.equal(first.items.length,10);
+      assert.equal(first.before,first.items.at(-1).submissionId);
+      const next=await (await recent(token,{before:first.before})).json();
+      assert.equal(next.items.length,2);
+      assert.equal(new Set([...first.items,...next.items].map(row=>row.submissionId)).size,12);
+      assert.equal(next.before,undefined);
+      assert.deepEqual(await (await recent(other,{before:first.before})).json(),{items:[]});
+      assert.equal((await recent(token,{before:{}})).status,400);
       const manifest=await send(token);
       assert.equal(manifest.status,200);
       const {required,definitions}=await manifest.json();
@@ -508,13 +541,16 @@ test('direct manual values use signed-in ownership, current policy and one recei
       const actor = {role:'administrator',identity:'windows:fixture'};
       const queue = review.listReaderQueue({actor,eventId:'event'});
       assert.equal(queue.length,27);
+      const runtimeStore=createRuntimeStore(opened);
       for (const {claimId,metricCode} of queue) {
         const decision = {actor,claimId,decision:'accepted_supplemental',sourceComparisonReviewed:true,reason:'Reviewed the corresponding evidence.'};
         await assert.rejects(review.review(decision),{code:'not_authorized'});
+        assert.equal(runtimeStore.reviewedSubmissionId(claimId),null);
         if (metricCode === 'credits') {
           decision.decision='accepted_for_score';
           await assert.rejects(review.reviewDirectManual({...decision,sourceComparisonReviewed:false}),{code:'source_candidate_review_required'});
           assert.equal((await review.reviewDirectManual(decision)).mappedField,'credits');
+          assert.equal(runtimeStore.reviewedSubmissionId(claimId),'submission_1');
           assert.equal(opened.db.prepare("SELECT corrected_value_json FROM human_corrections WHERE field_name='credits'").get().corrected_value_json,'600');
         } else assert.equal((await review.reviewDirectManual(decision)).reviewState,'accepted_supplemental');
       }
@@ -522,6 +558,7 @@ test('direct manual values use signed-in ownership, current policy and one recei
   });
 });
 
+import { createRuntimeStore } from '../src/persistence/runtime-store.js';
 import { createCorrectionService } from '../src/application/corrections.js';
 
 test('direct numeric correction hides the stale score until a newer calculation is saved',async()=>{

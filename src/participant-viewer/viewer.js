@@ -1,7 +1,7 @@
 import { allowsPairedReplayUpload, buildEvidencePolicyInstructions, evidenceChecklistEntries, evidenceItemsForOccurrence, hasScreenshotEvidenceChoice } from './evidence-policy.js';
 import { clearAllParticipantDrafts, loadParticipantDraft, saveParticipantDraft, monitorReaderConnection } from './session-recovery.js';
 import { scoreDeliveryFailure, buildReplayUpload, clearPendingEvidence, decodeReplayUploadPackage, loadPendingEvidence, loadPendingEvidenceQueue, markPendingEvidenceQueued, savePendingEvidence } from './evidence-recovery.js';
-import { measurementLabels, extractBattleMeasurements, extractScoreFromLog } from './log-score-extract.js';
+import { waitForBattleMeasurement, measurementLabels, extractBattleMeasurements, extractScoreFromLog } from './log-score-extract.js';
 import { installParticipantBrowserDiagnostics } from './browser-diagnostics.js';
 import { createEvidenceTabSync } from './evidence-tab-sync.js';
 import { publicStandingColumns, visiblePublicStandingFields } from './public-standings.js';
@@ -244,7 +244,97 @@ function setReadOnlyGatewayMode(enabled) {
     if (node) node.hidden = Boolean(enabled);
   }
 }
+const directInbox=document.querySelector('#direct-inbox');
+let inboxGeneration=0, inboxEvent='', inboxCursor, inboxRetry;
+function syncInbox(code){
+  if(!directInbox||code===inboxEvent)return;
+  inboxEvent=code; inboxGeneration++; inboxCursor=inboxRetry=undefined;
+  directInbox.hidden=!code;
+  directInbox.open=false;
+  directInbox.querySelector('form').reset();
+  directInbox.querySelector('form').elements.reference.required=false;
+  directInbox.querySelector('form').inert=false;
+  directInbox.querySelector('ol').replaceChildren();
+  document.querySelector('#direct-results').replaceChildren();
+  document.querySelector('#direct-more').hidden=true;
+  document.querySelector('#direct-more').onclick=null;
+  document.querySelector('#direct-history-status').textContent='';
+  directInbox.querySelector('p').textContent='';
+  for(const id of ['direct-reference','direct-public','direct-older'])document.querySelector('#'+id).hidden=true;
+}
+if(directInbox){
+  const form=directInbox.querySelector('form'), fields=form.elements, notice=directInbox.querySelector('p');
+  const older=document.querySelector('#direct-older'), list=directInbox.querySelector('ol');
+  let page=0, historyPage=0;
+  const more=document.querySelector('#direct-more'), historyStatus=document.querySelector('#direct-history-status');
+  async function historyForEvent(before){
+    const generation=inboxGeneration, request=++historyPage;
+    try{
+      const result=await api('/api/reader-submissions',{method:'POST',body:JSON.stringify({eventCode:inboxEvent,before})});
+      if(generation!==inboxGeneration||request!==historyPage)return;
+      const entries=document.querySelector('#direct-results');
+      if(!before)entries.replaceChildren();
+      for(const item of result.items){
+        const row=document.createElement('li');
+        row.textContent=[new Date(item.receivedAt).toLocaleString(),item.submissionId,item.submissionStatus.replaceAll('_',' '),
+          item.scoreStatus==='current'&&Number.isSafeInteger(item.totalMicrounits)?'Score '+item.totalMicrounits/1000000:'No current score'].join(' · ');
+        entries.append(row);
+      }
+      more.hidden=!result.before;
+      more.onclick=()=>historyForEvent(result.before);
+      historyStatus.textContent=result.items.length?'':'No submissions yet.';
+    }catch{if(generation===inboxGeneration&&request===historyPage)historyStatus.textContent='Could not load submissions. Retry.';}
+  }
+  document.querySelector('#direct-history').onclick=()=>historyForEvent();
+  const send=data=>api('/api/reader-messages',{method:'POST',body:JSON.stringify({eventCode:inboxEvent,...data})});
+  async function load(before){
+    const generation=inboxGeneration, request=++page;
+    try{
+      const data=await send({before});
+      if(generation!==inboxGeneration||request!==page)return;
+      const rows=[...data.appeals,...data.messages];
+      if(!before)list.replaceChildren();
+      for(const row of rows){
+        const li=document.createElement('li');
+        li.textContent=row.status?'Appeal '+row.id+' · '+row.reference+' · '+row.status+(row.decision?' · '+row.decision:''):
+          row.kind+' · '+row.author+' · '+row.content+(row.reply?' · Organizer reply: '+row.reply:'');
+        list.append(li);
+      }
+      document.querySelector('#direct-public').hidden=!data.discordChat;
+      inboxCursor=data.before; older.hidden=!inboxCursor;
+      notice.textContent=rows.length?'Messages refreshed.':'No messages yet.';
+    }catch{if(generation===inboxGeneration&&request===page)notice.textContent='Messages unavailable. Check your connection and refresh.';}
+  }
+  document.querySelector('#direct-refresh').onclick=()=>load();
+  older.onclick=()=>load(inboxCursor);
+  directInbox.ontoggle=()=>{if(directInbox.open)void load();};
+  fields.audience.onchange=()=>{
+    const appeal=fields.audience.value==='appeal';
+    document.querySelector('#direct-reference').hidden=!appeal;
+    fields.reference.required=appeal;
+  };
+  form.oninput=()=>{inboxRetry=undefined;};
+  form.onsubmit=async event=>{
+    event.preventDefault();
+    if(form.inert||!inboxEvent)return;
+    const generation=inboxGeneration,kind=fields.audience.value;
+    form.inert=true;
+    try{
+      inboxRetry??=crypto.randomUUID();
+      const result=await send({kind,content:fields.content.value,retryKey:inboxRetry,
+        ...(kind==='appeal'?{reference:fields.reference.value}:{})});
+      if(generation!==inboxGeneration)return;
+      if(!result.id){notice.textContent='Declined. '+String(result.declined);return;}
+      inboxRetry=undefined;form.reset();fields.audience.onchange();
+      await load();
+      if(generation===inboxGeneration)notice.textContent='Received · '+result.id;
+    }catch{if(generation===inboxGeneration)notice.textContent='Delivery unconfirmed. Check for copied logs or retry unchanged.';}
+    finally{if(generation===inboxGeneration)form.inert=false;}
+  };
+}
 function updateGatewaySessionControls(sessionActive) {
+  if(!sessionActive)stopBattleWatch();
+  syncInbox(sessionActive?currentEvent:'');
   const directConnected = protocolV1State === 'CONNECTED';
   const canConnect = liveGatewayAvailable && Boolean(eventProfileSelect?.value) && !sessionActive && !directConnected;
   if (connectFeedButton) connectFeedButton.hidden = !canConnect;
@@ -587,13 +677,55 @@ function localScoreFileError(error, { manualEntry = false } = {}) {
       return 'The selected log could not be checked.' + advice;
   }
 }
+const watchBattle=document.querySelector('#watch-battle-log');
+let battleWatch, watchedGame;
+function stopBattleWatch(){
+  battleWatch?.abort();
+  battleWatch=null; watchedGame=null;
+  if(watchBattle)watchBattle.textContent='Watch a folder for this battle';
+}
+if(watchBattle && typeof window.showDirectoryPicker==='function'){
+  watchBattle.hidden=false;
+  window.addEventListener('pagehide',stopBattleWatch);
+  watchBattle.onclick=async()=>{
+    if(battleWatch){stopBattleWatch();firstScoreStatus.textContent='Monitoring stopped.';return;}
+    if(firstScoreBusy||!currentEvent||!renderedSnapshot?.sessionActive||!replayUploadAvailable)return;
+    const eventCode=currentEvent, gameId=firstScoreGame.value, generation=participantSessionGeneration;
+    const arena=document.querySelector('#first-log-score-arena');
+    const arenaId=arena.value.trim();
+    const metric=availableScoreGames().find(game=>game.gameId===gameId)?.logScoreMetric;
+    if(!['damage','kills'].includes(metric)||!/^\d{1,40}$/.test(arenaId)){
+      firstScoreStatus.textContent='Choose a scoring game and enter the battle ID first.';return;
+    }
+    clearFirstScoreDraft();
+    watchedGame={eventCode,gameId,metric};
+    const watch=battleWatch=new AbortController();
+    watchBattle.textContent='Stop monitoring';
+    try{
+      const directory=await window.showDirectoryPicker({mode:'read'});
+      if(watch.signal.aborted)return;
+      firstScoreStatus.textContent='Checking python.log locally every 10 seconds. Nothing will be sent automatically.';
+      const values=await waitForBattleMeasurement(directory,arenaId,metric,watch.signal);
+      if(!values||watch.signal.aborted||generation!==participantSessionGeneration||eventCode!==currentEvent||
+        !renderedSnapshot?.sessionActive||!replayUploadAvailable||arena.value.trim()!==arenaId||gameId!==firstScoreGame.value||
+        availableScoreGames().find(game=>game.gameId===gameId)?.logScoreMetric!==metric)return;
+      firstScoreDraft={eventCode,gameId,arenaId,values,id:crypto.randomUUID()};
+      firstScoreSend.disabled=false;
+      firstScoreStatus.textContent=measurementLabels[metric]+': '+values[metric]+'. Monitoring stopped. Review before sending.';
+      updateEvidenceCloseWarning();
+    }catch{
+      if(!watch.signal.aborted)firstScoreStatus.textContent='Monitoring stopped. Select the local file manually or try again.';
+    }finally{if(battleWatch===watch)stopBattleWatch();}
+  };
+}
 const clearFirstScoreDraft = () => {
+  stopBattleWatch();
   firstScoreDraft = null;
   firstScoreSend.disabled = true;
   firstScoreStatus.textContent = '';
   updateEvidenceCloseWarning();
 };
-firstScoreForm.addEventListener('input', event => { if (event.target !== firstScoreGame && !firstScoreBusy) clearFirstScoreDraft(); });
+firstScoreForm.addEventListener('input', event => { stopBattleWatch(); if (event.target !== firstScoreGame && !firstScoreBusy) clearFirstScoreDraft(); });
 const headerGame = document.querySelector('#reader-game-choice');
 const headerTournament = document.querySelector('#reader-tournament-id');
 const headerGameId = document.querySelector('#reader-game-id');
@@ -736,6 +868,7 @@ firstScoreForm.addEventListener('submit', async (event) => {
   event.preventDefault();
   if (firstScoreBusy || !replayUploadAvailable || !renderedSnapshot?.sessionActive || !currentEvent) return;
   const generation=participantSessionGeneration;
+  stopBattleWatch();
   firstScoreDraft = null;
   firstScoreSend.disabled = true;
   const eventCode = currentEvent;
@@ -1025,7 +1158,15 @@ function score(value) { return (value / 1_000_000).toLocaleString(undefined, { m
 function render(snapshot, lastRefreshedAt, stale, source = null, staleReason = null, sessionActive = false, canUploadReplay = false) {
   const previousOccurrence = renderedSnapshot?.eventCode === snapshot.event.eventCode ? evidenceOccurrence.value : '';
   renderedSnapshot = { eventCode: snapshot.event.eventCode, sourceVersion: snapshot.sourceVersion, lastRefreshedAt, sessionActive, stale };
-  replayUploadAvailable = sessionActive && canUploadReplay;
+  const closed=snapshot.event.status==='closed';
+  replayUploadAvailable = sessionActive && canUploadReplay && !closed;
+  if(directInbox){
+    const compose=directInbox.querySelector('form');
+    for(const option of compose.elements.audience.options)option.disabled=closed&&option.value!=='appeal';
+    if(closed && compose.elements.audience.value!=='appeal'){
+      compose.reset();inboxRetry=undefined;compose.elements.audience.value='appeal';compose.elements.audience.onchange();
+    }
+  }
   replayUploadCard.hidden = !replayUploadAvailable;
   if(!replayUploadAvailable)firstScoreSend.disabled=true;
   const event = snapshot.event;
@@ -1117,6 +1258,12 @@ function render(snapshot, lastRefreshedAt, stale, source = null, staleReason = n
   firstScoreGame.replaceChildren(new Option('Choose a game', ''));
   for (const game of availableScoreGames()) firstScoreGame.add(new Option(`Round ${game.roundNumber} · Game ${game.gameNumber}`, game.gameId));
   if (availableScoreGames().some((game) => game.gameId === selectedScoreGame)) firstScoreGame.value = selectedScoreGame;
+  if(watchedGame && (!replayUploadAvailable||event.eventCode!==watchedGame.eventCode||
+    firstScoreGame.value!==watchedGame.gameId||!availableScoreGames().some(game=>
+      game.gameId===watchedGame.gameId&&game.logScoreMetric===watchedGame.metric))){
+    stopBattleWatch();
+    firstScoreStatus.textContent='Monitoring stopped because the game or scoring requirement changed.';
+  }
   if (firstScoreDraft && (firstScoreDraft.eventCode !== event.eventCode || !availableScoreGames().some(game => game.gameId === firstScoreDraft.gameId && Object.hasOwn(firstScoreDraft.values, game.logScoreMetric)))) {
     clearFirstScoreDraft(); firstScoreStatus.textContent = 'The score requirement changed. Check the current game and local log before sending.';
   }
@@ -2449,6 +2596,8 @@ function mayChangeReaderProfile() {
   return !hasDraft || window.confirm('Change tournament settings and discard the unsent score or selected screenshot? Saved recovery uploads are kept.');
 }
 function resetParticipantSession() {
+  stopBattleWatch();
+  syncInbox('');
   participantSessionGeneration++;
   clearFirstScoreDraft();
   document.querySelector('#first-log-score-file').value='';

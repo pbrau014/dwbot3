@@ -121,6 +121,23 @@ function atomicInput(uploadId) {
     privacyAcknowledged:true,relatedSubmissionId:'replay1'};
 }
 
+test('Reader and Discord share one pending screenshot for the same replay in either order',async()=>{
+  for(const discordFirst of [true,false])await withScreenshotFixture(async({opened,service})=>{
+    const ids=['discord-123456789012345678','reader-synthetic-0001'];
+    if(!discordFirst)ids.reverse();
+    const original=await service.submit(atomicInput(ids[0]));
+    const repeated=await service.submit(atomicInput(ids[1]));
+    assert.equal(repeated.duplicate,true);
+    assert.equal(repeated.uploadId,ids[1]);
+    assert.equal(repeated.submissionId,original.submissionId);
+    assert.equal(opened.db.prepare('SELECT COUNT(*) n FROM participant_screenshot_evidence').get().n,1);
+    await assert.rejects(service.submit({...atomicInput(ids[1]),bytes:syntheticPng(640,481)}),{code:'screenshot_idempotency_conflict'});
+    await service.review({uploadId:ids[0],actor:{role:'administrator',identity:'admin'},decision:'accepted',reason:'Confirmed match'});
+    assert.equal((await service.submit(atomicInput(ids[1]))).submissionId,original.submissionId);
+    assert.equal((await service.submit(atomicInput('reader-synthetic-0002'))).duplicate,false);
+  });
+});
+
 function occurrenceFixture(opened,{planned=false}={}) {
   const db=opened.db;
   const config=JSON.stringify({rulePackage:{evidenceCollectionPolicy:{schemaVersion:1,scope:'per_occurrence_override',status:'host_selected_policy_occurrence_enforced',items:eventEvidenceItems}}});

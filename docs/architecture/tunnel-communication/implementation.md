@@ -13,12 +13,58 @@
 - [x] [Workflow #134](https://github.com/pbrau014/dwbot3/actions/runs/50284399717) passed all five jobs at b44510db5ac0f92334f026851fbc9a2c1c718805. Windows and Ubuntu each passed protocol contracts with Node regression and integration, and Python regression. Windows read-only diagnostics passed. This supersedes the canceled #133.
   - Windows Node passed 1,883 with 43 skipped. Ubuntu Node passed 1,862 with 64 skipped. Both had zero failures. Each Python suite passed 46 tests and 16 subtests. Windows diagnostics passed all six tests.
 - [x] Local Windows receipt recovery by request reference. Derive event and participant from the active session. Read only durable outcomes and the current participant-owned score. Do not resend evidence or reserve an ID during lookup. Browser and packaged replay retries check the exact package digest first. A confirmed receipt prevents another upload. Missing or pending requests can use the original idempotent delivery path. Windows focused regression passed 215 with 15 skipped. Chromium passed five consecutive recovery runs.
-- [~] [Workflow #135](https://github.com/pbrau014/dwbot3/actions/runs/50289555814) was queued for de6d8cce0715a406f3700e2195e0f437c6dd872d. Await owner notification before checking completion. External tunnel acceptance remains open.
+- [x] Workflow #135 passed all five jobs on de6d8cc. See the recorded results below.
 - [x] Gate C local two-connection regression after de6d8cc. Identical receipt writes converge. Changed hashes and incompatible receipts remain blocked. A policy change, interrupted reconciliation or destination timeout can recover an exact outcome committed by another connection. Windows regression passed 85 with 13 skipped. The final focused rerun passed 25 with no skips. This follow-up is outside #135.
 
 Local ReplayShark 1.1.3 testing on the Bremen fixture rejected measurements JSON and the 1,911-byte header for arena lookup and battle results. The intact 1,317,826-byte replay worked for arena lookup and raw and normalized results. Use the complete replay when this parser is required. Check upstream selection and downstream storage, scoring, retries and disclosure on every change.
 
 **Scope.** Local edits and verification are authorized. Paths below are relative to src unless prefixed with tests/. “New” indicates a proposed file. Implement one independently verifiable slice at a time.
+
+## Seven local checks after 17ccf62
+
+These edits are outside workflow #136. Windows Node 26.15.0 ran 37 selected suites with 270 passes, zero failures and 15 skips for legacy original-log handling or held replay score extraction. Python unittest discovery passed 32 tests.
+
+1. Compared the communication plan with enrollment, evidence, publication and recovery paths. Tailscale remains preferred. Custom tunnels are permitted and Cloudflare remains on hold.
+2. Added authenticated event chat, private organizer support and replies, case status and direct appeals using publication timing. Tested identity isolation and retry handling. Active enrollment is required. Reader history shows 50 messages and 20 cases. Organizer inbox shows up to 100 items.
+3. Tested signed recovery, duplicate handling and browser fallback guidance. Failed replay sends can suggest /submit-replay for Hybrid participants with linked Discord, a published event, ready watcher and connected gateway. No automatic Discord upload. Live failover remains unverified.
+4. Added offline resume review before network activation. The organizer confirms each listed destination as a group and restarts. Changed configuration invalidates stale approval. Verify background delivery during a real outage before release.
+5. Migrated a populated synthetic 0107 database to 0108. Backup and upgraded database passed integrity and foreign-key checks. Participant and saved mode survived. Saved choices override detection.
+6. Checked 58 catalog entries. Damage and kills have verified automatic mappings. Three economic fields are preview only, 17 scoring and eight supplemental entries are manual, and 28 observations remain unmapped. Keep python.log local. Reject recognized log pastes and exclude account and machine fields from extraction. Free text still requires user care.
+7. Added a staged-file checker and [Windows VM procedure](../../../COMMUNICATION_VM_ACCEPTANCE.md). Only synthetic stage verification ran. Installer, installed Reader parity, independent network and live delivery remain open.
+
+Local follow-up on 17ccf62 passed 92/92 Node tests across participant status, manual claims, correction runtime, viewer gateway, operation runtime and organizer review. Matching pending manual reports from Reader and Discord now share review rows in either order. Verified mixed Ship XP and Detailed Report values, repeated receipts, changed values and partial reports. The check compares the latest claim per metric and requires a single matching prior report. Live Discord delivery was not exercised.
+
+### Reader messaging, paging and installed collection (local only)
+
+Discord participant operations now save posted chat and private support with their receipts. Hybrid Readers can explicitly send public chat through a single connected, enabled Discord workspace with a matching public event hub. Reader-only chat, private support and organizer replies stay in the Reader. This covers DWBot operations, not arbitrary Discord channel traffic.
+
+The browser and installed Reader page 50 messages, 20 appeals and 10 submissions at a time. The organizer inbox pages 100 rows with unanswered support first. Both Readers scope access to the current session. The installed Reader can monitor a selected folder for python.log with read access in supporting browsers. It checks the chosen battle locally every ten seconds while open, stops on a match, and prepares Damage or Kills for explicit review. No background service or saved folder permission is required.
+
+An intermediate 46-suite run passed 351 tests with 17 skipped. After the final edits, 14 focused suites passed 152 tests with two held legacy relay tests skipped. Python passed 32 tests. Runs overlap. Verified local simulated Discord operations, installed loopback routes, browser message paging, same-time submission boundaries, support privacy and synthetic folder polling. The stage checker now covers 19 files. No live Discord, tunnel, installed folder picker, package build, guest acceptance or cross-platform run was performed for this change. The following checkpoint extends closed-event access and reconciliation.
+
+### Workflow 136 and prepared follow-up
+
+[Workflow #136](https://github.com/pbrau014/dwbot3/actions/runs/50367089295) completed on codex/tunnel-communication-mode at 17ccf62c86098e6e548687988cd4bb03cd292516. Three of five jobs passed.
+
+| Job | Outcome |
+| --- | --- |
+| Windows diagnostics | Passed |
+| Windows Python | 46 passed, 16 subtests passed |
+| Ubuntu Python | 46 passed, 16 subtests passed |
+| [Windows Node](https://github.com/pbrau014/dwbot3/actions/runs/50367089295/job/155383943707) | 1,894 passed, 43 skipped, one failure |
+| [Ubuntu Node](https://github.com/pbrau014/dwbot3/actions/runs/50367089295/job/155383943802) | 1,872 passed, 65 skipped, one failure |
+
+Both failures were test 1686 at tests/runtime.test.js line 31. The HTTP server queried SQLite directly for the claim submission. The follow-up moves this query and the local publication detection query into the runtime store. Accepted metric and reward claims now resolve to their reviewed submission. Missing or ambiguous targets require retry. The original boundary assertion is unchanged.
+
+Final local Windows run after the fix used Node 26.15.0 and 53 selected suites with concurrency 3. Of 419 tests, 402 passed, 17 skipped and none failed. Python unittest discovery passed 32. The package preflight checks 24 sources. These results supersede the earlier local run below for the prepared patch. Full Windows and Ubuntu branch verification remains pending for the new changes.
+
+### Consolidated local verification on 17ccf62
+
+- Closed events allow eligible roster members to read results, private histories and decisions, and use the existing appeal rules. A missing or expired closeout deadline prevents a fresh direct appeal. Archived and withdrawn readers are denied closed-event access. New chat, evidence and corrections remain closed. The organizer roster now offers invites for eligible active or closed events when the gateway is enabled.
+- Retained active-event admission receipts for replay retries after withdrawal. The first combined run exposed an early rejection that bypassed the durable scoring decision. The corrected flow passed both the stored denial and successful retry checks.
+- Migration 0109 preserves upload aliases for matching pending screenshot evidence linked to the same event, participant, replay, occurrence and category. An altered retry is rejected. Unlinked, different or already reviewed evidence is not silently merged. Reversing the submission order produced one review in either direction.
+- Windows Node 26.15.0 with --test --test-concurrency=3 ran 52 selected suites. Of 408 tests, 391 passed, 17 skipped and none failed. Python unittest discovery passed 32. The synthetic 0107 to 0109 upgrade, backup, database checks and 23-file stage preflight passed. No actual installer, live user traffic or VM operation was performed. This local candidate still requires separate CI.
+
 
 ## Local continuation after de6d8cc
 
@@ -46,7 +92,7 @@ Local ReplayShark 1.1.3 testing on the Bremen fixture rejected measurements JSON
 - [~] A. Mode selection, first-run persistence under the instance lock, restart activation, credential gating and local pilot setup. Still verify all background jobs and organizer-reviewed synchronization before enabling offline recovery in production.
 - [~] B. Custom HTTPS origins with explicit port opt-in, route persistence and readiness checks. Browser registration and one-use invites are implemented locally. External acceptance remains open.
 - [~] D. Reader Damage and Kills use local extraction and typed intake. Organizer import accepts structured measurements for review. Verify remaining metrics, diagnostics and retries.
-- [ ] C, E and F. Cross-channel receipts, broader operations, publication and platform acceptance remain open.
+- [~] C, E and F. Local operations and recovery advanced. Cross-channel coverage and platform acceptance remain open.
 
 The local Reader and communication test selection passed 124 of 124 on Windows with Node 26.15.0. This does not establish live connectivity or complete privacy enforcement.
 

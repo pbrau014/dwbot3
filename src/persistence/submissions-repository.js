@@ -97,6 +97,8 @@ export function createSubmissionsRepository(opened) {
   const participantSubmissionList = db.prepare(
     'SELECT s.submission_id FROM submissions s JOIN events e ON e.event_id = s.event_id ' +
     'WHERE s.event_id = ? AND s.participant_id = ? AND e.event_code = ? ' +
+    'AND (? IS NULL OR (s.received_at,s.submission_id) < (SELECT received_at,submission_id FROM submissions ' +
+    'WHERE submission_id=? AND event_id=s.event_id AND participant_id=s.participant_id)) ' +
     'ORDER BY s.received_at DESC, s.submission_id DESC LIMIT ?',
   );
   const latestParticipantReceipt = db.prepare(
@@ -344,12 +346,13 @@ export function createSubmissionsRepository(opened) {
     }
   }
 
-  function listParticipantSubmissionIds({ eventCode, eventId, participantId, limit = 10 } = {}) {
+  function listParticipantSubmissionIds({ eventCode, eventId, participantId, limit = 10, before = null } = {}) {
     if (typeof eventCode !== 'string' || !EVENT_CODE.test(eventCode)) throw new Error('A valid event code is required.');
     const validEventId = requiredIdentifier(eventId, 'event ID');
     const validParticipantId = requiredIdentifier(participantId, 'participant ID');
     if (!Number.isSafeInteger(limit) || limit < 1 || limit > 10) throw new Error('Participant submission list limit must be between 1 and 10.');
-    return Object.freeze(participantSubmissionList.all(validEventId, validParticipantId, eventCode, limit)
+    const cursor=before===null?null:requiredIdentifier(before,'submission ID');
+    return Object.freeze(participantSubmissionList.all(validEventId, validParticipantId, eventCode, cursor,cursor,limit)
       .map((row) => row.submission_id));
   }
 

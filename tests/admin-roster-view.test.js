@@ -43,7 +43,19 @@ test('caps roster display at 100 entries and reports how many were omitted', () 
   assert.match(target.children.at(-1).textContent, /1 more roster entries are omitted/);
 });
 
-test('renders exactly one viewer invite action for an active-roster recipient when the admin event is known', () => {
+test('active and closed events offer one Reader invite to eligible participants only',()=>{
+  for(const status of ['active','closed','archived']){
+    const target=fakeElement('ul');
+    target.ownerDocument={createElement:tag=>fakeElement(tag)};
+    const participant={participantId:'participant-1',displayName:'Pilot One',eventRole:'participant'};
+    renderAdminRoster(target,{event:{status},participants:[participant,{...participant,participantId:'p2',withdrawnFromRound:1}]},
+      {eventId:'event-1',viewerInvitesEnabled:true});
+    const invites=target.children.flatMap(row=>row.children).filter(node=>node.dataset.viewerInviteParticipant);
+    assert.deepEqual(invites.map(node=>node.dataset.viewerInviteParticipant),status==='archived'?[]:['participant-1']);
+  }
+});
+
+test('roster hides invite actions without a gateway capability', () => {
   const target = fakeElement('ul');
   target.ownerDocument = { createElement: (tag) => fakeElement(tag) };
   renderAdminRoster(target, { participants: [{

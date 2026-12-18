@@ -1,4 +1,5 @@
 import test from 'node:test';
+import {createReaderMessages} from '../src/application/reader-messages.js';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import os from 'node:os';
@@ -152,4 +153,75 @@ test('direct Reader corrections enforce numeric ownership and recover after a lo
     assert.equal((await submit(auth)).status,401);
     assert.equal(discordCalls.length,0);
   },{failFirstReceipt:true});
+});
+
+test('Reader scopes chat, private support, retries, replies and formal appeals without Discord',async()=>{
+  await withFixture(async ({opened,discordCalls})=>{
+    const service=createReaderMessages(opened);
+    const gateway=createParticipantReadOnlyGateway({eventsRepository:opened.repositories.events,readerMessages:service,
+      auditRepository:{append(){}},projection:{buildPreview:()=>({view:{}})},getRouteStatus:()=>({state:'ready',routeState:'ready'})});
+    const actor={role:'administrator',identity:'owner'};
+    async function client(participantId){
+      const invite=await gateway.issueInvite({actor,eventId:'event',participantId});
+      const session=gateway.exchangeViewerCode({eventCode:'SYN',code:invite.code,browser:true});
+      assert.equal(session.messagesAvailable,true);
+      return (body={})=>gateway.dispatch({method:'POST',pathname:'/v1/messages',headers:{authorization:'Bearer '+session.token},body:{eventCode:'SYN',...body}});
+    }
+    const a=await client('p1'),b=await client('p2');
+    const draft={kind:'support',content:'Please check my round',retryKey:crypto.randomUUID()};
+    assert.equal((await a({...draft,content:'[SysMessagesFactory] Got message: synthetic'})).status,400);
+    assert.equal(service.inbox().length,0);
+    const receipt=await a(draft);
+    assert.equal(receipt.status,200);
+    assert.deepEqual((await a(draft)).body,receipt.body);
+    assert.equal((await a({...draft,participantId:'p2'})).status,400);
+    assert.equal((await a({...draft,content:'changed'})).status,400);
+    await service.reply(actor,{id:receipt.body.id,content:'Checked'});
+    assert.equal((await a()).body.messages[0].reply,'Checked');
+    assert.equal((await b()).body.messages.length,0);
+    await a({...draft,kind:'chat',retryKey:crypto.randomUUID()});
+    assert.equal((await b()).body.messages.length,1);
+    for(let i=0;i<51;i++)await a({...draft,kind:'chat',content:'Chat '+i,retryKey:crypto.randomUUID()});
+    const page=(await b()).body;
+    assert.equal(page.messages.length,50);
+    await a({...draft,kind:'chat',content:'New arrival',retryKey:crypto.randomUUID()});
+    const older=(await b({before:page.before})).body;
+    assert.equal(older.messages.length,2);
+    assert.equal(new Set([...page.messages,...older.messages].map(row=>row.id)).size,52);
+    assert.ok(older.messages.every(row=>row.kind==='chat'));
+    assert.equal(older.before,undefined);
+    assert.equal((await b({before:[-1,2]})).status,400);
+    for(let i=0;i<48;i++)await a({...draft,retryKey:crypto.randomUUID()});
+    const admin=service.inboxPage();
+    assert.equal(admin.messages.length,100);
+    assert.equal(admin.messages[0].kind,'support');
+    const rest=service.inboxPage(admin.before);
+    assert.equal(rest.messages.length,2);
+    assert.equal(rest.before,undefined);
+    assert.equal(new Set([...admin.messages,...rest.messages].map(m=>m.id)).size,102);
+    const appeal={...draft,kind:'appeal',reference:'submission_1',retryKey:crypto.randomUUID()};
+    assert.equal((await a(appeal)).body.declined,'results_not_published');
+    const configured={...opened,repositories:{...opened.repositories,eventConfigurations:{getLatest:()=>({configuration:{rulePackage:{evidenceRetentionPolicy:{appealWindow:{choiceId:'one_hour_after_last_game'}}}}})}}};
+    const cases=createReaderMessages(configured);
+    cases.published('event',{standings:[{scoreTotalMicrounits:123}]});
+    const submit=()=>cases.participant({eventCode:'SYN',eventId:'event',participantId:'p1'},{...appeal,eventCode:'SYN'});
+    const filed=await submit();
+    assert.match(filed.id,/^apl_/);
+    assert.equal((await submit()).id,filed.id);
+    appeal.content='Different appeal';
+    assert.equal((await submit()).declined,'invalid_request');
+    assert.equal((await a()).body.appeals[0].id,filed.id);
+    assert.equal((await b()).body.appeals.length,0);
+    const closeAt=deadline=>opened.db.prepare("UPDATE events SET status='closed',closed_at=?,appeal_deadline_at=? WHERE event_id='event'")
+      .run(new Date(Date.now()-120000).toISOString(),new Date(Date.now()+deadline).toISOString());
+    closeAt(3600000);
+    appeal.retryKey=crypto.randomUUID();
+    assert.match((await submit()).id,/^apl_/);
+    closeAt(-60000);
+    appeal.retryKey=crypto.randomUUID();
+    assert.equal((await submit()).declined,'appeal_deadline_expired');
+    assert.equal((await a()).body.appeals.length,2);
+    assert.equal((await a({...draft,retryKey:crypto.randomUUID()})).status,403);
+    assert.equal(discordCalls.length,0);
+  });
 });

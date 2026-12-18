@@ -6,16 +6,16 @@ import { createHash, generateKeyPairSync } from 'node:crypto';
 import { createParticipantReadOnlyGateway } from '../src/application/participant-read-only-gateway.js';
 import { createSignedPublicSnapshot, verifySignedPublicSnapshot } from '../src/feed/signed-public-snapshot.js';
 
-function fixture({ submissionHistory = null, readReaderReceipt = null, registration = false, readerMetrics = null, signer = null, acceptReplaySubmission = null, sessionStore = null } = {}) {
+function fixture({ roster={status:"active"}, readerMessages,canFallback, submissionHistory = null, readReaderReceipt = null, registration = false, readerMetrics = null, signer = null, acceptReplaySubmission = null, sessionStore = null } = {}) {
   let now = registration ? Date.now() : 1_800_000_000_000;
   let entropy = 0;
   const audit = [];
   const projections = [];
   const gateway = createParticipantReadOnlyGateway({
-    participantAccounts: {getActive: ({realm}) => realm === 'NA' ? {} : null},
+    readerMessages,canFallback,participantAccounts: {getActive: ({realm}) => realm === 'NA' ? {} : null},
     eventsRepository: { findActiveEventByCode: ({eventCode}) => eventCode === 'YOLO-1' ? {eventCode,eventId:'event-1'} : null, getEventDetails: ({ eventId }) => eventId === 'event-1' ? {
-      event: { eventId, eventCode: 'YOLO-1', status: 'active' },
-      participants: [{ participantId: 'player-1', eventRole: 'participant', displayName: registration ? 'SyntheticPlayer' : 'Synthetic Player' }],
+      event: { eventId, eventCode: 'YOLO-1', status: roster.status },
+      participants: [{ participantId: 'player-1', eventRole: 'participant', withdrawnFromRound:roster.withdrawn, displayName: registration ? 'SyntheticPlayer' : 'Synthetic Player' }],
     } : null },
     projection: { buildPreview: ({ eventId }) => { projections.push(eventId); return { schemaVersion: registration ? 4 : 3, view: {
       ...(registration ? {evidenceRequirements:{scope:'tournament_wide',
@@ -32,6 +32,32 @@ function fixture({ submissionHistory = null, readReaderReceipt = null, registrat
   });
   return { gateway, audit, projections, advance: (ms) => { now += ms; } };
 }
+
+test('closed roster keeps results, history and appeal routing without new evidence or chat',async()=>{
+  const roster={status:'active'};
+  const {gateway}=fixture({roster,readerMessages:{participant:async()=>({messages:[]})},
+    acceptReplaySubmission:()=>assert.fail('closed evidence reached intake'),
+    submissionHistory:{listParticipantSubmissionIds:()=>[]}});
+  const login=async()=>{
+    const invite=await gateway.issueInvite({actor:{role:'administrator',identity:'owner'},eventId:'event-1',participantId:'player-1'});
+    return gateway.exchangeViewerCode({eventCode:'YOLO-1',code:invite.code,browser:true});
+  };
+  const session=await login();
+  assert.equal(session.replayUploadAvailable,true);
+  const request=(pathname,extra={},method='POST')=>gateway.dispatch({method,pathname,
+    headers:{authorization:'Bearer '+session.token},body:{eventCode:'YOLO-1',...extra}});
+  roster.status='closed';
+  assert.equal((await login()).replayUploadAvailable,undefined);
+  assert.equal((await request('/v1/events/YOLO-1/snapshot',{},'GET')).body.replayUploadAvailable,false);
+  assert.equal((await request('/v1/my-submissions')).status,200);
+  assert.equal((await request('/v1/messages',{kind:'appeal'})).status,200);
+  for(const kind of ['chat','support','discord'])assert.equal((await request('/v1/messages',{kind})).status,403);
+  assert.equal((await request('/v1/events/YOLO-1/replay-submissions')).status,403);
+  roster.withdrawn=2;
+  assert.equal((await request('/v1/messages')).status,403);
+  roster.withdrawn=null;roster.status='archived';
+  assert.equal((await request('/v1/my-submissions')).status,403);
+});
 
 test('owner-local gateway can attach an organizer-signed snapshot for verified restart recovery', async () => {
   const pair = generateKeyPairSync('ed25519');
@@ -299,7 +325,17 @@ import { startParticipantReadOnlyGatewayServer } from '../src/runtime/participan
 import { startParticipantViewer } from '../src/participant-viewer/server.js';
 
 test('direct Reader request, private roster approval and one-use exchange without Discord', async t => {
-  const {gateway, advance} = fixture({registration:true});
+  const messages=[];
+  const {gateway, advance} = fixture({registration:true,submissionHistory:{
+    listParticipantSubmissionIds:({before})=>before==='record_1'?[]:['record_1'],
+    getParticipantStatus:()=>({receivedAt:'2026-01-01T00:00:00Z',submissionStatus:'completed',score:{status:'current',totalMicrounits:1000000}})
+  },readerMessages:{
+    published(){},participant:async(current,body)=>{
+      assert.equal(current.participantId,'player-1');
+      if(body.kind){messages.push(body.content);return {id:messages.length};}
+      return {messages,appeals:[]};
+    }
+  }});
   const server = await startParticipantReadOnlyGatewayServer({gateway});
   t.after(() => server.close());
   const reader = await startParticipantViewer({gatewayUrl:'https://reader.example.test',eventCode:'YOLO-1',
@@ -330,6 +366,15 @@ test('direct Reader request, private roster approval and one-use exchange withou
   const connected = await post('exchange',exchange);
   assert.equal(connected.status,201);
   assert.equal((await connected.json()).snapshot.event.eventCode,request.eventCode);
+  const message={eventCode:'YOLO-1',kind:'support',content:'Round two',retryKey:crypto.randomUUID()};
+  assert.equal((await post('reader-messages',{...message,participantId:'other'})).status,400);
+  assert.equal((await post('reader-messages',{...message,content:'[BattleReplay] private'})).status,400);
+  assert.equal((await post('reader-messages',{...message,eventCode:'OTHER'})).status,400);
+  assert.deepEqual(await (await post('reader-messages',message)).json(),{id:1});
+  assert.equal((await post('reader-submissions',message)).status,400);
+  assert.equal((await (await post('reader-submissions',{eventCode:'YOLO-1'})).json()).items[0].submissionId,'record_1');
+  assert.deepEqual(await (await post('reader-submissions',{eventCode:'YOLO-1',before:'record_1'})).json(),{items:[]});
+  assert.deepEqual((await (await post('reader-messages',{eventCode:'YOLO-1'})).json()).messages,['Round two']);
   assert.equal((await post('exchange',exchange)).status,403);
   await post('registration-requests',request);
   advance(31*60_000);
@@ -357,7 +402,16 @@ test('browser-only Reader registers, redeems, verifies signed standings, rejects
   const keyId = createHash('sha256').update(publicDer).digest('hex').slice(0,24);
   let sequence = 0;
   let received,manual,correction,replayReceipt,replayDigest,uploads=0;
-  const {gateway} = fixture({registration:true,submissionHistory:{
+  const sent=[];
+  const {gateway} = fixture({registration:true,canFallback:()=>true,readerMessages:{
+    published(){},
+    async participant(current,body){
+      if(body.before)return {appeals:[],messages:[{kind:'chat',author:'Captain',content:'Previous round'}]};
+      if(!body.kind)return {appeals:[],messages:sent,before:[42,0]};
+      sent.push({kind:body.kind,author:'Self',content:body.content});
+      return {id:sent.length};
+    }
+  },submissionHistory:{
     listParticipantSubmissionIds:()=>['submission_1'],
     getParticipantStatus:()=>({receivedAt:'2026-11-13T12:00:00Z',submissionStatus:'completed',score:{status:'current',totalMicrounits:2500000}})
   },readReaderReceipt:input=>input.requestSha256 && input.requestSha256===replayDigest ? replayReceipt : ({
@@ -431,7 +485,15 @@ test('browser-only Reader registers, redeems, verifies signed standings, rejects
     el('code').value = await (await fetch('/approve')).text();
     await el('connect').onsubmit({preventDefault(){}});
     if (!el('status').textContent.includes('Verified update 1')) return;
-    if (el('measurement').hidden) return;
+    if (el('measurement').hidden||el('messages').hidden) return;
+    el('message-body').value='[SysMessagesFactory] Got message: synthetic';
+    await el('compose').onsubmit({preventDefault(){}});
+    if(!el('message-status').textContent.includes('Remove copied log records'))return;
+    el('message-body').value='Can you review round one?';
+    await el('compose').onsubmit({preventDefault(){}});
+    if(!el('message-list').textContent.includes('Can you review round one?'))return;
+    await el('older-messages').onclick();
+    if(!el('message-list').textContent.includes('Previous round')||!el('older-messages').hidden)return;
     const transfer = new DataTransfer();
     transfer.items.add(new File(["private-machine\n[SysMessagesFactory] Got message: {'type':'BattleResults','data':{'arenaUniqueID':42,'damage':300,'economicCurrency':[{'subtype':'exp','amount':72}],'account':'private-name'}}"],'python.log'));
     el('file').files=transfer.files;
@@ -447,7 +509,7 @@ test('browser-only Reader registers, redeems, verifies signed standings, rejects
     el('attachment').files=replay.files;
     el('confirm').checked=true;
     await el('evidence').onsubmit({preventDefault(){}});
-    if (!el('file-status').textContent.includes('unconfirmed')) return;
+    if (!el('file-status').textContent.includes('/submit-replay')) return;
     await el('evidence').onsubmit({preventDefault(){}});
     if (el('record').value!=='test-replay') { el('status').textContent=el('file-status').textContent; return; }
     el('record').value='submission_1';
@@ -485,6 +547,7 @@ test('browser-only Reader registers, redeems, verifies signed standings, rejects
     '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1','--user-data-dir='+profile,
     '--dump-dom','http://127.0.0.1:'+proxy.address().port+'/reader#key='+encodeURIComponent(publicDer.toString('base64')),
   ],{timeout:30000,windowsHide:true});
+  assert.deepEqual(sent,[{kind:'support',author:'Self',content:'Can you review round one?'}]);
   assert.equal(uploads,1);
   assert.deepEqual(correction,{fieldName:'kills',correctedValue:0});
   assert.ok(stdout.includes('data-test="passed"'),stdout.match(/id="status"[^>]*>([^<]+)/)?.[1] || 'Reader did not start');
@@ -495,4 +558,15 @@ test('browser-only Reader registers, redeems, verifies signed standings, rejects
   assert.equal(received.arenaId,'42');
   assert.doesNotMatch(JSON.stringify(received),/private-machine|private-name|python\.log/);
   assert.equal(gateway.getStatus().activeSessionCount,0);
+});
+
+test('manual Discord replay fallback is opt-in and keeps legacy exchanges unchanged',async()=>{
+  for(const browser of [true,false])for(const eligible of [true,false]){
+    const {gateway}=fixture({canFallback:()=>eligible,acceptReplaySubmission:async()=>{}});
+    const invite=await gateway.issueInvite({actor:{role:'administrator',identity:'owner'},eventId:'event-1',participantId:'player-1'});
+    const response=await gateway.dispatch({method:'POST',pathname:'/v1/viewer-sessions',
+      headers:browser?{'x-dwbot-reader':'1'}:{},body:{eventCode:invite.eventCode,code:invite.code}});
+    assert.equal(response.status,201);
+    assert.equal(response.body.discordReplayFallback,browser&&eligible?true:undefined);
+  }
 });

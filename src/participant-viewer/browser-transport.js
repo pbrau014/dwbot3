@@ -82,6 +82,61 @@ async function start() {
     if (!response.ok) throw Object.assign(Error('Request failed'), {status:response.status});
     return response.json();
   }
+  let messageRetry;
+  const compose=el('compose');
+  el('audience').onchange=()=>{
+    const appeal=el('audience').value==='appeal';
+    el('case-label').hidden=!appeal;
+    el('case-reference').required=appeal;
+    el('send-message').textContent=appeal?'File formal appeal':'Send message';
+  };
+  compose.oninput=()=>{messageRetry=null;};
+  let before, pageRequest=0;
+  el('messages').ontoggle=()=>{if(el('messages').open)void loadMessages();};
+  el('read-messages').onclick=()=>loadMessages();
+  el('older-messages').onclick=()=>loadMessages(before);
+  async function loadMessages(cursor){
+    const request=++pageRequest;
+    const current=session;
+    if(!current)return;
+    try{
+      const result=await call('/v1/messages','POST',{eventCode:current.eventCode,before:cursor},current.token);
+      if(session!==current||request!==pageRequest)return;
+      before=result.before;
+      el('discord-chat').hidden=!result.discordChat;
+      el('older-messages').hidden=!before;
+      if(!cursor)el('message-list').replaceChildren();
+      for(const node of [...result.appeals,...result.messages].map(row=>{
+        const item=document.createElement('li');
+        item.textContent=row.status?'Appeal '+row.id+' · '+row.reference+' · '+row.status+(row.decision?' · '+row.decision:''):
+          row.kind+' · '+row.author+' · '+row.content+(row.reply?' · Organizer reply: '+row.reply:'');
+        return item;
+      }))el('message-list').append(node);
+    }catch{if(session===current&&request===pageRequest)el('message-status').textContent='Could not refresh messages.';}
+  };
+  compose.onsubmit=async event=>{
+    event.preventDefault();
+    const current=session;
+    if(!current||compose.inert)return;
+    const kind=el('audience').value;
+    const rawResult=/\[SysMessagesFactory\]|\[BattleReplay\]|['"]arenaUniqueID['"]\s*:|['"]type['"]\s*:\s*['"]BattleResults['"]/i;
+    if(rawResult.test(el('message-body').value)||rawResult.test(el('case-reference').value)){
+      el('message-status').textContent='Remove copied log records. Use the local measurement picker for python.log.';
+      return;
+    }
+    messageRetry??=crypto.randomUUID();
+    compose.inert=true;
+    try{
+      const result=await call('/v1/messages','POST',{eventCode:current.eventCode,kind,retryKey:messageRetry,
+        content:el('message-body').value,...(kind==='appeal'?{reference:el('case-reference').value}:{})},current.token);
+      if(session!==current)return;
+      if(!result.id){el('message-status').textContent='Not filed. '+String(result.declined).replaceAll('_',' ');return;}
+      el('message-status').textContent='Received · '+result.id;
+      messageRetry=null;compose.reset();el('audience').onchange();
+      await el('read-messages').onclick();
+    }catch{if(session===current)el('message-status').textContent='Delivery unconfirmed. Retry without changing the message.';}
+    finally{compose.inert=false;}
+  };
   let categories = [], uploadId, sending = false;
   const replayRecords = new Map();
   const labels = {replay:'Complete replay',personal_score:'Personal score',team_score:'Team score',
@@ -168,7 +223,7 @@ async function start() {
       if (!receipt || receipt.status === 'pending') {
         const response = await fetch('/v1/events/'+current.eventCode+'/'+(replay?'replay-submissions':'screenshot-evidence'),
           {method:'POST',headers,body,signal:AbortSignal.timeout(120000),redirect:'error',credentials:'omit'});
-        if (!response.ok) throw Error('Unconfirmed');
+        if (!response.ok) throw Object.assign(Error('Unconfirmed'),{status:response.status});
         receipt = await response.json();
       }
       if (session !== current || choice !== selected()) return;
@@ -179,21 +234,30 @@ async function start() {
       if (replay) replayRecords.set(choice.gameId,receipt.recordId);
       resetFile();
       el('file-status').textContent = 'Received for organizer review · '+(replay ? receipt.recordId : id);
-    } catch {
-      if (current === session) el('file-status').textContent = 'Delivery unconfirmed. Check the selected category, file type and connection.';
+    } catch (error) {
+      if(current!==session)return;
+      const unavailable=error.name==='TimeoutError'||error.name==='TypeError'||error.status>=500;
+      el('file-status').textContent=choice.id==='replay' && current.discordReplayFallback && unavailable
+        ? 'Delivery unconfirmed. Retry here first to check the receipt. If still unavailable, you can use /submit-replay in the tournament Discord with the same replay. Never attach python.log.'
+        : 'Delivery unconfirmed. Check the selected category, file type and connection.';
     } finally { sending = false; el('evidence').inert = false; }
   };
+  let olderSubmission;
   function clearRecent() {
+    olderSubmission=undefined;
+    el('older-submissions').hidden=true;
     el('recent-list').replaceChildren();
     el('recent-status').textContent = '';
   }
-  el('recent').onclick = async () => {
+  el('recent').onclick=()=>loadRecent();
+  el('older-submissions').onclick=()=>loadRecent(olderSubmission);
+  async function loadRecent(cursor){
     const current = session;
     if (!current || el('recent').disabled) return;
     el('recent').disabled = true;
-    clearRecent();
+    if(!cursor)clearRecent();
     try {
-      const {items} = await call('/v1/my-submissions','POST',{eventCode:current.eventCode},current.token);
+      const {items,before} = await call('/v1/my-submissions','POST',{eventCode:current.eventCode,before:cursor},current.token);
       if (current !== session) return;
       const list = items.slice(0,10).map(item => {
         const row = document.createElement('li');
@@ -217,7 +281,9 @@ async function start() {
         }
         return row;
       });
-      el('recent-list').replaceChildren(...list);
+      olderSubmission=before;
+      el('older-submissions').hidden=!before;
+      el('recent-list').append(...list);
       el('recent-status').textContent = list.length ? 'Your latest submissions across channels.' : 'No submissions yet.';
     } catch {
       if (current === session) el('recent-status').textContent = 'Could not load your submissions. Check your connection.';
@@ -363,9 +429,17 @@ async function start() {
     clearTimeout(timer);
     el('refresh').disabled = true;
     try {
-      const {signedSnapshot} = await call('/v1/events/' + current.eventCode + '/snapshot','GET',undefined,current.token);
+      const {signedSnapshot,replayUploadAvailable} = await call('/v1/events/' + current.eventCode + '/snapshot','GET',undefined,current.token);
       const snapshot = await verifyBrowserUpdate(signedSnapshot,key,current.eventCode,previous);
       if (session !== current) return;
+      if(typeof replayUploadAvailable==='boolean')current.replayUploadAvailable=replayUploadAvailable;
+      const closed=snapshot.event.status==='closed';
+      if(closed)current.replayUploadAvailable=false;
+      el('lookup').parentElement.hidden=!current.replayUploadAvailable;
+      for(const option of el('audience').options)option.disabled=closed&&option.value!=='appeal';
+      if(closed && el('audience').value!=='appeal'){
+        compose.reset();messageRetry=null;el('audience').value='appeal';el('audience').onchange();
+      }
       const policy = snapshot.view?.evidenceRequirements;
       offerEvidence(policy);
       el('receipt').hidden = !current.replayUploadAvailable;
@@ -419,6 +493,7 @@ async function start() {
         const reply = await call('/v1/viewer-sessions','POST',{eventCode,code});
         if (reply.eventCode !== eventCode || !reply.token) throw Error('Invalid session');
         session = reply;
+        el('messages').hidden=!reply.messagesAvailable;
         el('access').hidden = true;
         el('connected').hidden = false;
         await refresh();
@@ -432,6 +507,9 @@ async function start() {
     failures = 0;
     categories = [];
     session = previous = null;
+    messageRetry=null;compose.reset();el('audience').onchange();
+    el('discord-chat').hidden=true;before=undefined;pageRequest++;el('older-messages').hidden=true;
+    el('message-list').replaceChildren();el('message-status').textContent='';
     invalidate();
     games = [];
     replayRecords.clear();
