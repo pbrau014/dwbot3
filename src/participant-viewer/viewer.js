@@ -659,6 +659,7 @@ let localScoreContext = null;
 const firstScoreForm = document.querySelector('#first-log-score-form');
 const firstScoreGame = document.querySelector('#first-log-score-game');
 const firstScoreSend = document.querySelector('#first-log-score-send');
+const scoreSendLabel = firstScoreSend.textContent;
 const firstScoreStatus = document.querySelector('#first-log-score-status');
 let firstScoreDraft = null;
 let firstScoreBusy = false;
@@ -684,6 +685,9 @@ function stopBattleWatch(){
   battleWatch=null; watchedGame=null;
   if(watchBattle)watchBattle.textContent='Watch a folder for this battle';
 }
+if(watchBattle && typeof window.showDirectoryPicker!=='function'){
+  document.querySelector('#watch-battle-help').textContent='This browser does not support folder monitoring. Enter the battle ID, select the local file and choose Find score.';
+}
 if(watchBattle && typeof window.showDirectoryPicker==='function'){
   watchBattle.hidden=false;
   window.addEventListener('pagehide',stopBattleWatch);
@@ -694,8 +698,8 @@ if(watchBattle && typeof window.showDirectoryPicker==='function'){
     const arena=document.querySelector('#first-log-score-arena');
     const arenaId=arena.value.trim();
     const metric=availableScoreGames().find(game=>game.gameId===gameId)?.logScoreMetric;
-    if(!['damage','kills'].includes(metric)||!/^\d{1,40}$/.test(arenaId)){
-      firstScoreStatus.textContent='Choose a scoring game and enter the battle ID first.';return;
+    if(!['damage','kills'].includes(metric)||!/^\d{0,40}$/.test(arenaId)){
+      firstScoreStatus.textContent='Choose a scoring game. Leave Battle ID blank to detect the next battle.';return;
     }
     clearFirstScoreDraft();
     watchedGame={eventCode,gameId,metric};
@@ -705,16 +709,21 @@ if(watchBattle && typeof window.showDirectoryPicker==='function'){
       const directory=await window.showDirectoryPicker({mode:'read'});
       if(watch.signal.aborted)return;
       firstScoreStatus.textContent='Checking python.log locally every 10 seconds. Nothing will be sent automatically.';
-      const values=await waitForBattleMeasurement(directory,arenaId,metric,watch.signal);
+      const values=await waitForBattleMeasurement(directory,arenaId,metric,watch.signal,undefined,true);
       if(!values||watch.signal.aborted||generation!==participantSessionGeneration||eventCode!==currentEvent||
         !renderedSnapshot?.sessionActive||!replayUploadAvailable||arena.value.trim()!==arenaId||gameId!==firstScoreGame.value||
         availableScoreGames().find(game=>game.gameId===gameId)?.logScoreMetric!==metric)return;
-      firstScoreDraft={eventCode,gameId,arenaId,values,id:crypto.randomUUID()};
+      const battle=arenaId||values.arenaId;
+      arena.value=battle;
+      firstScoreDraft={eventCode,gameId,arenaId:battle,values:{[metric]:values[metric]},id:crypto.randomUUID()};
       firstScoreSend.disabled=false;
-      firstScoreStatus.textContent=measurementLabels[metric]+': '+values[metric]+'. Monitoring stopped. Review before sending.';
+      const preview=Object.entries(values).filter(([key])=>Object.hasOwn(measurementLabels,key))
+        .map(([key,value])=>measurementLabels[key]+': '+value).join(' · ');
+      firstScoreStatus.textContent='Battle '+battle+' · '+preview+'. Monitoring stopped. Only '+measurementLabels[metric]+' will be sent. Review before sending.';
       updateEvidenceCloseWarning();
-    }catch{
-      if(!watch.signal.aborted)firstScoreStatus.textContent='Monitoring stopped. Select the local file manually or try again.';
+    }catch(error){
+      if(!watch.signal.aborted)firstScoreStatus.textContent=error.message==='Multiple new battles. Enter the battle ID.'?
+        'Multiple new battles found. Enter the matching battle ID and retry.':'Monitoring stopped. Select the local file manually or try again.';
     }finally{if(battleWatch===watch)stopBattleWatch();}
   };
 }
@@ -722,6 +731,7 @@ const clearFirstScoreDraft = () => {
   stopBattleWatch();
   firstScoreDraft = null;
   firstScoreSend.disabled = true;
+  firstScoreSend.textContent = scoreSendLabel;
   firstScoreStatus.textContent = '';
   updateEvidenceCloseWarning();
 };
@@ -871,6 +881,7 @@ firstScoreForm.addEventListener('submit', async (event) => {
   stopBattleWatch();
   firstScoreDraft = null;
   firstScoreSend.disabled = true;
+  firstScoreSend.textContent = scoreSendLabel;
   const eventCode = currentEvent;
   const gameId = firstScoreGame.value;
   const game = availableScoreGames().find((item) => item.gameId === gameId);
@@ -920,6 +931,7 @@ firstScoreSend.addEventListener('click', async () => {
   }
   firstScoreBusy = true;
   firstScoreSend.disabled = true;
+  firstScoreSend.textContent = 'Sending reviewed value…';
   const scoreFields = [document.querySelector('#first-log-score-file'),document.querySelector('#first-log-score-arena'),firstScoreGame];
   for (const field of scoreFields) field.disabled = true;
   updateEvidenceCloseWarning();
@@ -947,7 +959,8 @@ firstScoreSend.addEventListener('click', async () => {
   } finally {
     firstScoreBusy = false;
     for (const field of scoreFields) field.disabled = false;
-    firstScoreSend.disabled = !firstScoreDraft || !replayUploadAvailable || !renderedSnapshot?.sessionActive;
+    firstScoreSend.textContent = firstScoreDraft === draft ? 'Retry reviewed value' : scoreSendLabel;
+  firstScoreSend.disabled = !firstScoreDraft || !replayUploadAvailable || !renderedSnapshot?.sessionActive;
     updateEvidenceCloseWarning();
   }
 });

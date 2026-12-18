@@ -1,6 +1,7 @@
+import {execFileSync} from 'node:child_process';
 import {DatabaseSync} from 'node:sqlite';
 import {createHash} from 'node:crypto';
-import {mkdir,readdir,readFile} from 'node:fs/promises';
+import {copyFile,mkdir,readdir,readFile} from 'node:fs/promises';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdtemp, rm, writeFile} from 'node:fs/promises';
@@ -85,6 +86,97 @@ for(const mode of ['tunnel','offline']) test(mode+' disables Discord credentials
     assert.ok(checks.every(item=>item.status==='not_applicable'));
     assert.deepEqual(calls.filter(k=>/discord|webhook|network/.test(k)),[]);
   } finally {await app.close();}
+});
+
+import {communicationResume} from '../src/runtime/communication-resume.js';
+
+test('fresh organizer processes cover every mode pair with network and credential guards',async t=>{
+  const {dataDir}=await fixture(t);
+  const sequence='00102031121322330'.split('').map(index=>COMMUNICATION_MODES[index]);
+  assert.equal(new Set(sequence.slice(1).map((mode,i)=>sequence[i]+'-'+mode)).size,16);
+  await writeFile(join(dataDir,'communication-mode.json'),JSON.stringify({version:1,revision:1,mode:sequence[0]}));
+  const source=`
+    import assert from 'node:assert/strict';
+    import {Socket} from 'node:net';
+    const [dataDir,mode,next,revision]=process.argv.slice(1);
+    const attempts=[];
+    const connectSocket=Socket.prototype.connect;
+    Socket.prototype.connect=function(...args){
+      const options=Array.isArray(args[0])?args[0][0]:args[0];
+      if(!['127.0.0.1','::1'].includes(options?.host)){
+        attempts.push('nonlocal socket');throw Error('Nonlocal socket');
+      }
+      return connectSocket.apply(this,args);
+    };
+    const {startLocalServer}=await import('./src/runtime/http-server.js');
+    const {openDatabase}=await import('./src/persistence/database.js');
+    const {communicationPolicy}=await import('./src/domain/communication-mode.js');
+    const connect=${connect.toString()};
+    const opened=openDatabase({dataDir});
+    const store={async has(key){await this.get(key);return false;},async delete(){throw Error("Unexpected delete");},async get(key){if(/discord|webhook/.test(key)&&!communicationPolicy(mode).discord)attempts.push('credential');return null;},async set(){}};
+    const app=await startLocalServer({opened,dataDir,port:0,credentialStore:store,publicationCredentialStore:store,
+      resolveLocalActor:async()=>({role:'administrator',identity:'fixture'}),
+      env:{DWBOT_ENABLE_DISCORD_VIEWER_GATEWAY:'1',DWBOT_ENABLE_DISCORD_REPLAY_INTAKE:'1',DWBOT_TEST_MODE:'1'},
+      fetchImpl:async()=>{attempts.push('network');throw Error('Unexpected request');}});
+    try{
+      const req=await connect(app);
+      const current=await (await req('communication-mode')).json();
+      assert.equal(current.activeMode,mode);
+      assert.equal(current.revision,Number(revision));
+      if(!communicationPolicy(mode).discord)assert.equal((await req('discord-workspace')).status,409);
+      if(!communicationPolicy(mode).tunnel)assert.equal((await req('participant-gateway/verify-route',{})).status,409);
+      if(next){
+        const result=await (await req('communication-mode',{mode:next,revision:current.revision})).json();
+        assert.equal(result.mode,next);
+        if(mode==='offline'&&next!=='offline'){
+          const approved=await (await req('communication-mode',{approveDigest:result.review.digest})).json();
+          assert.equal(approved.review.approved,true);
+        }
+      }
+    }finally{await app.close();opened.close();}
+    assert.deepEqual(attempts,[]);
+  `;
+  for(const [i,mode] of sequence.entries()){
+    execFileSync(process.execPath,['--input-type=module','-e',source,dataDir,mode,sequence[i+1]||'',String(i+1)],
+      {timeout:60000,windowsHide:true,stdio:['ignore','pipe','pipe']});
+  }
+});
+
+test('all sixteen restarts preserve roster, submissions and conversation and reject stale offline review',async t=>{
+  const {dataDir,open}=await fixture(t);
+  const opened=openDatabase({dataDir});
+  try {
+  const {db}=opened;
+  const at=new Date().toISOString();
+  db.prepare("INSERT INTO scoring_rule_sets(rule_set_id,version,source_authority_ref,source_sha256,status) VALUES('rules','test','fixture',?,'draft')").run('a'.repeat(64));
+  db.prepare("INSERT INTO events(event_id,event_code,name,format,timezone,status,rules_version,scoring_rule_set_id,created_at,updated_at) VALUES('e','SYN','Synthetic','pilot','UTC','active','test','rules',?,?)").run(at,at);
+  db.prepare("INSERT INTO participants(participant_id,discord_user_id,display_name,created_at,updated_at,deletion_state) VALUES('p','pilot:e:p','Captain',?,?,'active')").run(at,at);
+  db.prepare("INSERT INTO event_participants(event_id,participant_id,event_role,joined_at) VALUES('e','p','captain',?)").run(at);
+  db.prepare("INSERT INTO submissions(submission_id,event_id,participant_id,idempotency_key,status,received_at) VALUES('s','e','p','synthetic-mode-key','received',?)").run(at);
+  db.prepare("INSERT INTO reader_messages(event_id,participant_id,kind,content,retry_key,created_at) VALUES('e','p','support','Private fixture','fixture-retry-key',?)").run(at);
+  const boot=async mode=>{
+    const current=await open();
+    await current.save({mode,revision:current.active.revision});
+    const settings=await open();
+    assert.equal(settings.active.mode,mode);
+    const resume=()=>communicationResume({opened,settings,publicOrigin:'https://example.test'});
+    let gate=resume();
+    if(gate.held){
+      const actor={role:'administrator',identity:'fixture'};
+      const {review}=await gate.describe();
+      assert.doesNotMatch(JSON.stringify(review),/Private fixture/);
+      await gate.approve(actor,review.digest);
+      db.prepare("UPDATE submissions SET status=CASE status WHEN 'received' THEN 'queued' ELSE 'received' END WHERE submission_id='s'").run();
+      gate=resume();
+      assert.equal(gate.held,true);
+      await assert.rejects(gate.approve(actor,review.digest),{status:409});
+      await gate.approve(actor,(await gate.describe()).review.digest);
+      assert.equal(resume().held,false);
+    }
+    assert.equal(db.prepare("SELECT content FROM reader_messages JOIN submissions USING(event_id,participant_id) JOIN event_participants USING(event_id,participant_id) WHERE submission_id='s'").get().content,'Private fixture');
+  };
+  for(const from of COMMUNICATION_MODES)for(const to of COMMUNICATION_MODES){await boot(from);await boot(to);}
+  } finally {opened.close();}
 });
 
 test('pilot starts without provisioning a guild or publishing to Discord',async t=>{
@@ -217,7 +309,21 @@ test('0107 to 0109 makes a readable backup and preserves the legacy participant 
       prior.exec('COMMIT');
     }
     prior.prepare("INSERT INTO participants(participant_id,discord_user_id,display_name,created_at,updated_at) VALUES('legacy','pilot:legacy:1','Synthetic prior',?,?)").run(at,at);
+    prior.prepare("INSERT INTO scoring_rule_sets(rule_set_id,version,source_authority_ref,source_sha256,status) VALUES('rules','test','fixture',?,'draft')").run('a'.repeat(64));
+    prior.prepare("INSERT INTO events(event_id,event_code,name,format,timezone,status,rules_version,scoring_rule_set_id,created_at,updated_at) VALUES('e','SYN','Synthetic','pilot','UTC','active','test','rules',?,?)").run(at,at);
+    prior.prepare("INSERT INTO participants(participant_id,discord_user_id,display_name,created_at,updated_at,deletion_state) VALUES('p','pilot:e:p','Captain',?,?,'active')").run(at,at);
+    prior.prepare("INSERT INTO event_participants(event_id,participant_id,event_role,joined_at) VALUES('e','p','captain',?)").run(at);
+    prior.prepare("INSERT INTO submissions(submission_id,event_id,participant_id,idempotency_key,status,received_at) VALUES('s','e','p','synthetic-mode-key','received',?)").run(at);
+    prior.prepare("INSERT INTO event_participants(event_id,participant_id,event_role,joined_at) VALUES('e','legacy','captain',?)").run(at);
+    prior.prepare("INSERT INTO score_results(score_result_id,event_id,submission_id,rule_set_id,calculation_version,inputs_sha256,structured_result_json,score_total_microunits,calculated_at) VALUES('result','e','s','rules','fixture',?,'{}',2500000,?)").run('b'.repeat(64),at);
+    prior.prepare("INSERT INTO discord_publications(publication_id,event_id,channel_id,purpose,visibility,source_version,created_at,updated_at) VALUES('pub','e',?,'standings','public',2,?,?)").run('1'.repeat(18),at,at);
+    prior.prepare("INSERT INTO discord_publication_outbox(outbox_id,publication_id,event_id,source_version,idempotency_key,state,next_attempt_at,created_at) VALUES('out','pub','e',2,'fixture-queued','queued',?,?)").run(at,at);
   }finally{prior.close();}
+  function verifyRows(db){
+    assert.equal(db.prepare('SELECT COUNT(*) n FROM event_participants').get().n,2);
+    assert.equal(db.prepare("SELECT score_total_microunits n FROM score_results JOIN submissions USING(submission_id) WHERE submissions.participant_id='p'").get().n,2500000);
+    assert.equal(db.prepare("SELECT COUNT(*) n FROM discord_publication_outbox WHERE state='queued' AND source_version=2 AND attempt_count=0").get().n,1);
+  }
   const mode=JSON.stringify({version:1,mode:'tunnel',revision:4});
   await writeFile(join(dataDir,'communication-mode.json'),mode);
   const opened=openDatabase({dataDir});
@@ -226,9 +332,17 @@ test('0107 to 0109 makes a readable backup and preserves the legacy participant 
     const backup=new DatabaseSync(opened.migrationBackupPath,{readOnly:true});
     try{
       for(const db of [backup,opened.db]){
+        verifyRows(db);
         assert.equal(db.prepare('PRAGMA integrity_check').get().integrity_check,'ok');
         assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(),[]);
         assert.equal(db.prepare("SELECT display_name FROM participants WHERE participant_id='legacy'").get().display_name,'Synthetic prior');
+      }
+      const ledger=db=>db.prepare('SELECT * FROM schema_migrations ORDER BY migration_id').all();
+      assert.equal(ledger(backup).length,107);
+      assert.deepEqual(ledger(opened.db).slice(0,107),ledger(backup));
+      for(const table of ['reader_messages','screenshot_receipt_aliases']){
+        assert.equal(backup.prepare('SELECT COUNT(*) n FROM sqlite_master WHERE type=? AND name=?').get('table',table).n,0);
+        assert.equal(opened.db.prepare('SELECT COUNT(*) n FROM '+table).get().n,0);
       }
       assert.equal(backup.prepare('SELECT MAX(migration_id) AS id FROM schema_migrations').get().id,'0107');
       assert.equal(opened.db.prepare("SELECT COUNT(*) n FROM schema_migrations WHERE migration_id='0109'").get().n,1);
@@ -236,4 +350,23 @@ test('0107 to 0109 makes a readable backup and preserves the legacy participant 
       assert.equal(await readFile(join(dataDir,'communication-mode.json'),'utf8'),mode);
     }finally{backup.close();}
   }finally{opened.close();}
+  const restarted=openDatabase({dataDir});
+  try{
+    assert.ok(!restarted.migrationBackupPath);
+    verifyRows(restarted.db);
+    assert.equal(restarted.db.prepare('SELECT COUNT(*) n FROM schema_migrations').get().n,109);
+    assert.equal(restarted.db.prepare("SELECT COUNT(*) n FROM participants WHERE participant_id='legacy'").get().n,1);
+    assert.equal(await readFile(join(dataDir,'communication-mode.json'),'utf8'),mode);
+  }finally{restarted.close();}
+  const restored=await fixture(t);
+  const restoredDir=restored.dataDir;
+  await mkdir(join(restoredDir,'db'));
+  const restoredPath=join(restoredDir,'db','dwbot.sqlite3');
+  await copyFile(opened.migrationBackupPath,restoredPath);
+  const rollback=new DatabaseSync(restoredPath,{readOnly:true});
+  try{
+    verifyRows(rollback);
+    assert.equal(rollback.prepare('SELECT COUNT(*) n FROM schema_migrations').get().n,107);
+    assert.deepEqual(rollback.prepare('PRAGMA foreign_key_check').all(),[]);
+  }finally{rollback.close();}
 });

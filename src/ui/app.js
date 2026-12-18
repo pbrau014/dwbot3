@@ -3012,6 +3012,26 @@ byId('confirm-participant-gateway-external-check').addEventListener('click', () 
 byId('configure-participant-gateway-route').addEventListener('click', () => { void configureParticipantGatewayRoute(); });
 byId('prepare-participant-tunnel-command').addEventListener('click', () => { void prepareParticipantTunnelCommands(); });
 byId('check-cloudflared-installed').addEventListener('click', () => { void checkCloudflaredAvailability(); });
+byId('discover-tailscale-route').addEventListener('click',async event=>{
+  const button=event.currentTarget, status=byId('tailscale-local-status');
+  button.disabled=true;
+  status.dataset.state='pending';
+  status.textContent='Reading local Tailscale status and Serve settings…';
+  try{
+    const result=await requestJson('/api/setup/participant-gateway/tailscale-discovery');
+    if(!result.suggestedUrl){
+      status.dataset.state='warning';
+      status.textContent='No local MagicDNS address found. Check Tailscale installation and sign-in, or enter the HTTPS address manually.';
+      return;
+    }
+    const field=byId('participant-gateway-public-url');
+    if(!field.value.trim())field.value=result.suggestedUrl;
+    const state=result.routeState==='funnel_configured'?'Funnel configured locally':result.routeState==='serve_only'?'Serve only, public Funnel not confirmed':'Funnel configuration unverified';
+    status.dataset.state='warning';
+    status.textContent=state+' · '+result.suggestedUrl+'. Check the Reader destination and verify outside access before sharing. Existing addresses are preserved.';
+  }catch{status.dataset.state='error';status.textContent='Discovery unavailable. Check the saved Tailscale selection or enter the address manually.';}
+  finally{button.disabled=false;}
+});
 byId('check-tailscale-installed').addEventListener('click', () => { void checkTailscaleAvailability(); });
 byId('copy-participant-tunnel-start').addEventListener('click', () => { void copyParticipantTunnelCommand('start'); });
 byId('copy-participant-tunnel-stop').addEventListener('click', () => { void copyParticipantTunnelCommand('stop'); });

@@ -22,6 +22,11 @@ async function latestMigrationId() {
 
 function makeDirectCommunicationMigrationPending(database) {
   database.db.exec(`
+    DROP INDEX screenshot_pending_match;
+    DROP TABLE screenshot_receipt_aliases;
+    DROP TABLE communication_resume;
+    DROP TABLE reader_result_posts;
+    DROP TABLE reader_messages;
     DROP TABLE replay_parser_claims;
     DROP TABLE replay_staging_claims;
     ALTER TABLE discord_publication_outbox DROP COLUMN reconcile_requested;
@@ -187,6 +192,11 @@ test('creates and verifies a database safety copy before applying pending migrat
         assert.equal(snapshot.prepare("SELECT 1 FROM pragma_table_info('participant_feed_targets') WHERE name='destination_revision_floor'").get(), undefined);
         assert.equal(snapshot.prepare('SELECT MAX(migration_id) AS version FROM schema_migrations').get().version, '0092');
         assert.equal(snapshot.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='replay_staging_claims'").get(), undefined);
+        for (const name of ['reader_messages', 'reader_result_posts', 'communication_resume', 'screenshot_receipt_aliases', 'screenshot_pending_match']) {
+          const sql = 'SELECT type FROM sqlite_master WHERE name = ?';
+          assert.equal(snapshot.prepare(sql).get(name), undefined, name);
+          assert.equal(migrated.db.prepare(sql).get(name)?.type, name === 'screenshot_pending_match' ? 'index' : 'table', name);
+        }
       } finally { snapshot.close(); }
       assert.ok(migrated.db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='direct_comms_outbox'").get());
       assert.ok(migrated.db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='fixture_game_bindings'").get());

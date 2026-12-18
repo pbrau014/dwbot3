@@ -56,10 +56,30 @@ test('economic preview is battle scoped, distinct from Base XP and excluded from
   assert.deepEqual(await extractBattleMeasurements(file([...items,items[0]]),'42'),{damage:10,ship_xp:45,free_xp:3});
   assert.equal(await extractBattleMeasurements(file(items),'41'),null);
   assert.deepEqual(await extractScoreFromLog(file(items),'damage','42'),{damage:10});
+  const folder={getFileHandle:async()=>({getFile:async()=>new File([file(items)],'python.log')})};
+  assert.deepEqual(await waitForBattleMeasurement(folder,'42','damage',new AbortController().signal,undefined,true),
+    {damage:10,credits:0,ship_xp:45,free_xp:3});
 });
 
 import {METRIC_CATALOG} from '../src/scoring/metric-catalog.js';
 import {waitForBattleMeasurement} from '../src/participant-viewer/log-score-extract.js';
+
+test('automatic collection skips existing battles, handles rotation, and never guesses between new results',async()=>{
+  const monitor=async(...versions)=>{
+    const controller=new AbortController();
+    const folder={getFileHandle:async()=>({getFile:async()=>{
+      const content=versions.shift();
+      if(content===undefined)throw new Error('Unexpected poll');
+      if(content===null)throw new DOMException('rotation','NotFoundError');
+      return new File([content],'python.log');
+    }})};
+    return waitForBattleMeasurement(folder,'','kills',controller.signal,async()=>{});
+  };
+  const old=line(42,9), next=line('18446744073709551601',0);
+  assert.deepEqual(await monitor(old,null,next.slice(0,-5),next),{arenaId:'18446744073709551601',kills:0});
+  await assert.rejects(monitor(old,next+line(44,1)),/Multiple new battles/);
+  await assert.rejects(monitor(old,line(44,1)+line(44,2)),/Conflicting/);
+});
 
 test('installed Reader watches only python.log and returns only the selected metric until cancelled',async()=>{
   const stop=new AbortController();

@@ -66,6 +66,8 @@
       <label>Battle ID<input id="arena" inputmode="numeric" pattern="[0-9]{1,40}" required></label>
       <label>Local python.log or replay<input id="file" type="file" accept=".log,.wowsreplay" required></label>
       <button>Preview locally</button>
+      <button type="button" id="watch-log" hidden>Watch a folder for this battle</button>
+      <p id="watch-help" hidden>Leave Battle ID blank to watch for a new result. Keep this page open. Monitoring stops at preview and never sends automatically.</p>
       <output id="preview"></output>
       <button type="button" id="submit-score" disabled>Send reviewed value</button>
     </form>

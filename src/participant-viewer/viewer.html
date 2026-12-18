@@ -133,7 +133,7 @@
           </select></label>
           <label id="direct-reference" hidden>Result reference<input name="reference" maxlength="100"></label>
           <label>Message (game details only)<textarea name="content" maxlength="1200" required></textarea></label>
-          <button>Send message</button>
+          <button type="submit">Send message</button>
         </form>
         <p id="direct-status" role="status"></p>
         <button id="direct-history" type="button">Refresh my submissions</button>
@@ -255,7 +255,7 @@
             <label>Local battle log or replay <input id="first-log-score-file" type="file" accept=".log,.wowsreplay" required></label>
             <button type="submit">Find score</button>
             <button id="watch-battle-log" type="button" hidden>Watch a folder for this battle</button>
-            <p>Folder monitoring reads only python.log locally while this Reader is open. Review the measurement before sending.</p>
+            <p id="watch-battle-help">Leave Battle ID blank and start monitoring before playing to detect the next result. For an earlier battle, enter its ID. Monitoring reads only python.log locally while this Reader is open. Review the measurement before sending.</p>
             <button id="first-log-score-send" type="button" disabled>Send reviewed value</button>
             <p id="first-log-score-status" role="status"></p>
           </form>

@@ -25,11 +25,14 @@ export async function extractScoreFromLog(file, metric, arenaId) {
   return scanMeasurements(file, arenaId, [metric]);
 }
 
+const discoverBattle=Symbol('local battle discovery');
+
 // Session-only folder access. Never enumerate entries or send file data.
 export async function waitForBattleMeasurement(directory,arenaId,metric,signal,
-  pause=()=>new Promise(resolve=>setTimeout(resolve,10000))) {
-  if(!['damage','kills'].includes(metric)||typeof arenaId!=='string'||!/^\d{1,40}$/.test(arenaId))
+  pause=()=>new Promise(resolve=>setTimeout(resolve,10000)),preview=false) {
+  if(!['damage','kills'].includes(metric)||typeof arenaId!=='string'||!/^\d{0,40}$/.test(arenaId))
     throw new Error('Invalid battle selection');
+  let baseline;
   while(!signal.aborted){
     try{
       const handle=await directory.getFileHandle('python.log');
@@ -37,10 +40,24 @@ export async function waitForBattleMeasurement(directory,arenaId,metric,signal,
       const file=await handle.getFile();
       if(signal.aborted)return null;
       if(file.name!=='python.log')throw new Error('Unexpected log file');
-      if(file.size){
-        const values=await extractScoreFromLog(file,metric,arenaId);
+      if(arenaId===''){
+        const seen=file.size?await scanMeasurements(file,discoverBattle,[metric]):new Map();
         if(signal.aborted)return null;
-        if(values && Object.hasOwn(values,metric))return {[metric]:values[metric]};
+        baseline??=new Set(seen.keys());
+        const fresh=[...seen.keys()].filter(id=>!baseline.has(id));
+        if(fresh.length>1)throw new Error('Multiple new battles. Enter the battle ID.');
+        if(fresh.length===1){
+          const id=fresh[0],value=seen.get(id);
+          if(value===null)throw new Error('Conflicting battle results.');
+          const scores=preview?await extractBattleMeasurements(file,id):{[metric]:value};
+          if(signal.aborted)return null;
+          if(scores?.[metric]!==value)throw new Error('Battle changed during preview');
+          return {arenaId:id,...scores};
+        }
+      }else if(file.size){
+        const values=preview?await extractBattleMeasurements(file,arenaId):await extractScoreFromLog(file,metric,arenaId);
+        if(signal.aborted)return null;
+        if(values && Object.hasOwn(values,metric))return preview?values:{[metric]:values[metric]};
       }
     }catch(error){
       if(signal.aborted)return null;
@@ -57,12 +74,13 @@ export async function extractBattleMeasurements(file, arenaId) {
 }
 
 async function scanMeasurements(file, arenaId, metrics) {
-  if (typeof arenaId !== 'string' || !/^[0-9]{1,40}$/.test(arenaId)) return null;
+  const discovering=arenaId===discoverBattle;
+  if (!discovering && (typeof arenaId !== 'string' || !/^[0-9]{1,40}$/.test(arenaId))) return null;
   if (typeof file?.name !== 'string' || !/^python(?:_[0-9]+)?\.log$/i.test(file.name) || !Number.isSafeInteger(file.size) ||
       file.size < 1 || file.size > 16 * 1024 * 1024 || typeof file.stream !== 'function') {
     throw new Error('Choose a nonempty Python log (python.log or a rotated copy) no larger than 16 MiB.');
   }
-  let result = null;
+  let result = discovering?new Map():null;
   const markerBytes = new TextEncoder().encode(RESULT_MARKER);
   const markerPrefix = new Uint8Array(markerBytes.length);
   for (let i = 1, prefix = 0; i < markerBytes.length; i += 1) {
@@ -81,6 +99,11 @@ async function scanMeasurements(file, arenaId, metrics) {
     for (const metric of metrics) {
       const score = extractBattleScore(RESULT_MARKER + suffix, metric, arenaId);
       if (!score) continue;
+      if(discovering){
+        const id=score.arenaId;
+        result.set(id,result.has(id)&&result.get(id)!==score[metric]?null:score[metric]);
+        continue;
+      }
       if (result && Object.keys(score).some(id => Object.hasOwn(result,id) && result[id] !== score[id]))
         throw new Error('The battle log contains conflicting scores for this battle.');
       result = { ...result, ...score };
@@ -116,7 +139,7 @@ async function scanMeasurements(file, arenaId, metrics) {
 /** Scan a local result line without decoding or copying unrelated values into a result. */
 export function extractBattleScore(line, metric, arenaId) {
   if (typeof metric !== 'string' || (metric !== 'economy' && !Object.hasOwn(FIELDS, metric)) ||
-      typeof arenaId !== 'string' || !/^[0-9]{1,40}$/.test(arenaId) ||
+      (arenaId!==discoverBattle && (typeof arenaId !== 'string' || !/^[0-9]{1,40}$/.test(arenaId))) ||
       typeof line !== 'string' || line.length > MAX_LINE) return null;
   const marker = line.indexOf(RESULT_MARKER);
   if (marker < 0) return null;
@@ -198,6 +221,7 @@ export function extractBattleScore(line, metric, arenaId) {
   }
   const raw = /^([0-9]+)L?$/.exec(values.get(FIELDS[metric]) || '');
   const value = raw ? Number(raw[1]) : NaN;
+  if(arenaId===discoverBattle && arena && Number.isSafeInteger(value))return {arenaId:arena[1]||arena[2],[metric]:value};
   return (arena?.[1] || arena?.[2]) === arenaId && Number.isSafeInteger(value) ? { [metric]: value } : null;
 }
 

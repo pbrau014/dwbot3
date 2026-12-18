@@ -130,6 +130,29 @@ test('shows the shared runtime notice on both organizer setup formats', async ()
   }
 });
 
+test('changed synchronization review reloads in place without repeating approval',async()=>{
+  const previous=globalThis.document;
+  globalThis.document={createElement:tag=>new Element(tag)};
+  try{
+    const state={activeMode:'offline',mode:'hybrid',revision:3,restartRequired:true,
+      review:{digest:'old',events:[],targets:[],origin:null}};
+    const calls=[];
+    const panel=communicationControl(async(path,options)=>{
+      calls.push(options?.method||'GET');
+      if(options?.method==='POST')throw Error('changed');
+      return {...state,review:{...state.review,digest:'new',origin:'https://example.test'}};
+    },state);
+    const region=panel.children.at(-1);
+    const button=region.children.at(-1);
+    await button.onclick();
+    assert.equal(button.textContent,'Reload synchronization review');
+    await button.onclick();
+    assert.deepEqual(calls,['POST','GET']);
+    assert.equal(region.children.at(-1).disabled,true);
+    assert.equal(region.children.length,3);
+  }finally{globalThis.document=previous;}
+});
+
 test('offline synchronization requires review of both the Reader and each queued publication',async()=>{
   const previous=globalThis.document;
   globalThis.document={createElement:tag=>new Element(tag)};

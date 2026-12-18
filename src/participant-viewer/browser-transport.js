@@ -16,13 +16,56 @@ async function start() {
   const report = text => { el('status').textContent = text; };
   let session, previous, key;
   let draft, games = [], generation = 0;
+  const watchButton=el('watch-log');
+  let watch;
+  function stopWatching(){
+    watch?.abort();
+    watch=null;
+    watchButton.textContent='Watch a folder for this battle';
+  }
   function invalidate() {
+    stopWatching();
+    el('submit-score').textContent='Send reviewed value';
     generation++;
     draft = null;
     el('submit-score').disabled = true;
     el('preview').textContent = '';
   }
   el('measurement').oninput = invalidate;
+  if(typeof window.showDirectoryPicker==='function'){
+    watchButton.hidden=el('watch-help').hidden=false;
+    watchButton.onclick=async()=>{
+      if(watch){invalidate();return;}
+      const game=games.find(item=>item.gameId===el('game').value);
+      const id=el('arena').value.trim();
+      if(!session?.replayUploadAvailable||!game||!/^\d{0,40}$/.test(id)){
+        el('preview').textContent='Choose a game and check the battle ID.';
+        return;
+      }
+      invalidate();
+      const controller=watch=new AbortController();
+      watchButton.textContent='Stop monitoring';
+      try{
+        const dir=await window.showDirectoryPicker({mode:'read'});
+        if(controller.signal.aborted)return;
+        const {waitForBattleMeasurement,measurementLabels}=await import('/reader-log.js');
+        if(controller.signal.aborted)return;
+        el('preview').textContent='Checking python.log locally every 10 seconds.';
+        const metric=game.logScoreMetric;
+        const values=await waitForBattleMeasurement(dir,id,metric,controller.signal,undefined,true);
+        if(!values||controller.signal.aborted||!session?.replayUploadAvailable)return;
+        const arenaId=id||values.arenaId;
+        el('arena').value=arenaId;
+        draft={eventCode:session.eventCode,gameId:game.gameId,arenaId,metric,value:values[metric],submissionId:crypto.randomUUID()};
+        el('preview').textContent='Battle '+arenaId+' · '+Object.entries(values).filter(([key])=>Object.hasOwn(measurementLabels,key))
+          .map(([key,value])=>measurementLabels[key]+' '+value).join(' · ')+'. Review before sending. Only '+measurementLabels[metric]+' will be sent.';
+        el('submit-score').disabled=false;
+      }catch(error){
+        if(!controller.signal.aborted)el('preview').textContent=error.message==='Multiple new battles. Enter the battle ID.'?
+          'Multiple new battles. Enter the matching battle ID.':'Monitoring stopped. Choose the local file manually or try again.';
+      }finally{if(watch===controller)stopWatching();}
+    };
+  }
   el('measurement').onsubmit = async event => {
     event.preventDefault();
     invalidate();
@@ -49,7 +92,8 @@ async function start() {
   };
   el('submit-score').onclick = async () => {
     const pending = draft;
-    if (!pending || !session || el('submit-score').disabled) return;
+    if (!pending || !session?.replayUploadAvailable || el('submit-score').disabled) return;
+    el('submit-score').textContent='Sending reviewed value…';
     el('submit-score').disabled = true;
     try {
       setReference(pending.submissionId);
@@ -61,6 +105,7 @@ async function start() {
       el('preview').textContent = 'Received for review · ' + receipt.submissionId;
     } catch {
       if (draft === pending) {
+        el('submit-score').textContent='Retry reviewed value';
         el('submit-score').disabled = false;
         report('Delivery unconfirmed. Retry with the same reference or contact the organizer.');
       }
@@ -453,6 +498,7 @@ async function start() {
         el('game').replaceChildren(...games.map(game =>
           new Option('Round ' + game.roundNumber + ' · Game ' + game.gameNumber,game.gameId)));
       }
+      if(!current.replayUploadAvailable)invalidate();
       el('measurement').hidden = !games.length || !current.replayUploadAvailable;
       previous = signedSnapshot;
       failures = 0;
@@ -463,6 +509,7 @@ async function start() {
         return item;
       }));
       report(current.eventCode + ' · Verified update ' + signedSnapshot.updateSequence +
+        (closed?' · Event closed. View history or file an eligible appeal.':'') +
         (snapshot.standings.length ? '' : ' · No standings published yet.'));
     } catch (error) {
       if (session !== current) return;
@@ -472,7 +519,9 @@ async function start() {
         return;
       }
       failures++;
-      report('Unable to verify a new update. Previous results may be stale. Retrying automatically.');
+      const delay=Math.min(60,5*2**(failures-1));
+      report('Unable to verify a new update. '+(previous?'Showing the last verified results. ':'No verified results yet. ')+
+        'Retrying automatically in '+delay+' seconds.');
     } finally {
       el('refresh').disabled = false;
       if (session === current) timer = setTimeout(refresh, failures ? Math.min(60000,5000 * 2 ** (failures-1)) : 25000);

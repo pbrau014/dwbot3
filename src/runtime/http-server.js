@@ -2276,7 +2276,7 @@ export async function startLocalServer(options = {}) {
         return;
       }
 
-      if (url.pathname === '/api/setup/participant-gateway/tailscale-availability' && request.method === 'GET') {
+      if (['/api/setup/participant-gateway/tailscale-availability','/api/setup/participant-gateway/tailscale-discovery'].includes(url.pathname) && request.method === 'GET') {
         if ([...url.searchParams.keys()].length > 0) { sendJson(response, 400, { error: 'invalid_tailscale_availability_request' }); return; }
         const access = await resolveApiActor({ options, request, expectedOrigin, sessionEstablished, sessionToken,
           operation: 'manage-organizer-setup', details: { operation: 'check-tailscale-local-executable' } });
@@ -2286,11 +2286,14 @@ export async function startLocalServer(options = {}) {
           if (saved?.draft?.answers?.managed_tunnel_provider?.choiceId !== 'tailscale_funnel') {
             sendJson(response, 409, { error: 'select_tailscale_funnel_for_local_check' }); return;
           }
-          const result = await checkTailscaleAvailability();
+          const discover=url.pathname.endsWith('/tailscale-discovery');
+          const result = await checkTailscaleAvailability({discover});
           const status = ['installed', 'not_found', 'unavailable'].includes(result?.status) ? result.status : 'unavailable';
           await apiServices.adminAuditHistory.append({ actor: access.actor, action: 'participant.gateway_tunnel.tailscale_cli_check',
             targetType: 'participant_gateway', targetId: 'owner_gateway', after: { provider: 'tailscale_funnel', status } });
-          sendJson(response, 200, { provider: 'tailscale_funnel', status, activationMode: 'dwbot_controlled' });
+          const route=discover&&status==='installed'&&result.suggestedUrl?
+            {suggestedUrl:result.suggestedUrl,routeState:result.routeState}:{};
+          sendJson(response, 200, { provider: 'tailscale_funnel', status, activationMode: 'dwbot_controlled',...route });
         } catch {
           sendJson(response, 503, { error: 'tailscale_local_check_unavailable' });
         }

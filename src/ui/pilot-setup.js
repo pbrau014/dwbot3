@@ -168,7 +168,8 @@ export function communicationControl(request, initial) {
       if(!before){inbox.replaceChildren();shown.clear();}
       moreInbox.hidden=!data.before;
       moreInbox.onclick=()=>readInbox(data.before);
-      if(!data.messages.length)inbox.textContent='No Reader messages.';
+      moreInbox.textContent='Older Reader messages';
+      if(!data.messages.length&&!before)inbox.textContent='No Reader messages.';
       for(const row of data.messages){
         if(shown.has(row.id))continue;
         shown.add(row.id);
@@ -219,7 +220,17 @@ export function communicationControl(request, initial) {
         accept.disabled=true;
         for(const input of checks)input.disabled=true;
         try{paint(await request('/api/setup/communication-mode',{method:'POST',body:JSON.stringify({approveDigest:digest})}));}
-        catch{message.textContent='Approval not confirmed. Reopen settings and review the current revisions.';}
+        catch{
+          message.textContent='Approval not confirmed. Reload the current destinations and review them again.';
+          accept.textContent='Reload synchronization review';
+          accept.disabled=false;
+          accept.onclick=async()=>{
+            if(accept.disabled)return;
+            accept.disabled=true;
+            try{paint(await request('/api/setup/communication-mode'));}
+            catch{message.textContent='Could not reload. Check the organizer connection and try again.';accept.disabled=false;}
+          };
+        }
       };
       review.append(summary);
       const checks=[];
@@ -236,6 +247,10 @@ export function communicationControl(request, initial) {
     }
     select.value = state.mode;
     select.disabled = save.disabled = false;
+    if(state.review?.approved){
+      message.textContent='Still offline. Restart DWBot to reconnect in '+modes.get(state.mode)+' mode. Changed results or destinations require another review.';
+      return;
+    }
     if(state.review&&!state.review.approved){message.textContent='Offline until you review and approve synchronization.';return;}
     message.textContent = 'Active mode: ' + modes.get(state.activeMode) + '. ' +
       (state.restartRequired ? 'Restart DWBot to apply ' + modes.get(state.mode) + '. Current connections remain active until restart.'

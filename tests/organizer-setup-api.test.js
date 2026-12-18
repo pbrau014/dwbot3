@@ -528,10 +528,15 @@ test('Tailscale local executable check is protected and only reports availabilit
     assert.equal(found.status, 200);
     assert.deepEqual(await found.json(), { provider: 'tailscale_funnel', status: 'installed', activationMode: 'dwbot_controlled' });
     assert.deepEqual(checks, ['called']);
+    const blocked=await fetch(app.origin+'/api/setup/participant-gateway/tailscale-discovery');
+    assert.ok([401,403].includes(blocked.status));
+    const discovery=await fetch(app.origin+'/api/setup/participant-gateway/tailscale-discovery',{headers:headers(app, sessionToken)});
+    assert.deepEqual(await discovery.json(),{provider:'tailscale_funnel',status:'installed',activationMode:'dwbot_controlled',
+      suggestedUrl:'https://reader.demo.ts.net',routeState:'serve_only'});
     const audit = opened.db.prepare("SELECT redacted_after_json FROM admin_audit_events WHERE action = 'participant.gateway_tunnel.tailscale_cli_check'").get();
     assert.ok(audit);
     assert.equal(JSON.stringify(audit).includes('C:\\\\Program Files'), false);
-  }, undefined, { tailscaleAvailabilityCheck: async () => { checks.push('called'); return { status: 'installed', path: 'C:\\\\Program Files\\\\Tailscale\\\\tailscale.exe' }; } });
+  }, undefined, { tailscaleAvailabilityCheck: async ({discover}) => { if(discover)return {status:'installed',suggestedUrl:'https://reader.demo.ts.net',routeState:'serve_only',private:'hidden'}; checks.push('called'); return { status: 'installed', path: 'C:\\\\Program Files\\\\Tailscale\\\\tailscale.exe' }; } });
 });
 
 test('manual forwarding preflight and guidance remain non-invasive until configured', async () => {

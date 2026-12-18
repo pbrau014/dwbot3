@@ -236,6 +236,25 @@ test('opt-in replay dispatch binds the participant and rejects unauthorized bodi
   assert.equal(revokedDuringRead.status, 401);
 });
 
+test('interrupted body retries safely and expiry during transfer prevents admission',async()=>{
+  const accepted=[];
+  const {gateway,advance}=fixture({acceptReplaySubmission:async({submissionId,readReplayPackage})=>{
+    await readReplayPackage(1024);
+    accepted.push(submissionId);
+    return {status:202,body:{}};
+  }});
+  const invite=await gateway.issueInvite({actor:{role:'administrator',identity:'owner'},eventId:'event-1',participantId:'player-1'});
+  const session=gateway.exchangeViewerCode({eventCode:invite.eventCode,code:invite.code});
+  const send=(id,readReplayPackage)=>gateway.dispatch({method:'POST',pathname:'/v1/events/YOLO-1/replay-submissions',
+    headers:{authorization:'Bearer '+session.token,'x-dwbot-idempotency-key':id},readReplayPackage});
+  const id='synthetic-transfer-01';
+  assert.ok((await send(id,async()=>{throw new Error('interrupted');})).status>=400);
+  assert.equal(accepted.length,0);
+  assert.equal((await send(id,async()=>Buffer.from('synthetic'))).status,202);
+  assert.equal((await send('synthetic-transfer-02',async()=>{advance(5*3600000);return Buffer.from('expired');})).status,401);
+  assert.deepEqual(accepted,[id]);
+});
+
 test('gateway HTTP dispatch completes viewer-code exchange and current snapshot refresh', async () => {
   const { gateway } = fixture();
   const invite = await gateway.issueInvite({ actor: { role: 'administrator', identity: 'owner' }, eventId: 'event-1', participantId: 'player-1' });
@@ -430,13 +449,16 @@ test('browser-only Reader registers, redeems, verifies signed standings, rejects
         sha256:createHash('sha256').update(bytes.subarray(12+bytes.readUInt32BE(8))).digest('hex')};
       return {status:503,body:{error:'lost_response'}};
     }
+    scoreAttempts.push(request.submissionId);
     received = JSON.parse(bytes.subarray(12).toString());
+    if(scoreAttempts.length===1)return {status:503,body:{error:'lost_response'}};
     return {status:202,body:{status:'score_received',submissionId:request.submissionId,
       gameId:request.gameId,scoreMetrics:received.scoreMetrics}};
   },signer:{sign:snapshot =>
     createSignedPublicSnapshot(snapshot,{privateKey,keyId,updateSequence:++sequence})}});
   const server = await startParticipantReadOnlyGatewayServer({gateway});
   t.after(() => server.close());
+  const scoreAttempts=[];
   const foreign = await fetch(server.baseUrl+'/v1/registration-requests',{method:'POST',
     headers:{origin:'https://foreign.example','x-dwbot-reader':'1','content-type':'application/json'},body:'{}'});
   assert.equal(foreign.status,403);
@@ -463,7 +485,7 @@ test('browser-only Reader registers, redeems, verifies signed standings, rejects
         ...(req.method==='POST'?{body:req,duplex:'half'}:{})});
       let content = await response.text();
       if (req.url === '/reader') content += '<script async src="/hold.js"></script>';
-      if (req.url === '/reader.js') content += '\n' + drive.toString() + '\ndrive().catch(e=>document.getElementById("status").textContent=e.name).finally(()=>fetch("/finished"));';
+      if (req.url === '/reader.js') content = 'window.showDirectoryPicker=async()=>window.testDirectory;\n'+content+ '\n' + drive.toString() + '\ndrive().catch(e=>document.getElementById("status").textContent=e.name).finally(()=>fetch("/finished"));';
       if (req.url.endsWith('/snapshot') && sequence === 2) {
         const body = JSON.parse(content);
         body.signedSnapshot.snapshot.sourceVersion++;
@@ -496,10 +518,17 @@ test('browser-only Reader registers, redeems, verifies signed standings, rejects
     if(!el('message-list').textContent.includes('Previous round')||!el('older-messages').hidden)return;
     const transfer = new DataTransfer();
     transfer.items.add(new File(["private-machine\n[SysMessagesFactory] Got message: {'type':'BattleResults','data':{'arenaUniqueID':42,'damage':300,'economicCurrency':[{'subtype':'exp','amount':72}],'account':'private-name'}}"],'python.log'));
+    const selectedLog=transfer.files[0];
     el('file').files=transfer.files;
     el('arena').value='42';
     await el('measurement').onsubmit({preventDefault(){}});
     if (!el('preview').textContent.includes('Ship XP 72')) return;
+    window.testDirectory={getFileHandle:async()=>({getFile:async()=>selectedLog})};
+    if(!el('watch-log').getClientRects().length)return;
+    await el('watch-log').onclick();
+    if(!el('preview').textContent.includes('Ship XP 72')||!el('preview').textContent.includes('Only Damage'))return;
+    await el('submit-score').onclick();
+    if(el('submit-score').disabled||el('submit-score').textContent!=='Retry reviewed value')return;
     await el('submit-score').onclick();
     if (!el('preview').textContent.includes('Received for review')) return;
     await el('receipt').onsubmit({preventDefault(){}});
@@ -548,6 +577,8 @@ test('browser-only Reader registers, redeems, verifies signed standings, rejects
     '--dump-dom','http://127.0.0.1:'+proxy.address().port+'/reader#key='+encodeURIComponent(publicDer.toString('base64')),
   ],{timeout:30000,windowsHide:true});
   assert.deepEqual(sent,[{kind:'support',author:'Self',content:'Can you review round one?'}]);
+  assert.equal(scoreAttempts.length,2);
+  assert.ok(scoreAttempts[0] && scoreAttempts[0]===scoreAttempts[1]);
   assert.equal(uploads,1);
   assert.deepEqual(correction,{fieldName:'kills',correctedValue:0});
   assert.ok(stdout.includes('data-test="passed"'),stdout.match(/id="status"[^>]*>([^<]+)/)?.[1] || 'Reader did not start');
@@ -569,4 +600,102 @@ test('manual Discord replay fallback is opt-in and keeps legacy exchanges unchan
     assert.equal(response.status,201);
     assert.equal(response.body.discordReplayFallback,browser&&eligible?true:undefined);
   }
+});
+
+test('installed Reader detects a new battle locally and waits for participant confirmation',{skip:!browser},async t=>{
+  const delivered=[],outbound=[];
+  const {gateway}=fixture({registration:true,acceptReplaySubmission:async request=>{
+    const data=JSON.parse((await request.readReplayPackage(4096)).subarray(12).toString());
+    delivered.push(data);
+    return {status:202,body:{status:'score_received',submissionId:request.submissionId,
+      gameId:request.gameId,receivedAt:new Date().toISOString(),scoreMetrics:data.scoreMetrics}};
+  }});
+  const server=await startParticipantReadOnlyGatewayServer({gateway});
+  t.after(()=>server.close());
+  const viewer=await startParticipantViewer({gatewayUrl:'https://reader.example.test',eventCode:'YOLO-1',
+    fetchImpl:(url,init)=>{
+      if(new URL(url).pathname==='/v1/measurements')outbound.push(JSON.parse(init.body));
+      return fetch(server.baseUrl+new URL(url).pathname,init);
+    }});
+  t.after(()=>viewer.close());
+  const invite=await gateway.issueInvite({actor:{role:'administrator',identity:'fixture'},eventId:'event-1',participantId:'player-1'});
+  const finished=Promise.withResolvers();
+  let premature=false,lost=false;
+  async function driveInstalled(){
+    const el=id=>document.getElementById(id);
+    const wait=async(predicate,stage)=>{
+      for(let i=0;i<200;i++){if(predicate())return;await new Promise(resolve=>setTimeout(resolve,25));}
+      throw Error(stage);
+    };
+    await new Promise(resolve=>setTimeout(resolve,250));
+    el('event-code').value='YOLO-1';
+    el('viewer-code').value=await (await fetch('/invite')).text();
+    el('viewer-code').form.dispatchEvent(new Event('submit',{cancelable:true}));
+    await wait(()=>el('first-log-score-game').options.length>1,'exchange');
+    const select=el('first-log-score-game');
+    select.value='game';select.dispatchEvent(new Event('change'));
+    el('first-log-score-arena').value='';
+    el('reader-tab-submissions').click();
+    await wait(()=>el('watch-battle-log').getClientRects().length>0,'visible');
+    el('watch-battle-log').click();
+    await wait(()=>!el('first-log-score-send').disabled,'draft');
+    if(el('first-log-score-arena').value!=='42'||el('first-log-score-send').disabled)throw Error('preview');
+    const preview=el('first-log-score-status').textContent;
+    if(!preview.includes('Ship XP: 81')||!preview.includes('Credits: 0')||preview.includes('private-sentinel'))throw Error('local preview');
+    const send=el('first-log-score-send');
+    if(!send.getClientRects().length)throw Error('hidden send');
+    await fetch('/confirm');
+    send.click();
+    if(!send.disabled)throw Error('double send');
+    await wait(()=>el('first-log-score-status').textContent.includes('Delivery was not confirmed'),'uncertain');
+    if(send.textContent!=='Retry reviewed value')throw Error('retry label');
+    send.click();
+    await wait(()=>el('first-log-score-status').textContent.includes('Score received'),'receipt');
+    document.body.dataset.helper='passed';
+  }
+  function installPicker(){
+    let reads=0;
+    const delay=window.setTimeout;
+    window.setTimeout=(fn,ms,...rest)=>delay(fn,ms===10000?15:ms,...rest);
+    window.showDirectoryPicker=async()=>({getFileHandle:async name=>({getFile:async()=>{
+      const id=reads++?42:41;
+      return new File(["private-sentinel\n[SysMessagesFactory] Got message: {'type':'BattleResults','data':{'arenaUniqueID':"+id+",'damage':321,'economicCurrency':[{'subtype':'exp','amount':81},{'subtype':'credits','amount':0}],'account':'private-sentinel'}}\n"],name);
+    }})});
+  }
+  const proxy=createServer(async(req,res)=>{
+    try{
+      if(req.url==='/wait.js'){await finished.promise;res.writeHead(200,{'content-type':'text/javascript'}).end();return;}
+      if(req.url==='/invite'){res.end(invite.code);return;}
+      if(req.url==='/confirm'){premature=delivered.length>0;res.end();return;}
+      if(req.url==='/done'){finished.resolve();res.end();return;}
+      const headers={...req.headers};delete headers.host;delete headers['accept-encoding'];
+      if(headers.origin)headers.origin=viewer.origin;
+      const response=await fetch(viewer.origin+req.url,{method:req.method,headers,...(req.method==='POST'?{body:req,duplex:'half'}:{})});
+      let body=await response.text();
+      if(req.url==='/api/replay-submissions'&&response.ok&&!lost){
+        lost=true;res.writeHead(503,{'content-type':'application/json'}).end('{}');return;
+      }
+      if(req.url==='/viewer')body+='<script async src="/wait.js"></script>';
+      if(req.url==='/viewer.js')body='('+installPicker.toString()+')();\n'+body+'\n('+driveInstalled.toString()+')().catch(e=>document.body.dataset.helper=e.message).finally(()=>fetch("/done"));';
+      res.writeHead(response.status,{'content-type':response.headers.get('content-type')||'text/plain'}).end(body);
+    }catch{res.writeHead(500).end();}
+  });
+  await new Promise(resolve=>proxy.listen(0,'127.0.0.1',resolve));
+  t.after(()=>{finished.resolve();proxy.close();});
+  const profile=await mkdtemp(join(tmpdir(),'dwbot-installed-test-'));
+  t.after(()=>rm(profile,{recursive:true,force:true,maxRetries:5}));
+  const url='http://127.0.0.1:'+proxy.address().port+'/viewer';
+  const launch=new URL(viewer.launchUrl).hash;
+  const {stdout}=await promisify(execFile)(browser,['--headless','--disable-background-networking','--no-first-run',
+    '--disable-component-update','--disable-sync','--disable-extensions','--disable-gpu','--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1',
+    '--user-data-dir='+profile,'--dump-dom',url+launch],{timeout:25000,windowsHide:true}).catch(()=>{throw Error('Reader browser did not finish');});
+  assert.equal(stdout.match(/data-helper="([^"]*)"/)?.[1],'passed');
+  assert.equal(premature,false);
+  assert.equal(lost,true);
+  assert.equal(delivered.length,2);
+  assert.equal(outbound.length,2);
+  assert.deepEqual(outbound[1],outbound[0]);
+  assert.deepEqual(outbound[0],{eventCode:'YOLO-1',submissionId:outbound[0].submissionId,gameId:'game',arenaId:'42',metric:'damage',value:321});
+  assert.deepEqual(delivered[0].scoreMetrics,{damage:321});
+  assert.doesNotMatch(JSON.stringify(delivered),/private-sentinel|python\.log/);
 });

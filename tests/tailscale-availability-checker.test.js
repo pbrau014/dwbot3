@@ -49,3 +49,29 @@ test('Tailscale CLI availability check rejects unrelated command paths', async (
   });
   assert.deepEqual(await check(), { status: 'unavailable' });
 });
+
+test('opt-in discovery exposes only the local DNS suggestion and matching HTTPS route state',async()=>{
+  const host='reader.demo.ts.net', route=host+':443';
+  const state={BackendState:'Running',Self:{Online:true,DNSName:host+'.'},Peer:{private:'not returned'}};
+  const serve={TCP:{443:{HTTPS:true}},Web:{[route]:{Handlers:{'/':{Proxy:'http://127.0.0.1:9000'}}}},AllowFunnel:{[route]:true}};
+  const calls=[];
+  const check=createTailscaleAvailabilityChecker({
+    programFilesRoots:['C:/Program Files'],execFileImpl:(exe,args,opts,cb)=>{
+      calls.push(args.join(' '));
+      if(args[0]==='tailscale.exe')return cb(null,'C:/Program Files/Tailscale/tailscale.exe');
+      assert.match(exe,/Program Files/);
+      cb(null,JSON.stringify(args[0]==='serve'?serve:state));
+    }
+  });
+  assert.deepEqual(await check({discover:true}),{status:'installed',suggestedUrl:'https://'+host,routeState:'funnel_configured'});
+  assert.deepEqual(calls,['tailscale.exe','status --json','serve status --json']);
+  serve.AllowFunnel[route]=false;
+  assert.equal((await check({discover:true})).routeState,'serve_only');
+  delete serve.Web[route];
+  assert.equal((await check({discover:true})).routeState,'unverified');
+  state.Self.DNSName='reader.example.org/evil.ts.net';
+  assert.deepEqual(await check({discover:true}),{status:'installed'});
+  state.Self.DNSName=host;
+  state.Self.Online=false;
+  assert.deepEqual(await check({discover:true}),{status:'installed'});
+});

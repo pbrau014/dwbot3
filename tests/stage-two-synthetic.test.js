@@ -324,6 +324,13 @@ test('saved tournament values outrank application preferences and per-night sett
   assert.equal(nights[1].pool, draft.pool);
 });
 
+import {createTournamentPublicationWorker} from '../src/application/tournament-publication-worker.js';
+import {createParticipantSnapshotSigningService} from '../src/application/participant-snapshot-signing.js';
+import {createParticipantViewerUpdateExportService} from '../src/application/participant-viewer-update-export.js';
+import {startParticipantViewer} from '../src/participant-viewer/server.js';
+import {createCorrectionService} from '../src/application/corrections.js';
+import {createReaderMetricOperations,createParticipantDiscordOperationsService} from '../src/application/participant-tournament-chat.js';
+
 test('four-night organizer preserves accepted dates and scores all four nights from reviewed inputs', async () => {
   const dataDir = await mkdtemp(path.join(os.tmpdir(), 'dwbot-stage-two-four-night-'));
   let opened;
@@ -349,10 +356,10 @@ test('four-night organizer preserves accepted dates and scores all four nights f
     const initial = await service.get(actor);
     const draft = initial.draft;
     assert.equal(draft.timezone, 'America/Chicago');
-    Object.assign(draft, { format: 'four_night_beta', name: '海風 ⚓ Four nights', date: '2026-10-31', time: '19:00', teamSize: 2, checkIn: 25,
+    Object.assign(draft, { format: 'four_night_beta', name: '海風 ⚓ Four nights', date: '2026-10-31', time: '19:00', teamSize: 5, checkIn: 25,
       evidence: { ...reviewedEvidencePolicy, python_log: 'required' } });
-    const names = ['海風 ⚓', 'Zoë', '한별', 'Łukasz'];
-    draft.roster = draft.roster.filter(row => /[12]$/.test(row.slot)).map((row, index) => ({ ...row, name: names[index], sample: false }));
+    const names = ['海風 ⚓', 'Zoë', '한별', 'Łukasz','Mira','Kira','Jay','Sky','Rae','Pip'];
+    draft.roster = (await import('../src/domain/pilot-setup.js')).starterRoster(5).map((row, index) => ({ ...row, name: names[index], sample: false }));
     Object.assign(draft.discord, { server: '11111111111111111', owner: '33333333333333333' });
     const saved = await service.save(actor, { revision: initial.revision, draft });
     assert.deepEqual(saved.issues.map(issue => issue.field), []);
@@ -375,6 +382,9 @@ test('four-night organizer preserves accepted dates and scores all four nights f
     }
     const roster = repositories.events.getEventDetails({ eventId: row.event_id }).participants;
     assert.deepEqual(roster.map(person => person.displayName).sort(), names.sort());
+    const eventCode=repositories.events.getEventDetails({eventId:row.event_id}).event.eventCode;
+    const standings=()=>repositories.publicTournamentProjection.getPublicProjectionRows({eventId:row.event_id}).standings;
+    opened.db.prepare("UPDATE participants SET discord_user_id='22345678901234568' WHERE participant_id=?").run(roster[1].participantId);
     assert.deepEqual(roster.filter(person => person.eventRole === 'captain').map(person => person.teamAssignment).sort(), ['Blue', 'Gold']);
     const preferences = repositories.applicationPreferences.read();
     repositories.applicationPreferences.save({ ...preferences, timezone: 'UTC' }, preferences.revision);
@@ -414,7 +424,92 @@ test('four-night organizer preserves accepted dates and scores all four nights f
         .calculate({ eventId: row.event_id, roundNumber, actor });
       assert.equal(result.stored, true, JSON.stringify(result.blockers));
       assert.equal(result.results.length, roster.length);
+      assert.equal(standings().length,10);
+      if(roundNumber<=2){
+        const before=standings().map(player=>player.scoreTotalMicrounits);
+        const index=roundNumber-1;
+        const participantId=roster[index].participantId;
+        const submissionId='reviewed-'+roundNumber+'-'+index;
+        const correctedAt=new Date(Date.parse(game.ends_at)+1000);
+        const correctionService=createCorrectionService({opened,reconciliationMethod:'record-specific',now:()=>correctedAt.toISOString()});
+        const correction={fieldName:game.score_kind,correctedValue:roundNumber===1?60000:15};
+        if(roundNumber===1){
+          const reader=createReaderMetricOperations({opened,correctionService,clock:()=>correctedAt});
+          const command={eventCode,participantId,submissionId,retryKey:'synthetic-night-one',correction};
+          for(let retry=0;retry<2;retry++)assert.equal((await reader(command))?.correctionRecorded,true);
+        }else{
+          const discord=createParticipantDiscordOperationsService({opened,correctionService,clock:()=>correctedAt,
+            guildId:'11111111111111111',discordClient:{publishMessage(){throw new Error('Unexpected outbound post');}}});
+          const command={eventCode,participantId,operationId:'correct-own-submission-field',schemaVersion:1,
+            requestId:'act_abcdef0123456789abcdef0123456789',idempotencyKey:'discord-22345678901234569',
+            createdAt:Date.now(),expiresAt:Date.now()+120000,attempt:1,payload:{submissionId,...correction,reason:'Reviewed synthetic game result.'}};
+          for(let retry=0;retry<2;retry++)assert.equal((await discord.dispatch(command)).result.correctionRecorded,true);
+        }
+        const review=createRoundCalculationService({opened,now:()=>new Date(Date.parse(game.ends_at)+2000)});
+        assert.equal((await review.refreshReviewed({submissionId,actor})).status,'recalculated');
+        assert.equal((await review.refreshReviewed({submissionId,actor})).status,'current');
+        assert.notDeepEqual(standings().map(player=>player.scoreTotalMicrounits),before);
+      }
     }
+    const final=standings();
+    const latest=opened.db.prepare(`SELECT score_total_microunits AS value FROM score_results
+      WHERE event_id=? AND participant_id=? AND round_number=? ORDER BY calculated_at DESC LIMIT 1`);
+    const totals=new Map(roster.map(({participantId})=>[participantId,games.reduce((sum,game)=>
+      sum+latest.get(row.event_id,participantId,game.round_number).value,0)]));
+    assert.equal(totals.size,10);
+    for(const player of final)assert.equal(player.scoreTotalMicrounits,totals.get(player.participantKey));
+    assert.deepEqual(final.map(p=>p.scoreTotalMicrounits),[...totals.values()].sort((a,b)=>b-a));
+    assert.equal(opened.db.prepare('SELECT COUNT(*) n FROM human_corrections').get().n,2);
+    assert.equal(opened.db.prepare('SELECT COUNT(*) n FROM submission_game_assignments').get().n,40);
+    const eventId=row.event_id;
+    const instant=new Date(Date.parse(games.at(-1).ends_at)+60000).toISOString();
+    const projection=createPublicTournamentProjectionService({repository:repositories.publicTournamentProjection,clock:()=>new Date(instant)});
+    repositories.publicationOutbox.configureDiscordPublication({publicationId:'pub_synthetic_final',eventId,
+      channelId:'44444444444444444',enabled:true,now:instant});
+    const {due}=opened.db.prepare("SELECT MAX(next_attempt_at) AS due FROM discord_publication_outbox WHERE event_id=? AND state='queued'").get(eventId);
+    const posts=[];
+    const publication=createTournamentPublicationWorker({opened,projectionService:projection,clock:()=>new Date([instant,due].filter(Boolean).sort().at(-1)),
+      discordClient:{async publishMessage(message){posts.push(message);return {messageId:'44444444444444445'};}}});
+    await publication.publishPending();
+    assert.ok(posts.length);
+    const posted=posts.length;
+    await publication.publishPending();
+    assert.equal(posts.length,posted);
+    const receipt=opened.db.prepare("SELECT published_version FROM discord_publications WHERE publication_id='pub_synthetic_final'").get();
+    assert.ok(receipt.published_version>0);
+    const snapshot=projection.buildSnapshot({eventCode,sourceVersion:receipt.published_version,publishedAt:instant});
+    assert.deepEqual(snapshot.standings.map(p=>p.scoreTotalMicrounits),final.map(p=>p.scoreTotalMicrounits));
+    const discordView=createDiscordParticipantStatusService({eventsRepository:repositories.events,
+      submissionsRepository:repositories.submissions,projectionService:projection});
+    const delivered=discordView.getStandings({discordUserId:'22345678901234568',eventCode});
+    assert.deepEqual(delivered.standings,snapshot.standings.map(({rank,displayName,team,scoreTotalMicrounits})=>
+      ({rank,displayName,team,scoreTotalMicrounits})));
+    assert.equal(discordView.getStandings({discordUserId:'22345678901234569',eventCode}),null);
+    const post=posts.find(item=>item.channelId==='44444444444444444');
+    assert.ok(post);
+    for(const player of delivered.standings){
+      const displayed=(player.scoreTotalMicrounits/1e6).toLocaleString('en-US',{maximumFractionDigits:2});
+      assert.ok(post.content.split('\n').some(line=>line.includes(player.displayName)&&line.includes(displayed)));
+    }
+    const keys=new Map();
+    const signer=createParticipantSnapshotSigningService({store:{async get(key){return keys.get(key);},async set(key,value){keys.set(key,value);}}});
+    const exporter=createParticipantViewerUpdateExportService({eventsRepository:repositories.events,projection,signer,
+      auditRepository:repositories.adminAudit,clock:()=>new Date(instant)});
+    const update=await exporter.exportUpdate({actor,eventId});
+    const {publicKeyPem,keyId}=await signer.getPublicKey();
+    const reader=await startParticipantViewer({eventCode,snapshotPublicKeyPem:publicKeyPem,snapshotKeyId:keyId});
+    try{
+      const launch=new URLSearchParams(new URL(reader.launchUrl).hash.slice(1)).get('launch');
+      const send=envelope=>fetch(reader.origin+'/api/import-signed-update',{method:'POST',
+        headers:{origin:reader.origin,'content-type':'application/json','x-dwbot-viewer-launch-token':launch},
+        body:JSON.stringify({envelope})});
+      const altered=structuredClone(update.envelope);
+      altered.snapshot.standings[0].scoreTotalMicrounits++;
+      assert.equal((await send(altered)).ok,false);
+      const response=await send(update.envelope);
+      assert.equal(response.status,200);
+      assert.deepEqual((await response.json()).snapshot.standings,snapshot.standings);
+    }finally{await reader.close();}
   } finally {
     try { opened?.close(); }
     finally { await rm(dataDir, { recursive: true, force: true }); }

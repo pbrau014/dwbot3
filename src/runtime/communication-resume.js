@@ -15,7 +15,17 @@ export function communicationResume({opened,settings,publicOrigin,simulationMode
         JOIN submissions s USING(submission_id) WHERE s.event_id=e.event_id) AS corrections
       FROM events e WHERE status<>'archived' ORDER BY event_id`).all();
     const endpoint=mode==='discord'?null:publicOrigin;
-    const digest=createHash('sha256').update(JSON.stringify({revision,mode,endpoint,targets,feeds,events})).digest('hex');
+    // Count-preserving updates must invalidate an organizer's earlier review.
+    // Stream only local identifiers and state into the digest, never into the UI.
+    const hash=createHash('sha256').update(JSON.stringify({revision,mode,endpoint,targets,feeds,events}));
+    for(const query of [
+      'SELECT event_id,submission_id,status FROM submissions ORDER BY submission_id',
+      'SELECT event_id,score_result_id,inputs_sha256,score_total_microunits FROM score_results ORDER BY score_result_id',
+      'SELECT event_id,message_id,reply IS NOT NULL AS answered FROM reader_messages ORDER BY message_id'
+    ]){
+      for(const row of db.prepare(query).iterate())hash.update(JSON.stringify(row));
+    }
+    const digest=hash.digest('hex');
     const safeOrigin=url=>{try{return new URL(url).origin;}catch{return 'Unconfigured';}};
     return {digest,events,origin:endpoint?safeOrigin(endpoint):null,targets:mode==='tunnel'?[]:
       [...targets,...feeds.map(row=>({...row,purpose:'feed',destination:safeOrigin(row.destination)}))]};

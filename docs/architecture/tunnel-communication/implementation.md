@@ -4,6 +4,63 @@
 
 **Tunnel evidence rule.** Only `python.log` (including rotated or renamed copies) is explicitly prohibited as a file. Parse it locally. Send only selected typed battle measurements and required battle references. Never send raw lines, excerpts, account, personal or machine data from the log. This applies to retries and fallback. For other supported event evidence prefer sufficient extracted data. When partial parsing cannot satisfy the requirement, allow the complete file with participant confirmation. Show the purpose and warn that replays can contain player names. Required screenshots may be sent with consent. Validate each format and scope before intake.
 
+## Workflow 137 and next verification candidate
+
+[Workflow 137](https://github.com/pbrau014/dwbot3/actions/runs/50376137864) FAILED on 14e788df87486f772479982fc556e30eb357792c. Windows read-only diagnostics passed. Both platforms failed the same three full Node regression tests.
+
+| Runner | Python | Node passed | Failed | Skipped |
+| --- | --- | ---: | ---: | ---: |
+| [Windows](https://github.com/pbrau014/dwbot3/actions/runs/50376137864/job/155415483315) | [46 passed, 16 subtests passed](https://github.com/pbrau014/dwbot3/actions/runs/50376137864/job/155415483192) | 1906 | 3 | 43 |
+| [Ubuntu](https://github.com/pbrau014/dwbot3/actions/runs/50376137864/job/155415483334) | [46 passed, 16 subtests passed](https://github.com/pbrau014/dwbot3/actions/runs/50376137864/job/155415483089) | 1884 | 3 | 65 |
+
+Windows reproduced all three failures before editing. The test fixture for safety copy creation and retention rewound the migration ledger to 0092 but retained schema objects from 0108 and 0109. It now removes those objects in the disposable test database and checks absence in the backup and presence after migration. Production SQL is unchanged. The Reader inbox Send message button now explicitly submits its form.
+
+Local follow-up passed 45 tests, zero failures and zero skips with Node 26.15.0. Run from the project root with the pinned executable.
+
+~~~powershell
+node --test --test-concurrency=3 tests/persistence.test.js tests/project-wide-setup-reader-coverage.test.js tests/participant-read-only-gateway.test.js tests/communication-modes.test.js tests/communication-stage.test.js
+~~~
+
+The consolidated working changes include the follow-up below. They require fresh Windows and Ubuntu CI on a new commit. Workflow 137 remains failed.
+
+## Local gap verification on top of 14e788d
+
+The 57-suite Windows run passed 466 tests with 18 skips and no failures. Python discovery passed 32 tests. Chrome and Edge each ran both Reader flows with simulated directory selection and loopback transport. These checks overlap the broad run. The table below supersedes earlier scope notes.
+
+| Area | Locally observed | Still open |
+|---|---|---|
+| Tailscale | The organizer can request read-only local CLI discovery. It suggests the online device’s MagicDNS address, distinguishes HTTPS Serve from a configured Funnel and leaves existing addresses unchanged. The host returned a configured Funnel. The ordinary CLI availability check remains separate. | Verify the suggested address reaches this Reader from an independent network. A local proxy may point to a different service. No route was changed. |
+| Reader collection | Both clients can monitor a selected folder in a supporting browser. Manual and automatic preview include Damage, Kills, Credits, Ship XP and Free XP when present. Only the frozen Damage or Kills score is submitted after confirmation. Ship XP cannot substitute for Base XP. A retry keeps the submission ID. | Native access prompts, extended gameplay and platform-specific rotation. Additional score fields need explicit policy and evidence mappings. |
+| Upgrade and rollback | A synthetic 0107 database preserved two roster members, a submission, its 2.5 score and queued standings revision 2 through 0109 and a restart. A separate read-only restoration of the pre-upgrade backup retained the 107 original ledger entries and records. | Prior binary and installer upgrade, native restart, keep-data uninstall and reinstall in a guest. |
+| Scope | Local changes have no remote verification. Windows Chromium checks do not establish other OS or browser behavior. | macOS, Linux, public route, live Discord and real game acceptance. |
+
+## Local follow-up audit against 14e788d
+
+Windows Node 26.15.0 ran 54 selected suites with concurrency 3. Of 438 tests, 421 passed and 17 were skipped. There were no failures or cancellations. Python unittest discovery passed 32. The work below is local and outside workflow 137. It uses isolated fixtures, simulated Discord operations and local loopback. Earlier records document their own revisions.
+
+| Plan gate | Implemented and exercised locally | Remaining acceptance |
+| --- | --- | --- |
+| A. Mode isolation | All 16 ordered settings transitions with saved roster, submission and private message data. A second matrix uses 17 fresh organizer processes to cover all 16 ordered pairs with guarded sockets and simulated credentials. Tunnel and Offline must avoid Discord credential reads. Offline approval now hashes submission states, score inputs and totals, and message reply state. A changed status invalidates approval even if counts match. | Native sleep/wake and live provider traffic still need separate checks. |
+| B. Reader access | Browser enrollment, private roster approval, session expiry during transfer, retry, restart and revocation. | Independent network, external HTTPS, real devices and platform credentials. |
+| C. Shared intake | Confirmed and uncertain replay receipts, duplicate screenshots, participant scope, retry after interruption and changed claims. | Real webhook delivery and network interruption across live services. |
+| D. Local measurements | Monitoring with a blank ID uses the first successful read as a baseline. A single new battle can produce a review draft. Ambiguous IDs require manual selection. Conflicting scores stop collection. Only Damage or Kills can be proposed for scoring. No automatic send or persisting directory permission. Headless Chromium opens Submissions with a simulated folder picker, observes a new battle, confirms no early send and retries the same ID and value after a lost acknowledgment. | Native picker, permissions and rotation on each target. Monitoring requires an open Reader and a supported browser. The local 16 MiB limit remains. |
+| E. Operations and publication | Four synthetic nights, Blue and Gold with five players each. Scoring starts at reviewed records. The first two nights exercise Reader and Discord operation corrections and retries. All 40 current stored scores are summed separately and checked against ten projected totals and ranking. The outbox delivers to a simulated Discord transport. A repeat produces no additional posts. The installed Reader on loopback rejects altered standings and imports the signed results. | This validates aggregation and revisions. Independent score formulas, live ingestion, signed publication across devices and live Discord remain separate. |
+| F. Usability and packaging | Review reload after stale approval, offline restart guidance, browser retry timing, visible sending and retry states for confirmed measurements, manual fallback and a synthetic manifest covering all 109 migration files. | Real stage, install, upgrade, keep-data uninstall, Windows guest, macOS and Linux acceptance. See [acceptance checklist](../../../COMMUNICATION_VM_ACCEPTANCE.md). |
+
+## Original plan reconciliation on the local follow-up
+
+Read the [Phase 1 route inventory](README.md) as a historical baseline. The table above covers local execution. This comparison includes all 54 changed source paths relative to 65d3e6a. The package preflight includes those paths. File coverage alone does not prove behavioral parity.
+
+| Original requirement | Current evidence and boundary |
+| --- | --- |
+| Familiar organizer setup and preserved upgrades | The setup selector and runtime settings use Hybrid for new setups. Saved choices take precedence. Detection uses durable configuration, with Offline for an unconfigured existing installation. A mode change takes effect after restart. Recheck native upgrade defaults and credentials on a populated guest. |
+| Independent Direct and Discord operation | The mode matrix covers service activation and credential guards. Registration or an invitation binds a session to the roster. Test both paths with a participant without Discord in the shipped package. Hybrid offers explicit fallback after uncertain replay delivery. It must never silently forward log data. |
+| Tailscale and custom routes | PARTIALLY IMPLEMENTED. The Windows availability check finds the CLI. The separate local discovery action reads MagicDNS and Serve configuration without testing the public route. Custom HTTPS routes support a port. The external proxy owns interface binding and TLS. Arbitrary interface controls and provider discovery beyond Tailscale are outside current verified behavior. Keep the participant gateway on loopback. Use Tailscale for live acceptance. |
+| Reader operations and identity | Trace browser-transport.js and installed server.js through participant-read-only-gateway-server.js and participant-read-only-gateway.js. Check registration, session exchange, snapshots, receipt history, measurements, replay, screenshots, manual metrics, corrections, chat, support and appeals separately. Local tests cover individual paths. Complete two-client parity, decision delivery and announcement visibility still require paired acceptance. |
+| Privacy and automation | Later owner decisions replace original-log transfer with local extraction and explicit confirmation. The whole replay and required screenshots are permitted. Folder monitoring is session-bound. Damage and Kills are the supported automatic log measurements. Broader metric extraction and background monitoring after the Reader closes are not established. |
+| Compatibility and recovery | The synthetic tournament starts at reviewed records. A real game through parser, review, publication and both clients in one run is still open. Windows loopback cannot establish macOS or Linux behavior, native file permissions, device sleep or independent network recovery. |
+| Packaging and migration | The preflight rejected simulated runtime, dependency, migration and source mismatches. A synthetic manifest backed by Git objects for 14e788d checked 166 paths. A separate local rehearsal checked the 0107 backup, unchanged prior ledger, new tables and restart. See the [guest and live checklist](../../../COMMUNICATION_VM_ACCEPTANCE.md) for the populated upgrade and rollback gates. |
+
 ## Architectural Decision Log
 
 - [~] Direct browser recovery uses signed refresh every 25 seconds, immediate retry on reconnect and bounded backoff. Revocation clears the visible session. Reload still requires a fresh code. No credential or attachment is saved by the hosted page.
