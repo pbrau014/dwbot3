@@ -231,6 +231,27 @@ export function createDiscordRestClient({ botToken, fetchImpl = globalThis.fetch
     if (!Array.isArray(result)) throw Object.assign(new Error('Discord returned an invalid guild command inventory.'), { code: 'discord_invalid_response', retryable: false });
     return result;
   }
+  async function pruneGuildSlashCommands({ applicationId, guildId, names } = {}) {
+    if (!Array.isArray(names) || names.some(name => !/^[a-z][a-z0-9-]{0,31}$/.test(name))) {
+      throw new Error('Explicit slash command names are required.');
+    }
+    const scope = { applicationId, guildId };
+    const inventory = await listGuildCommands(scope);
+    const stale = inventory.filter(command => command?.type === 1 && names.includes(command.name));
+    if (!stale.every(command => /^\d{17,24}$/.test(command.id || ''))) {
+      throw Object.assign(new Error('Discord returned an invalid slash command identity.'), { code: 'discord_invalid_response' });
+    }
+    for (const command of stale) {
+      try { await request('DELETE', `/applications/${applicationId}/guilds/${guildId}/commands/${command.id}`); }
+      catch (error) { if (error.status !== 404) throw error; }
+    }
+    if (!stale.length) return inventory;
+    const remaining = await listGuildCommands(scope);
+    if (remaining.some(command => command?.type === 1 && names.includes(command.name))) {
+      throw Object.assign(new Error('Discord still lists an unavailable slash command.'), { code: 'discord_command_prune_incomplete' });
+    }
+    return remaining;
+  }
   async function listGuildChannels({ guildId } = {}) {
     if (!/^\d{17,24}$/.test(guildId || '')) throw new Error('Discord guild ID is invalid.');
     const result = await request('GET', `/guilds/${guildId}/channels`);
@@ -593,7 +614,7 @@ export function createDiscordRestClient({ botToken, fetchImpl = globalThis.fetch
     }
     return result;
   }
-  return Object.freeze({ publishMessage, registerTournamentCommand, openDirectChannel, getCurrentUser, getCurrentApplicationId, listGuildCommands, listGuildChannels, getChannel, listChannelMessages, searchGuildMembers, getGuildDetails, getGuildMemberPermissions, checkPostingPermissions, createGuildChannel, listChannelWebhooks, createIncomingWebhook,
+  return Object.freeze({ publishMessage, registerTournamentCommand, openDirectChannel, getCurrentUser, getCurrentApplicationId, listGuildCommands, pruneGuildSlashCommands, listGuildChannels, getChannel, listChannelMessages, searchGuildMembers, getGuildDetails, getGuildMemberPermissions, checkPostingPermissions, createGuildChannel, listChannelWebhooks, createIncomingWebhook,
     registerAdminHealthCommand, registerParticipantViewerCommand, registerParticipantScoreCommand, registerParticipantStatusCommand, registerParticipantReceiptCommand,
     registerParticipantSubmissionsCommand, registerParticipantAppealsCommand, registerParticipantEventsCommand,
     registerParticipantReportValuesCommand, registerParticipantCorrectionCommand, registerParticipantSupportCommand, registerParticipantStandingsCommand,

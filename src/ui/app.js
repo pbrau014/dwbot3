@@ -2341,11 +2341,58 @@ async function loadOrganizerSetup() {
   paintQuestionnaire();
   await loadOrganizerSetupCredentials();
   await loadSavedDiscordWorkspace();
+  await loadDiscordReplayReadiness();
   statusText('setup-status', payload.draft
     ? 'Saved draft resumed.'
     : 'Choose Save for later or Continue to save your answers.');
   await loadOrganizerSetupReadiness();
 }
+
+async function loadDiscordReplayReadiness({ verify = false } = {}) {
+  const watchStatus = byId('discord-replay-watcher-status');
+  const intakeStatus = byId('discord-replay-intake-status');
+  try {
+    const { watcherReadiness: watcher, watcherGuildConfigured, replayIntake: intake } = await requestJson(
+      '/api/admin/post-match-replays?statusOnly=1' + (verify ? '&verifyIntake=1' : ''),
+    );
+    const settings = { missing: 'missing', invalid: 'invalid or inaccessible', ready: 'ready' };
+    watchStatus.textContent = watcher.simulationMode ? 'Watcher commands are disabled in simulation.'
+      : (watcher.ready ? (watcherGuildConfigured ? 'Watcher ready for /submit-replay and /match-status in the configured server.'
+        : 'Watcher ready locally. Set DWBOT_DISCORD_GUILD_ID and restart to select the Discord server for watcher commands.')
+        : 'Watcher commands disabled. Game directory: ' + settings[watcher.gameDirectoryState] +
+          '. ReplayShark executable: ' + settings[watcher.toolkitState] + '.');
+    const states = {
+      disabled: 'Inbound replay intake is disabled.',
+      configuration_required: 'Check the inbound ' + (intake.invalidFields ?? []).join(', ') + ' IDs.',
+      runtime_unavailable: 'Inbound replay intake runtime is unavailable. Check the bot credential and restart.',
+      gateway_unavailable: 'The Discord gateway could not start. Check the bot’s server access and restart.',
+      configured: 'Inbound replay intake is configured. The gateway has not connected.',
+      connected: 'Inbound replay intake is connected.',
+    };
+    const verification = {
+      verified: 'Discord confirmed the configured channel and webhook.',
+      channel_mismatch: 'The channel is not a text channel in the configured server.',
+      webhook_mismatch: 'The configured incoming webhook was not found in that channel.',
+      unavailable: 'Discord could not verify the channel or webhook. Check bot access and Manage Webhooks permission.',
+    };
+    const history = {
+      syncing: 'Replay history is syncing.', pending: 'Replay history sync is pending.',
+      blocked: 'Replay history sync is blocked. Check the bot’s access to the channel.',
+    };
+    intakeStatus.textContent = [states[intake.state], verification[intake.verification], history[intake.catchup]].filter(Boolean).join(' ');
+  } catch {
+    watchStatus.textContent = 'Watcher readiness could not be loaded.';
+    intakeStatus.textContent = 'Inbound replay intake status could not be loaded.';
+  }
+}
+
+byId('verify-discord-replay-intake').addEventListener('click', async event => {
+  const button = event.currentTarget;
+  button.disabled = true;
+  statusText('discord-replay-intake-status', 'Checking the inbound Discord channel and webhook…');
+  try { await loadDiscordReplayReadiness({ verify: true }); }
+  finally { button.disabled = false; }
+});
 
 async function saveQuestionnaire({ advance = false } = {}) {
   if (!questionnaireCatalog || !sessionToken) return;

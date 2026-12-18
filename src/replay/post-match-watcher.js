@@ -1,4 +1,5 @@
 import fs from 'node:fs/promises';
+import { constants } from 'node:fs';
 import path from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 import { createTraceId, runWithTraceId } from '../context/trace-context.js';
@@ -13,6 +14,38 @@ const START = '[BattleReplay] current battle arena info: ';
 const END = /\[Avatar\] (?:onBattleEnd\(\): battleStarted 1\b|onBattleStageChanged\(\): state END_BATTLE_IDLING\b)/;
 const RECEIVED = /\[(?:Account|Post Battle Window)\] Battle results received\. Arena ID: ([0-9]{1,40})(?=;|\s|$)/;
 const RESULT = /^\d{4}-.*\[SysMessagesFactory\] Got message: .*BattleResultsMessageBuilder/;
+
+async function checkWatcherPath(value, isDirectory) {
+  if (!value) return 'missing';
+  if (typeof value !== 'string' || !path.isAbsolute(value)) return 'invalid';
+  try {
+    const info = await fs.stat(value);
+    if (isDirectory ? !info.isDirectory() : !info.isFile() || info.size === 0) return 'invalid';
+    await fs.access(value, constants.R_OK | (process.platform === 'win32' ? 0 : constants.X_OK));
+    if (!isDirectory && process.platform === 'win32') {
+      if (path.extname(value).toLowerCase() !== '.exe') return 'invalid';
+      const file = await fs.open(value, 'r');
+      try {
+        const header = Buffer.alloc(2);
+        if ((await file.read(header, 0, header.length, 0)).bytesRead !== header.length ||
+            header.toString('ascii') !== 'MZ') return 'invalid';
+      } finally { await file.close(); }
+    }
+    return 'ready';
+  } catch {
+    return 'invalid';
+  }
+}
+
+export async function readPostMatchWatcherReadiness({ gameDirectory, executable, toolkit, simulationMode } = {}) {
+  const [gameDirectoryState, toolkitState] = await Promise.all([
+    checkWatcherPath(gameDirectory, true),
+    toolkit ? (typeof toolkit.parse === 'function' && typeof toolkit.merge === 'function' ? 'ready' : 'invalid')
+      : checkWatcherPath(executable, false),
+  ]);
+  return Object.freeze({ ready: !simulationMode && gameDirectoryState === 'ready' && toolkitState === 'ready',
+    simulationMode: Boolean(simulationMode), gameDirectoryState, toolkitState });
+}
 
 function digest(value) {
   return createHash('sha256').update(value).digest('hex');

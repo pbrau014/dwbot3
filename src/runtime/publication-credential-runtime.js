@@ -139,6 +139,13 @@ export async function createPublicationCredentialRuntime({ store = createWindows
   const viewerGatewayEnabled = env.DWBOT_ENABLE_DISCORD_VIEWER_GATEWAY === '1';
   const replayIntakeEnabled = env.DWBOT_ENABLE_DISCORD_REPLAY_INTAKE === '1';
   const gatewayEnabled = viewerGatewayEnabled || replayIntakeEnabled;
+  const intakeGuildId = env.DWBOT_DISCORD_GUILD_ID;
+  const intakeChannelId = env.DWBOT_DISCORD_REPLAY_INTAKE_CHANNEL_ID;
+  const intakeWebhookId = env.DWBOT_DISCORD_REPLAY_INTAKE_WEBHOOK_ID;
+  const validDiscordId = value => typeof value === 'string' && /^\d{17,24}$/.test(value);
+  const intakeConfiguration = [
+    ['guild', intakeGuildId], ['channel', intakeChannelId], ['webhook', intakeWebhookId],
+  ].filter(([, value]) => !validDiscordId(value)).map(([field]) => field);
   const participantStatusService = opened?.repositories?.events && opened.repositories.events.findActiveEventParticipant &&
       opened.repositories.events.findActiveEventByCode && opened.repositories.submissions?.getParticipantStatus
     ? createDiscordParticipantStatusService({
@@ -210,20 +217,20 @@ export async function createPublicationCredentialRuntime({ store = createWindows
   // legacy credential is deliberately never read.
   const participantOperationRelayStatus = 'not_enabled';
   let replayIntakeHandler = null;
-  if (replayIntakeEnabled && opened && env.DWBOT_DISCORD_REPLAY_INTAKE_CHANNEL_ID && env.DWBOT_DISCORD_REPLAY_INTAKE_WEBHOOK_ID) {
+  if (replayIntakeEnabled && opened && !intakeConfiguration.length) {
     const parser = createReplayParser({ artifactRoot: opened.artifactsPath });
     const battleLogParser = createPythonLogCandidateParser({ pythonExecutable: env.DWBOT_REPLAY_PYTHON_EXECUTABLE || undefined });
     const replayService = createReplaySubmissionService({ opened, parser, battleLogParser, writeQueue: opened.writeQueue });
     replayIntakeHandler = createDiscordReplayIntakeHandler({
       opened, scoreCollectionService: replayService,
-      expectedGuildId: env.DWBOT_DISCORD_GUILD_ID,
-      expectedChannelId: env.DWBOT_DISCORD_REPLAY_INTAKE_CHANNEL_ID,
-      expectedWebhookId: env.DWBOT_DISCORD_REPLAY_INTAKE_WEBHOOK_ID,
+      expectedGuildId: intakeGuildId,
+      expectedChannelId: intakeChannelId,
+      expectedWebhookId: intakeWebhookId,
       maxReplayBytes: Number(env.DWBOT_MAX_REPLAY_UPLOAD_BYTES || 64 * 1024 * 1024),
       fetchImpl,
       onReceipt: async (receipt) => {
         if (discordClient) await discordClient.publishMessage({
-          channelId: env.DWBOT_DISCORD_REPLAY_INTAKE_CHANNEL_ID,
+          channelId: intakeChannelId,
           content: `DWBOT received replay for ${receipt.eventCode}. Submission ${receipt.submissionId}: ${receipt.status}${receipt.parseStatus ? ' (' + receipt.parseStatus + ')' : ''}.`,
           idempotencyKey: 'participant-replay-receipt:' + receipt.submissionId,
         });
@@ -232,16 +239,21 @@ export async function createPublicationCredentialRuntime({ store = createWindows
   }
   const enabledParticipantGuilds = new Set((opened?.repositories?.discordWorkspaces?.listWorkspaces?.() || [])
     .filter((workspace) => workspace?.participantCommandsEnabled === true).map((workspace) => workspace.guildId));
-  if (gatewayEnabled && hasDiscordToken && opened && discordClient && env.DWBOT_DISCORD_APPLICATION_ID && env.DWBOT_DISCORD_GUILD_ID &&
-      !enabledParticipantGuilds.has(env.DWBOT_DISCORD_GUILD_ID) &&
-      (!replayIntakeEnabled || replayIntakeHandler)) {
-    gateway = createParticipantViewerGateway({
-      botToken: discordToken, applicationId: env.DWBOT_DISCORD_APPLICATION_ID, guildId: env.DWBOT_DISCORD_GUILD_ID,
-      opened, feedClient: viewerFeedClient(env.DWBOT_DISCORD_GUILD_ID), restClient: discordClient,
-      getPostMatchWatcher, downloadTournamentReplay:input=>downloadDiscordAttachment(input,fetchImpl),
-      replayIntakeHandler, participantStatusService, participantReaderUpdateService, scoreCollectionHandler, screenshotEvidenceHandler,
-      registerCommand: env.DWBOT_REGISTER_VIEWER_COMMAND === '1', fetchImpl, WebSocketImpl, logger,
-    });
+  let legacyGateway = null;
+  if ((viewerGatewayEnabled || replayIntakeHandler) && discordClient && opened && validDiscordId(intakeGuildId) &&
+      !enabledParticipantGuilds.has(intakeGuildId)) {
+    const applicationId = env.DWBOT_DISCORD_APPLICATION_ID ||
+      (replayIntakeHandler ? await discordClient.getCurrentApplicationId().catch(() => null) : null);
+    if (validDiscordId(applicationId)) {
+      legacyGateway = createParticipantViewerGateway({
+        botToken: discordToken, applicationId, guildId: intakeGuildId,
+        opened, feedClient: viewerFeedClient(intakeGuildId), restClient: discordClient,
+        getPostMatchWatcher, downloadTournamentReplay: input => downloadDiscordAttachment(input, fetchImpl),
+        replayIntakeHandler, participantStatusService, participantReaderUpdateService, scoreCollectionHandler, screenshotEvidenceHandler,
+        registerCommand: env.DWBOT_REGISTER_VIEWER_COMMAND === '1', reconcileUnavailableCommands: true, fetchImpl, WebSocketImpl, logger,
+      });
+      gateway = legacyGateway;
+    }
   }
   async function enableDiscordParticipantView({ guildId } = {}) {
     if (!/^[0-9]{17,24}$/.test(guildId || '') || !opened?.repositories?.discordWorkspaces?.getForGuild) {
@@ -267,7 +279,7 @@ export async function createPublicationCredentialRuntime({ store = createWindows
         restClient: discordClient, participantStatusService, replayIntakeHandler: selectedReplayIntake, participantReaderUpdateService,
         participantOperationsService: createLocalParticipantOperations(guildId),
         scoreCollectionHandler, screenshotEvidenceHandler,
-        registerCommand: true, fetchImpl, WebSocketImpl, logger,
+        registerCommand: true, reconcileUnavailableCommands: true, fetchImpl, WebSocketImpl, logger,
       });
       await candidate.start();
       participantGateways.set(guildId, candidate);
@@ -407,12 +419,39 @@ export async function createPublicationCredentialRuntime({ store = createWindows
     },
     async start() {
       await startConfiguredParticipantViews();
-      if (gateway && ![...participantGateways.values()].includes(gateway)) await gateway.start();
+      if (legacyGateway) {
+        try { await legacyGateway.start(); }
+        catch {
+          participantGatewayStates.set(intakeGuildId, 'unavailable');
+          logger('discord_legacy_gateway_start_failed', {});
+        }
+      }
     },
     get feedPublishingAvailable() { return false; },
     get discordPublishingAvailable() { return Boolean(discordClient); },
     get discordGatewayStatus() {
       return combinedGatewayStatus();
+    },
+    async getReplayIntakeStatus({ verify = false } = {}) {
+      if (!replayIntakeEnabled) return { state: 'disabled' };
+      if (intakeConfiguration.length) return { state: 'configuration_required', invalidFields: intakeConfiguration };
+      if (!discordClient || !replayIntakeHandler) return { state: 'runtime_unavailable' };
+      const intakeGateway = participantGateways.get(intakeGuildId) ?? legacyGateway;
+      const status = intakeGateway?.getStatus();
+      const failed = participantGatewayStates.get(intakeGuildId) === 'unavailable';
+      const result = { state: failed || !intakeGateway ? 'gateway_unavailable'
+        : status?.state === 'connected' ? 'connected' : 'configured',
+        catchup: status?.replayIntakeCatchup ?? null };
+      if (!verify) return result;
+      try {
+        const channel = await discordClient.getChannel({ channelId: intakeChannelId });
+        if (channel.type !== 0 || channel.guildId !== intakeGuildId) return { ...result, verification: 'channel_mismatch' };
+        const hooks = await discordClient.listChannelWebhooks({ channelId: intakeChannelId });
+        const matches = hooks.some(hook => hook?.id === intakeWebhookId && hook.channel_id === intakeChannelId && hook.type === 1);
+        return { ...result, verification: matches ? 'verified' : 'webhook_mismatch' };
+      } catch {
+        return { ...result, verification: 'unavailable' };
+      }
     },
     async enableDiscordParticipantView({ guildId } = {}) { return enableDiscordParticipantView({ guildId }); },
     async getParticipantOperationHealth({ eventCode } = {}) {

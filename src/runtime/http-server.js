@@ -36,7 +36,7 @@ import { createPythonLogCandidateReconciliationService } from '../application/py
 import { createReplaySubmissionService } from '../application/replay-submissions.js';
 import { createReplayParser } from '../replay/parser.js';
 import { approveOrganizerLogEvidence, importOrganizerLogEvidence } from '../application/organizer-log-evidence.js';
-import { createPostMatchWatcher } from '../replay/post-match-watcher.js';
+import { createPostMatchWatcher, readPostMatchWatcherReadiness } from '../replay/post-match-watcher.js';
 import { createToolkitResultsParser } from '../replay/toolkit-results.js';
 import { createPostMatchPublication } from '../discord/post-match-publication.js';
 import { createPythonLogCandidateParser } from '../replay/python-log-candidate-parser.js';
@@ -881,6 +881,27 @@ export async function startLocalServer(options = {}) {
       : Object.freeze({ state: body.enableParticipantCommands ? 'configuration_required' : 'not_enabled' });
     return { saved, result, participantView };
   }
+  const gameDirectory = options.postMatchGameDirectory ?? runtimeEnv.DWBOT_WOWS_GAME_DIR;
+  const executable = options.postMatchReplaySharkExecutable ?? runtimeEnv.DWBOT_REPLAYSHARK_EXECUTABLE;
+  const watcherReadiness = await readPostMatchWatcherReadiness({
+    gameDirectory, executable, toolkit: options.postMatchToolkit, simulationMode,
+  });
+  if (!simulationMode && watcherReadiness.gameDirectoryState === 'ready') {
+    const toolkit = watcherReadiness.ready ? options.postMatchToolkit ?? createToolkitResultsParser({
+      executable, pythonExecutable: options.replayPythonExecutable ?? runtimeEnv.DWBOT_REPLAY_PYTHON_EXECUTABLE,
+    }) : null;
+    postMatchWatcher = createPostMatchWatcher({
+      opened, gameDirectory, parser: options.postMatchReplayParser ?? replayParser, logParser: pythonLogCandidateParser,
+      replayInbox: options.postMatchReplayInbox ?? runtimeEnv.DWBOT_POST_MATCH_REPLAY_INBOX,
+      publishReports: runtimeEnv.DWBOT_TOURNAMENT_REPORT_CHANNEL_ID ? createPostMatchPublication({
+        opened, channelId: runtimeEnv.DWBOT_TOURNAMENT_REPORT_CHANNEL_ID, baseUrl: runtimeEnv.DWBOT_ADMIN_BASE_URL,
+        credentialStore: options.credentialStore, fetchImpl: options.fetchImpl,
+        pythonExecutable: options.replayPythonExecutable ?? runtimeEnv.DWBOT_REPLAY_PYTHON_EXECUTABLE,
+      }) : null,
+      toolkit,
+    });
+  }
+
   async function refreshDiscordRuntime() {
     if (!options.publicationCredentialStore) return;
     const previous = publicationRuntime;
@@ -888,7 +909,7 @@ export async function startLocalServer(options = {}) {
     await publicationPumpPromise;
     await previous?.close();
     publicationRuntime = await createPublicationCredentialRuntime({
-      getPostMatchWatcher: (options.postMatchGameDirectory ?? runtimeEnv.DWBOT_WOWS_GAME_DIR) ? ()=>postMatchWatcher : null,
+      getPostMatchWatcher: watcherReadiness.ready ? () => postMatchWatcher : null,
       store: options.publicationCredentialStore, env: options.env || process.env, opened,
       fetchImpl: options.fetchImpl, WebSocketImpl: options.discordWebSocketImpl,
       participantSnapshotSigner, publicTournamentProjection: apiServices.publicTournamentProjection,
@@ -1077,7 +1098,7 @@ export async function startLocalServer(options = {}) {
     apiServices.betaUpdateCheck ||= createUpdateCheckService({ currentVersion: applicationVersion, channel: 'beta', fetchImpl: options.updateFetchImpl || globalThis.fetch });
     if (options.publicationCredentialStore) {
       publicationRuntime = await createPublicationCredentialRuntime({
-        getPostMatchWatcher: (options.postMatchGameDirectory ?? runtimeEnv.DWBOT_WOWS_GAME_DIR) ? ()=>postMatchWatcher : null,
+        getPostMatchWatcher: watcherReadiness.ready ? () => postMatchWatcher : null,
         store: options.publicationCredentialStore, env: options.env || process.env, opened,
         fetchImpl: options.fetchImpl, WebSocketImpl: options.discordWebSocketImpl,
         participantSnapshotSigner, publicTournamentProjection: apiServices.publicTournamentProjection,
@@ -1427,7 +1448,14 @@ export async function startLocalServer(options = {}) {
         const access = await resolveApiActor({ options, request, expectedOrigin, sessionEstablished, sessionToken,
           operation: statusOnly ? 'read-organizer-setup-readiness' : 'read-post-match-replays', details: {} });
         if (access.error) { sendJson(response, access.status, { error: access.error }); return; }
-        if (statusOnly) { sendJson(response,200,{enabled:Boolean(postMatchWatcher)}); return; }
+        if (statusOnly) {
+          const replayIntake = await publicationRuntime?.getReplayIntakeStatus({
+            verify: url.searchParams.get('verifyIntake') === '1',
+          }) ?? { state: runtimeEnv.DWBOT_ENABLE_DISCORD_REPLAY_INTAKE === '1' ? 'runtime_unavailable' : 'disabled' };
+          const watcherGuildConfigured = /^\d{17,24}$/.test(runtimeEnv.DWBOT_DISCORD_GUILD_ID || '');
+          sendJson(response, 200, { enabled: Boolean(postMatchWatcher), watcherReadiness, watcherGuildConfigured, replayIntake });
+          return;
+        }
         sendJson(response, 200, { enabled: Boolean(postMatchWatcher), matches: postMatchWatcher?.list() ?? [] });
         return;
       }
@@ -3950,21 +3978,7 @@ if (publicationTargetMatch && request.method === 'GET') {
         requestShutdown: options.requestOwnerShutdown,
       });
     }
-    const gameDirectory = options.postMatchGameDirectory ?? runtimeEnv.DWBOT_WOWS_GAME_DIR;
-    if (!simulationMode && gameDirectory) {
-      const executable = options.postMatchReplaySharkExecutable ?? runtimeEnv.DWBOT_REPLAYSHARK_EXECUTABLE;
-      postMatchWatcher = createPostMatchWatcher({
-        opened, gameDirectory, parser: options.postMatchReplayParser ?? replayParser, logParser: pythonLogCandidateParser,
-        replayInbox: options.postMatchReplayInbox ?? runtimeEnv.DWBOT_POST_MATCH_REPLAY_INBOX,
-        publishReports: runtimeEnv.DWBOT_TOURNAMENT_REPORT_CHANNEL_ID ? createPostMatchPublication({
-          opened,channelId:runtimeEnv.DWBOT_TOURNAMENT_REPORT_CHANNEL_ID,baseUrl:runtimeEnv.DWBOT_ADMIN_BASE_URL,
-          credentialStore:options.credentialStore,fetchImpl:options.fetchImpl,pythonExecutable:options.replayPythonExecutable ?? runtimeEnv.DWBOT_REPLAY_PYTHON_EXECUTABLE,
-        }) : null,
-        toolkit: options.postMatchToolkit ?? (executable ? createToolkitResultsParser({ executable,
-          pythonExecutable: options.replayPythonExecutable ?? runtimeEnv.DWBOT_REPLAY_PYTHON_EXECUTABLE }) : null),
-      });
-      postMatchWatcher.start();
-    }
+    postMatchWatcher?.start();
     return {
       address,
       origin,

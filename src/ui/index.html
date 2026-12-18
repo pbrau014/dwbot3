@@ -153,6 +153,14 @@
         <div class="action-row"><button type="button" id="create-discord-workspace" class="button primary" disabled>Create Discord participant hub</button></div>
         <p id="discord-workspace-status" class="result-message" role="status" aria-live="polite">Complete the event-discovery questionnaire first. Discord resources and commands are configured only after this confirmation.</p>
       </form>
+      <details>
+        <summary>Replay watcher and inbound intake</summary>
+        <p>Set <code>DWBOT_WOWS_GAME_DIR</code> and <code>DWBOT_REPLAYSHARK_EXECUTABLE</code> to absolute paths and restart the organizer to enable the watcher commands.</p>
+        <p id="discord-replay-watcher-status" role="status">Watcher readiness has not been checked.</p>
+        <p>For inbound intake, set <code>DWBOT_ENABLE_DISCORD_REPLAY_INTAKE=1</code>, <code>DWBOT_DISCORD_GUILD_ID</code>, <code>DWBOT_DISCORD_REPLAY_INTAKE_CHANNEL_ID</code>, and <code>DWBOT_DISCORD_REPLAY_INTAKE_WEBHOOK_ID</code>, then restart. Outbound forwarding remains on hold.</p>
+        <button type="button" id="verify-discord-replay-intake" class="button secondary">Verify inbound channel and webhook</button>
+        <p id="discord-replay-intake-status" role="status">Inbound setup has not been checked.</p>
+      </details>
     </section>
 
     <nav class="view-tabs" role="group" aria-label="DWBOT areas" hidden>

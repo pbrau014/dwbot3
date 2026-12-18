@@ -204,7 +204,8 @@ function participantScheduleReply(result) {
 
 export function createParticipantViewerGateway({ botToken, applicationId, guildId, opened, feedClient, restClient, participantStatusService = null, replayIntakeHandler = null,
   participantOperationsService = null, participantReaderUpdateService = null, scoreCollectionHandler = null, screenshotEvidenceHandler = null, getPostMatchWatcher, downloadTournamentReplay,
-  WebSocketImpl = globalThis.WebSocket, fetchImpl = globalThis.fetch, registerCommand = false, logger = () => {}, clock = tournamentDate } = {}) {
+  WebSocketImpl = globalThis.WebSocket, fetchImpl = globalThis.fetch, registerCommand = false,
+  reconcileUnavailableCommands = false, logger = () => {}, clock = tournamentDate } = {}) {
   if (typeof botToken !== 'string' || botToken.length < 40) throw new Error('A protected Discord bot token is required.');
   if (!/^\d{17,24}$/.test(applicationId || '') || !/^\d{17,24}$/.test(guildId || '')) throw new Error('Discord application and guild IDs are required.');
   if (!opened?.repositories?.events || !restClient) throw new Error('Local event identity and Discord adapters are required.');
@@ -861,6 +862,14 @@ export function createParticipantViewerGateway({ botToken, applicationId, guildI
   return Object.freeze({
     async start() {
       if (stopped) throw new Error('A stopped Discord Gateway cannot be restarted.');
+      const unavailable = [];
+      if (reconcileUnavailableCommands) {
+        if (!participantOperationsService) unavailable.push('report-values', 'correct-result', 'support-request');
+        if (!getPostMatchWatcher) unavailable.push('submit-replay', 'match-status');
+      }
+      const inventory = unavailable.length
+        ? await restClient.pruneGuildSlashCommands({ applicationId, guildId, names: unavailable })
+        : null;
       if (registerCommand) {
         const expectedCommands = [];
         const register = async (name, method) => { await method({ applicationId, guildId }); expectedCommands.push(name); };
@@ -887,7 +896,8 @@ export function createParticipantViewerGateway({ botToken, applicationId, guildI
         if (participantStatusService && typeof participantStatusService.getStandings === 'function') await register('standings', restClient.registerParticipantStandingsCommand.bind(restClient));
         if (participantStatusService && typeof participantStatusService.getEventStatus === 'function') await register('event-status', restClient.registerParticipantEventStatusCommand.bind(restClient));
         if (participantStatusService && typeof participantStatusService.getSchedule === 'function') await register('schedule', restClient.registerParticipantScheduleCommand.bind(restClient));
-        const availableCommands = await restClient.listGuildCommands({ applicationId, guildId });
+        const availableCommands = expectedCommands.length || !inventory
+          ? await restClient.listGuildCommands({ applicationId, guildId }) : inventory;
         const availableNames = new Set(availableCommands.filter((command) => command?.type === 1).map((command) => command.name));
         const missingCommands = expectedCommands.filter((name) => !availableNames.has(name));
         if (missingCommands.length) {

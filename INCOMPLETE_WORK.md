@@ -8,9 +8,26 @@ This is a functional-completeness inventory. The original scan started at `07671
 | --- | --- | --- | --- |
 | Resolved | Organizer log import and approval controls | Submission evidence review now imports the selected log, shows the matched game and metric value, and approves the receipt for round scoring | Browser controls passed a local smoke test with stubbed responses. The actual import and approval routes passed a separate integration test against a migrated database. |
 | Resolved | Fresh evidence for frozen events requiring an original `python_log` | Local organizer import retains the original when required, then verifies it again at approval and before scoring | A fresh synthetic participant replay passed through import, approval and scoring evidence. Regression coverage verifies that altered originals block approval and scoring. |
-| High | Discord watcher setup and command availability can disagree | `/submit-replay` can appear before the runtime is able to attach the replay | Start the shipped organizer with incomplete and complete watcher settings and verify command availability, replay assignment, and `/match-status` in both cases |
+| Resolved | Discord watcher and command readiness | The organizer shows game-directory and ReplayShark readiness. Only a ready watcher enables `/submit-replay` and `/match-status` in the configured guild. | Local startup tests verified missing, invalid, and usable paths and removal of stale watcher commands. |
+| Resolved | Independent inbound Discord replay intake | The organizer can verify the configured guild, channel, and webhook while outbound forwarding remains on hold. | Local runtime tests covered inbound-only configuration, invalid settings, and a webhook mismatch. |
+| Resolved | Legacy Discord gateway command reconciliation | Legacy startup prunes stale slash commands that need participant operations while preserving other guild commands. | Local startup tests covered successful pruning, preserving an unrelated slash command and a context-menu command, and Discord denying command removal. |
 | Medium | Organizer appeal list stops at the first 100 appeals | A newer appeal can exist in storage but remain inaccessible through the list | Create more than 100 cases and reach and resolve a case beyond page one |
 | Medium | Parser and workbook reference provisioning is external to a clean checkout | A local verification or staged build can lack inputs present in CI or on this host | Build and exercise parsing and workbook verification from a clean, documented setup |
+
+## Batch 1 closeout
+
+Batch 1 is closed for commit `b6c8971b259e3fb6985520a51984b826b7985780` on `codex/organizer-log-review`, rebased onto verified B15 commit `42743c3`. [GitHub Actions workflow #127](https://github.com/pbrau014/dwbot3/actions/runs/50236447030) passed all five jobs.
+
+| Platform | Passed jobs |
+| --- | --- |
+| Windows | [Python regression](https://github.com/pbrau014/dwbot3/actions/runs/50236447030/job/154938507387), [protocol contracts](https://github.com/pbrau014/dwbot3/actions/runs/50236447030/job/154938507426), [read-only diagnostics](https://github.com/pbrau014/dwbot3/actions/runs/50236447030/job/154938507091) |
+| Ubuntu | [Python regression](https://github.com/pbrau014/dwbot3/actions/runs/50236447030/job/154938507353), [protocol contracts](https://github.com/pbrau014/dwbot3/actions/runs/50236447030/job/154938507393) |
+
+Batch 2 is separate from the commit verified in workflow #127.
+
+## Batch 2 verification
+
+The Windows regression run completed with 196 passes, 13 existing skips, and no failures. The final focused Discord and runtime run completed with 47 passes and no failures. The organizer startup tests used a real local HTTP server and database with synthetic Discord responses. Hosted CI and live Discord verification have not been run for Batch 2.
 
 ## Organizer flows
 
@@ -29,9 +46,9 @@ Compared registered definitions in `src/discord/discord-rest-client.js` with dis
 | Submissions and requests | `/report-values`, `/correct-result`, `/support-request`, `/submit-result`, `/submit-replay`, `/match-status`, `/submit-screenshot` |
 | Event views | `/standings`, `/event-status`, `/schedule` |
 
-- **Watcher readiness.** `src/runtime/http-server.js:3953` can construct a watcher from the game path while the replay toolkit is configured separately. `src/replay/post-match-watcher.js:450` needs the toolkit to attach. The managed gateway receives watcher integrations only for the matching configured guild (`src/runtime/publication-credential-runtime.js:249–269`). The normal organizer UI does not expose the game and toolkit settings. Expose readiness in setup or keep watcher-only commands unavailable until their dependencies are ready.
-- **Legacy gateway mismatch.** The environment-only gateway construction (`src/runtime/publication-credential-runtime.js:235–245`) omits `participantOperationsService`, which the managed path supplies. If the legacy path is still supported, check that `/report-values`, `/correct-result` and `/support-request` are omitted or have their required service there. This was identified by wiring inspection on the candidate.
-- **Replay relay setup.** Outbound replay delivery and inbound Discord intake use separate settings (`src/runtime/publication-credential-runtime.js:139–140,212–226`). Setting the outgoing relay alone does not configure the incoming source. Check the shipped setup path for entering and confirming both sides when using intake.
+- **Watcher readiness · resolved.** Organizer setup shows whether the game directory and ReplayShark executable paths are ready, missing, invalid, or inaccessible. Startup validates both paths before supplying the watcher to the configured Discord guild. A local evidence watcher can still run without the toolkit. Discord startup reconciles stale watcher commands when the required capability is unavailable.
+- **Legacy gateway reconciliation · resolved.** The legacy gateway removes stale `/report-values`, `/correct-result`, and `/support-request` slash commands before connecting, even when command registration is disabled. The managed gateway continues to register its supported participant commands. A Discord refusal to prune leaves the gateway unavailable while the organizer stays online.
+- **Replay relay and inbound intake · resolved.** The outbound forwarding control remains on hold. Organizer setup documents the inbound environment settings and offers a read-only Discord check of the configured text channel and incoming webhook. Missing or invalid intake configuration does not block an otherwise configured legacy viewer gateway.
 - **Interactions and listeners.** No application-created button or select-menu `custom_id`, modal open, or matching component/modal dispatcher was found in active code. The gateway filters for application commands (`participant-viewer-gateway.js:449`) and handles `INTERACTION_CREATE`, plus conditional `MESSAGE_CREATE`. The latter connects to replay intake and catch-up. No orphaned component ID or modal handler was established. `/dwbot-view` is wired in this candidate.
 
 ## Placeholders, empty handlers, and unwired code
