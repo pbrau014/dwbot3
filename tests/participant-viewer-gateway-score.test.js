@@ -671,6 +671,7 @@ test('Discord `/my-submissions` returns only bounded own status and score summar
       return [
         { submissionId: 'my-submission-1', submissionStatus: 'completed', resultStatus: 'complete', scoreStatus: 'current', totalMicrounits: 2500000, receivedAt: '2026-11-10T12:00:00.000Z' },
         { submissionId: 'my-submission-2', submissionStatus: 'processing', resultStatus: 'not_ready', scoreStatus: 'not_calculated', totalMicrounits: null, receivedAt: '2026-11-10T11:00:00.000Z' },
+        { submissionId: 'my-submission-3', submissionStatus: 'completed', resultStatus: 'corrected', scoreStatus: 'not_calculated', totalMicrounits: null, receivedAt: '2026-11-10T10:00:00.000Z' },
       ];
     } },
     WebSocketImpl: class FakeWebSocket {}, fetchImpl: async () => { throw new Error('not expected'); },
@@ -682,7 +683,8 @@ test('Discord `/my-submissions` returns only bounded own status and score summar
     member: { user: { id: '42345678901234567' } },
   });
   assert.equal(calls.length, 1);
-  assert.match(calls[0].content, /2 most recent submissions/);
+  assert.match(calls[0].content, /3 most recent submissions/);
+  assert.match(calls[0].content, /completed \/ corrected — no individual score \(see \/my-score\)/);
   assert.match(calls[0].content, /score 2\.500000/);
   assert.match(calls[0].content, /processing \/ not_ready/);
   assert.doesNotMatch(calls[0].content, /PRIVATE PLAYER|player|another participant/i);

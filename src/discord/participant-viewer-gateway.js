@@ -97,7 +97,9 @@ function participantSubmissionsReply(submissions) {
   const lines = [`Your ${submissions.length} most recent submission${submissions.length === 1 ? '' : 's'}:`];
   for (const item of submissions.slice(0, 10)) {
     const score = item.scoreStatus === 'current' && Number.isSafeInteger(item.totalMicrounits)
-      ? `score ${fixedScore(item.totalMicrounits)}` : item.scoreStatus === 'needs_review' ? 'score needs review' : 'score not calculated';
+      ? `score ${fixedScore(item.totalMicrounits)}`
+      : item.scoreStatus === 'needs_review' ? 'score needs review'
+        : item.submissionStatus === 'completed' ? 'no individual score (see /my-score)' : 'score not calculated';
     lines.push(`• ${safeDiscordLabel(item.submissionId, 100)} — ${safeDiscordLabel(item.submissionStatus, 24)} / ${safeDiscordLabel(item.resultStatus, 24)} — ${score} — ${safeDiscordLabel(item.receivedAt, 28)} UTC`);
   }
   return boundedDiscordReply(lines);

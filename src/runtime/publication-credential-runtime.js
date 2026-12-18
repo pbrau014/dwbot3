@@ -56,8 +56,30 @@ export async function downloadDiscordAttachment({ url, maximumBytes, signal } = 
   return Object.freeze({ bytes: Buffer.concat(chunks, total), declaredMediaType: response.headers.get('content-type') || '' });
 }
 
+export function createDiscordViewerInviteAdapter({ guildId, events, workspaces, publicHubChannels, issueInvite }) {
+  if (typeof issueInvite !== 'function' || typeof publicHubChannels !== 'function') return null;
+  return Object.freeze({
+    async createViewerCode({ eventCode, participantId }) {
+      const event = events?.findActiveEventByCode({ eventCode });
+      const details = event && events.getEventDetails({ eventId: event.eventId });
+      const workspace = workspaces?.getForGuild({ guildId });
+      const channels = new Set(Object.values(workspace?.channels ?? {})
+        .filter(channel => channel.visibility === 'public').map(channel => channel.channelId));
+      if (workspace?.participantCommandsEnabled !== true || !details?.participants?.some(
+        participant => participant.participantId === participantId && ['participant', 'captain'].includes(participant.eventRole),
+      ) || !publicHubChannels(event.eventId).some(publication => channels.has(publication.channel_id))) {
+        throw new Error('Event is not available to this Discord workspace.');
+      }
+      return issueInvite({
+        actor: { role: 'administrator', identity: 'discord-viewer-invite-service' },
+        eventId: event.eventId, participantId,
+      });
+    },
+  });
+}
+
 export async function createPublicationCredentialRuntime({ store = createWindowsCredentialStore(), env = process.env, opened, getPostMatchWatcher,
-  participantSnapshotSigner = null, publicTournamentProjection = null, fetchImpl = globalThis.fetch,
+  participantSnapshotSigner = null, publicTournamentProjection = null, issueParticipantViewerInvite, publicHubChannels, fetchImpl = globalThis.fetch,
   WebSocketImpl = globalThis.WebSocket, logger = (event, details) => {
     if (typeof event !== 'string' || !/^[a-z][a-z0-9_]{0,63}$/.test(event)) return;
     const record = { component: 'discord-participant-gateway', event, timestamp: new Date().toISOString() };
@@ -161,7 +183,10 @@ export async function createPublicationCredentialRuntime({ store = createWindows
       });
     } catch { screenshotEvidenceHandler = null; }
   }
-  const viewerFeedClient = null;
+  const viewerFeedClient = guildId => createDiscordViewerInviteAdapter({
+    guildId, events: opened?.repositories?.events, workspaces: opened?.repositories?.discordWorkspaces,
+    publicHubChannels, issueInvite: issueParticipantViewerInvite,
+  });
   let gateway = null;
   const participantGateways = new Map();
   const participantGatewayStates = new Map();
@@ -212,7 +237,7 @@ export async function createPublicationCredentialRuntime({ store = createWindows
       (!replayIntakeEnabled || replayIntakeHandler)) {
     gateway = createParticipantViewerGateway({
       botToken: discordToken, applicationId: env.DWBOT_DISCORD_APPLICATION_ID, guildId: env.DWBOT_DISCORD_GUILD_ID,
-      opened, feedClient: viewerFeedClient, restClient: discordClient,
+      opened, feedClient: viewerFeedClient(env.DWBOT_DISCORD_GUILD_ID), restClient: discordClient,
       getPostMatchWatcher, downloadTournamentReplay:input=>downloadDiscordAttachment(input,fetchImpl),
       replayIntakeHandler, participantStatusService, participantReaderUpdateService, scoreCollectionHandler, screenshotEvidenceHandler,
       registerCommand: env.DWBOT_REGISTER_VIEWER_COMMAND === '1', fetchImpl, WebSocketImpl, logger,
@@ -234,7 +259,7 @@ export async function createPublicationCredentialRuntime({ store = createWindows
     try {
       const applicationId = env.DWBOT_DISCORD_APPLICATION_ID || await discordClient.getCurrentApplicationId();
       const selectedReplayIntake = workspace.guildId === env.DWBOT_DISCORD_GUILD_ID ? replayIntakeHandler : null;
-      const selectedFeedClient = workspace.guildId === env.DWBOT_DISCORD_GUILD_ID ? viewerFeedClient : null;
+      const selectedFeedClient = viewerFeedClient(workspace.guildId);
       const candidate = createParticipantViewerGateway({
         botToken: discordToken, applicationId, guildId, opened, feedClient: selectedFeedClient,
         getPostMatchWatcher:guildId === env.DWBOT_DISCORD_GUILD_ID ? getPostMatchWatcher : null,

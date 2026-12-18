@@ -892,6 +892,8 @@ export async function startLocalServer(options = {}) {
       store: options.publicationCredentialStore, env: options.env || process.env, opened,
       fetchImpl: options.fetchImpl, WebSocketImpl: options.discordWebSocketImpl,
       participantSnapshotSigner, publicTournamentProjection: apiServices.publicTournamentProjection,
+      issueParticipantViewerInvite: (input) => participantGateway.issue(input),
+      publicHubChannels: (eventId) => runtimeStore.publicHubChannels(eventId),
     });
     await publicationRuntime.start();
   }
@@ -1079,6 +1081,8 @@ export async function startLocalServer(options = {}) {
         store: options.publicationCredentialStore, env: options.env || process.env, opened,
         fetchImpl: options.fetchImpl, WebSocketImpl: options.discordWebSocketImpl,
         participantSnapshotSigner, publicTournamentProjection: apiServices.publicTournamentProjection,
+      issueParticipantViewerInvite: (input) => participantGateway.issue(input),
+      publicHubChannels: (eventId) => runtimeStore.publicHubChannels(eventId),
       });
       await publicationRuntime.start();
       opened.repositories.publicationOutbox.recoverInterrupted();
