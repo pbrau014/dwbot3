@@ -46,13 +46,13 @@ export function mapRoundScoringInputs({ evidence, classWeights, tierPower = 1 } 
       const effectiveTier = mappedShip && Number.isFinite(ship.tier) && ship.tier > 0 ? ship.tier : 1;
       const fields = new Map(assignment.fields.map(field => [field.field_name, field]));
       const sourceFor = fieldName => {
+        if (assignment.organizerLogEvidence?.metric === fieldName) {
+          return { fieldName, sourceKind: 'organizer_log_receipt', sourceId: assignment.organizerLogEvidence.receiptId };
+        }
         const field = fields.get(fieldName === 'base_xp' ? 'xp' : fieldName);
         const manualClaims=(assignment.scoreMetricClaims||[]).filter(claim=>claim.metricCode===fieldName);
         if(manualClaims.length===1) return {fieldName,sourceKind:'manual_metric_claim',sourceId:manualClaims[0].claimId};
         if(manualClaims.length>1) return {fieldName,sourceKind:'ambiguous_manual_metric_claim'};
-        if (assignment.organizerLogEvidence?.metric === fieldName) {
-          return { fieldName, sourceKind: 'organizer_log_receipt', sourceId: assignment.organizerLogEvidence.receiptId };
-        }
         if (!field) return { fieldName, sourceKind: 'unattributed' };
         for (const [column, sourceKind] of [
           ['selected_candidate_id', 'ocr_candidate'],
@@ -89,7 +89,7 @@ export function mapRoundScoringInputs({ evidence, classWeights, tierPower = 1 } 
         return projected.effectiveValue;
       };
       const readScoreMetric = name => {
-        if(isSupportedPrimaryMetric(name) && name!=='base_xp') {
+        if(isSupportedPrimaryMetric(name) && name!=='base_xp' && assignment.organizerLogEvidence?.metric !== name) {
           const matching=(assignment.scoreMetricClaims||[]).filter(claim=>claim.metricCode===name);
           if(matching.length>1) return null;
           if(matching.length===1) {

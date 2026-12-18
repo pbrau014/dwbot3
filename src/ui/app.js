@@ -80,6 +80,16 @@ const userFacingError = (code, fallback = 'DWBOT could not complete that action.
   organizer_readiness_already_confirmed: 'This exact setup version has already been confirmed.',
   setup_readiness_unavailable: 'The local setup checklist is unavailable. DWBOT remains in setup mode.',
   request_timed_out: 'The local setup service did not respond in time. Check that DWBOT is still running, then choose Try again.',
+  organizer_log_account_unverified: 'Verify this participant’s game account for the selected realm before importing the log.',
+  organizer_log_account_mismatch: 'The replay account or realm differs from the participant’s verified game account.',
+  organizer_log_occurrence_mismatch: 'The replay map, mode, or time does not match the selected frozen game.',
+  organizer_log_opening_mismatch: 'The participant was not found in the roster captured when this game opened.',
+  organizer_log_arena_unmatched: 'This log has no matching battle result for the retained replay.',
+  organizer_log_policy_unavailable: 'The frozen game does not allow organizer log evidence.',
+  organizer_log_metric_unsupported: 'Organizer log scoring supports Damage and Kills for this game.',
+  organizer_log_original_log_unavailable: 'The required original log is missing or no longer matches its receipt.',
+  organizer_log_claim_conflict: 'A participant claim differs from the log value. Resolve the conflicting claim before approving this receipt.',
+  organizer_log_review_conflict: 'This submission or participant already has a conflicting result for the game. Reload the submission before retrying.',
   setup_credentials_unavailable: 'Windows Credential Manager is unavailable. DWBOT did not show or save a secret.',
   select_supported_tunnel_provider_for_command_guidance: 'Select Tailscale Funnel or Cloudflare named Tunnel in the saved setup questionnaire before preparing provider instructions.',
   cloudflare_tunnel_id_required: 'For Cloudflare named Tunnel, enter the tunnel name or UUID in the setup questionnaire, save it, and prepare the command again.',
@@ -165,7 +175,9 @@ async function requestJson(url, options = {}) {
   const { timeoutMs = defaultTimeoutMs, ...requestOptions } = options;
   const headers = new Headers(options.headers || {});
   if (sessionToken) headers.set('x-dwbot-session-token', sessionToken);
-  if (requestOptions.body && !(requestOptions.body instanceof FormData)) headers.set('content-type', 'application/json');
+  if (requestOptions.body && !(requestOptions.body instanceof FormData) && !headers.has('content-type')) {
+    headers.set('content-type', 'application/json');
+  }
   let fingerprint;
   if (sessionToken && requestOptions.method === 'POST' && typeof requestOptions.body === 'string' && !url.startsWith('/api/session')) {
     const bytes = new TextEncoder().encode(url + '\n' + requestOptions.body);
@@ -3454,6 +3466,7 @@ byId('admin-ocr-form').addEventListener('submit', async (event) => {
   byId('admin-correction-form').reset();
   byId('admin-correction-panel').hidden = true;
   byId('log-result-approval')?.remove(); byId('log-assignment-replacement')?.remove();
+  byId('organizer-log-review')?.remove();
   releaseAdminInputPreviews();
   statusText('admin-reader-input-preview-status', 'No submission selected.');
   const target = byId('admin-ocr-evidence');
@@ -3471,6 +3484,7 @@ byId('admin-ocr-form').addEventListener('submit', async (event) => {
     if (loadVersion !== submissionEvidenceLoadVersion) return;
     populateMapModeReplayRuns(evidence);
     populateAdminCorrectionTargets(evidence);
+    renderOrganizerLogReview(evidence);
     await loadAdminReaderInputPreviews(evidence);
     statusText('admin-ocr-status', 'Loaded ' + rows + ' historical evidence entries. New screenshot recognition is unavailable.');
   } catch {
@@ -3636,6 +3650,121 @@ byId('admin-map-mode-form').addEventListener('submit', async (event) => {
     statusText('admin-map-mode-status', messages[error.message] || 'Local Map/Mode corroboration was not completed. Check the selected screenshot, replay run, and participant notice.');
   } finally { updateLocalMapModeControls(); }
 });
+
+function renderOrganizerLogReview(evidence) {
+  const submission = evidence.submission;
+  if (!sessionToken || submission?.status !== 'review_required' || !evidence.replayArtifacts?.length) return;
+
+  const panel = document.createElement('section');
+  panel.id = 'organizer-log-review';
+  const heading = document.createElement('h3');
+  heading.textContent = 'Review organizer battle log';
+  const form = document.createElement('form');
+  form.className = 'form-stack';
+  const game = document.createElement('select');
+  game.required = true;
+  game.add(new Option('Choose a frozen game', ''));
+  const realm = document.createElement('select');
+  realm.required = true;
+  realm.add(new Option('Choose the verified account realm', ''));
+  for (const name of ['NA', 'EU', 'ASIA']) realm.add(new Option(name, name));
+  const file = document.createElement('input');
+  file.type = 'file';
+  file.required = true;
+  file.accept = '.log';
+  const labeled = (text, control) => {
+    const label = document.createElement('label');
+    label.append(text, control);
+    return label;
+  };
+  const importButton = document.createElement('button');
+  importButton.type = 'submit';
+  importButton.textContent = 'Import python.log for review';
+  importButton.disabled = true;
+  form.append(labeled('Game', game), labeled('Realm', realm), labeled('Original game log', file), importButton);
+
+  const review = document.createElement('form');
+  review.className = 'form-stack';
+  review.hidden = true;
+  const summary = document.createElement('p');
+  const reason = document.createElement('textarea');
+  reason.required = true;
+  reason.maxLength = 500;
+  const approve = document.createElement('button');
+  approve.type = 'submit';
+  approve.textContent = 'Approve for round scoring';
+  review.append(summary, labeled('Approval reason', reason), approve);
+  const status = document.createElement('p');
+  status.setAttribute('role', 'status');
+  status.textContent = 'Loading games…';
+  panel.append(heading, form, review, status);
+  byId('admin-python-log-reconciliation-list').after(panel);
+
+  const eventId = submission.event.eventId;
+  const endpoint = '/api/submissions/' + encodeURIComponent(submission.submissionId) + '/organizer-log-evidence';
+  let receipt;
+  requestJson('/api/events/' + encodeURIComponent(eventId) + '/games').then(({ games }) => {
+    const eligible = games.filter(item => ['open', 'closed'].includes(item.status));
+    for (const item of eligible) {
+      game.add(new Option([item.game_id, item.map_name, item.starts_at].filter(Boolean).join(' · '), item.game_id));
+    }
+    importButton.disabled = !eligible.length;
+    status.textContent = eligible.length ? '' : 'This event has no open or closed games to review.';
+  }).catch(() => { status.textContent = 'Games could not be loaded. Reload this submission to retry.'; });
+
+  form.addEventListener('change', () => {
+    if (!receipt) return;
+    receipt = null;
+    review.hidden = true;
+    status.textContent = 'Import the selected log to review a new receipt.';
+  });
+  form.addEventListener('submit', async event => {
+    event.preventDefault();
+    if (importButton.disabled) return;
+    const log = file.files[0];
+    if (!log || !/^python(?:_[0-9]+)?\.log$/i.test(log.name) || !log.size || log.size > 16 * 1024 * 1024) {
+      status.textContent = 'Choose a python.log file no larger than 16 MB.';
+      return;
+    }
+    const query = new URLSearchParams({ eventId, participantId: submission.participantId,
+      gameId: game.value, realm: realm.value, filename: log.name });
+    receipt = null;
+    review.hidden = true;
+    reason.value = '';
+    for (const control of [game, realm, file, importButton]) control.disabled = true;
+    status.textContent = 'Verifying the replay and log…';
+    try {
+      receipt = await requestJson(endpoint + '?' + query, {
+        method: 'POST', headers: { 'content-type': 'application/octet-stream' }, body: log,
+      });
+      summary.textContent = [
+        'Receipt ' + receipt.auditEventId, 'Game ' + receipt.gameId, receipt.mapName,
+        receipt.battleMode, receipt.battleStartUtc, receipt.metric + ' ' + receipt.value,
+        receipt.originalRetained ? 'Original log retained locally' : 'Score evidence recorded',
+      ].join(' · ');
+      review.hidden = false;
+      status.textContent = 'Check the matched game and score value before approving.';
+    } catch (error) {
+      status.textContent = userFacingError(error.message, 'The log import could not be completed.');
+    } finally {
+      for (const control of [game, realm, file, importButton]) control.disabled = false;
+    }
+  });
+  review.addEventListener('submit', async event => {
+    event.preventDefault();
+    if (!receipt || approve.disabled || !reason.value.trim()) return;
+    approve.disabled = importButton.disabled = true;
+    try {
+      await requestJson(endpoint + '/approve', { method: 'POST',
+        body: JSON.stringify({ receiptId: receipt.auditEventId, reason: reason.value.trim() }) });
+      form.hidden = review.hidden = true;
+      status.textContent = 'Receipt approved and assigned. Open round scoring to check readiness and recalculate.';
+    } catch (error) {
+      status.textContent = userFacingError(error.message, 'The receipt could not be approved.');
+      approve.disabled = importButton.disabled = false;
+    }
+  });
+}
 
 function populateAdminCorrectionTargets(evidence) {
   const panel = byId('admin-correction-panel');

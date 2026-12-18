@@ -13,6 +13,7 @@ import path from 'node:path';
 import { openDatabase } from '../src/persistence/database.js';
 import { createReplayArtifactsRepository } from '../src/persistence/replay-artifacts-repository.js';
 import { createReplaySubmissionService } from '../src/application/replay-submissions.js';
+import { startLocalServer } from '../src/runtime/http-server.js';
 import { storeReplayResultOutput } from '../src/replay/replay-artifact-storage.js';
 import { REPLAY_SCORE_EXTRACTION_ENABLED } from '../src/config/runtime-feature-state.js';
 import { syntheticPng } from './helpers/synthetic-images.js';
@@ -132,6 +133,79 @@ test('raw participant logs are rejected before creating a submission or evidence
     }), /Full battle logs are no longer accepted/);
     assert.equal(opened.db.prepare('SELECT COUNT(*) AS count FROM submissions').get().count, 0);
     assert.equal(opened.db.prepare('SELECT COUNT(*) AS count FROM evidence_records').get().count, 0);
+  });
+});
+
+test('organizer HTTP import and approval satisfy required log evidence for a fresh participant replay', async () => {
+  await withSetup(async ({ opened, dataDir }) => {
+    const { db } = opened;
+    const time = '2026-11-08T12:00:00.000Z';
+    const items = ['personal_score', 'team_score', 'detailed_report', 'credits_xp', 'replay', 'python_log']
+      .map(id => ({ id, status: ['replay', 'python_log'].includes(id) ? 'required' : 'optional' }));
+    const config = JSON.stringify({ rulePackage: { evidenceCollectionPolicy: { schemaVersion: 1,
+      scope: 'tournament_wide', status: 'host_selected_policy_tournament_wide', items } } });
+    const hash = createHash('sha256').update(config).digest('hex');
+    db.prepare("INSERT INTO organizer_setup_drafts(setup_draft_id,registry_version,answers_json,status,created_by,updated_by,created_at,updated_at,completed_for_review_at) VALUES('log-draft','v1','{}','complete_for_host_review','admin','admin',?,?,?)").run(time,time,time);
+    db.prepare("INSERT INTO organizer_setup_reviews(review_id,setup_draft_id,draft_revision,registry_version,source_rule_catalog_version,artifact_sha256,decision,reviewer_identity,reviewed_at) VALUES('log-review','log-draft',1,'v1','v1',?,'approved_for_prerequisites','admin',?)").run(hash,time);
+    db.prepare("INSERT INTO organizer_setup_readiness_confirmations(confirmation_id,setup_draft_id,draft_revision,registry_version,source_rule_catalog_version,artifact_sha256,review_id,readiness_fingerprint,confirmed_by,confirmed_at) VALUES('log-confirm','log-draft',1,'v1','v1',?,'log-review',?,'admin',?)").run(hash,hash,time);
+    db.prepare("INSERT INTO event_configuration_versions(event_configuration_id,event_id,configuration_version,setup_confirmation_id,configuration_json,configuration_sha256,activated_by,activated_at,amendment_reason) VALUES('log-config','e1',1,'log-confirm',?,?,'admin',?,'Synthetic original log')").run(config,hash,time);
+    db.prepare("INSERT INTO event_games(game_id,event_id,event_configuration_id,round_number,game_number,score_kind,starts_at,ends_at,map_name,battle_mode,status,created_at,primary_metric) VALUES('log-game','e1','log-config',1,1,'damage','2026-11-08T11:00:00.000Z','2026-11-08T13:00:00.000Z','spaces/test','RandomBattle','planned',?,'damage')").run(time);
+    db.exec('BEGIN IMMEDIATE');
+    captureGameOpeningSnapshot({ db, eventId: 'e1', gameId: 'log-game', openedAt: time });
+    db.prepare("UPDATE event_games SET status='closed',closed_at=? WHERE game_id='log-game'").run(time);
+    db.exec('COMMIT');
+    opened.repositories.participantGameAccounts.recordVerified({ participantId: 'p1', realm: 'NA',
+      accountDbId: '123456', verifiedBy: 'admin', evidenceReference: 'synthetic test account' });
+
+    const upload = await createReplaySubmissionService({ opened }).submitScoreCollection({
+      eventId: 'e1', participantId: 'p1', gameId: 'log-game', intakeSource: 'participant_viewer',
+      idempotencyKey: 'fresh-original-log', replay: { bytes: replayBytes(), filename: 'battle.wowsreplay' },
+    });
+    assert.equal(upload.status, 'review_required');
+    let actor = { identity: 'windows:' + os.userInfo().username, role: 'administrator' };
+    const app = await startLocalServer({ opened, dataDir, resolveLocalActor: async () => actor,
+      replayParser: { getOrganizerReplayOccurrence: async () => ({
+        realm: 'NA', accountDbId: '123456', arenaUniqueId: '123', mapName: 'spaces/test',
+        battleMode: 'RandomBattle', battleStartUtc: time,
+      }) },
+    });
+    try {
+      const session = await fetch(app.origin + '/api/session', { method: 'POST',
+        headers: { origin: app.origin, 'content-type': 'application/json' },
+        body: JSON.stringify({ launchToken: app.launchToken }) });
+      assert.equal(session.status, 201);
+      const token = (await session.json()).sessionToken;
+      const endpoint = app.origin + '/api/submissions/' + upload.submissionId + '/organizer-log-evidence';
+      const query = new URLSearchParams({ eventId: 'e1', participantId: 'p1', gameId: 'log-game', realm: 'NA', filename: 'python.log' });
+      const log = Buffer.from("[SysMessagesFactory] Got message: {'type': 'BattleResults', 'data': {'arenaUniqueID': 123, 'damage': 37194}}");
+      const post = (url, body, type) => fetch(url, { method: 'POST', body,
+        headers: { origin: app.origin, 'x-dwbot-session-token': token, 'content-type': type } });
+      const importLog = () => post(endpoint + '?' + query, log, 'application/octet-stream');
+      const administrator = actor;
+      actor = { identity: 'synthetic-participant', role: 'participant' };
+      assert.equal((await importLog()).status, 403);
+      actor = administrator;
+      const imported = await importLog();
+      const receipt = await imported.json();
+      assert.equal(imported.status, 201, JSON.stringify(receipt));
+      assert.equal(receipt.value, 37194);
+      assert.equal(receipt.originalRetained, true);
+      const approved = await post(endpoint + '/approve', JSON.stringify({
+        receiptId: receipt.auditEventId, reason: 'Matched the organizer original log to the frozen game',
+      }), 'application/json');
+      const approval = await approved.json();
+      assert.equal(approved.status, 200, JSON.stringify(approval));
+      assert.equal(approval.status, 'approved_for_round_scoring');
+      const [assignment] = opened.repositories.eventGames.getRoundEvidence({ eventId: 'e1', roundNumber: 1 }).assignments;
+      assert.deepEqual(assignment.evidenceBlockers, []);
+      assert.equal(assignment.organizerLogEvidence.receiptId, receipt.auditEventId);
+      assert.deepEqual(assignment.physicalEvidence.map(item => item.category), ['replay', 'python_log']);
+      assert.match(assignment.scoringAuthoritySha256, /^[a-f0-9]{64}$/);
+      const retained = db.prepare("SELECT storage_key FROM evidence_records WHERE evidence_type='participant_python_log'").get();
+      assert.deepEqual(await fs.readFile(path.join(opened.artifactsPath, retained.storage_key)), log);
+    } finally {
+      await app.close();
+    }
   });
 });
 

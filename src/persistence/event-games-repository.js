@@ -348,7 +348,9 @@ export function createEventGamesRepository({db,adminAudit,artifactsPath}) {
      else if(item.id==='python_log'){
        // Legacy retained logs must pass physical verification. Score-only
        // claims are not represented as raw log artifacts.
-       receipt=inspectRetainedPythonLog({db,artifactsPath,submissionId:row.submission_id,expectedSha256:metadata.battle_log_sha256});
+       if (!row.evidence_reference?.startsWith('organizer-log:')) {
+        receipt=inspectRetainedPythonLog({db,artifactsPath,submissionId:row.submission_id,expectedSha256:metadata.battle_log_sha256});
+       }
      }else if(['personal_score','team_score','detailed_report','credits_xp'].includes(item.id)){
        const result=inspectRequiredScreenshot({db,artifactsPath,eventId,participantId:row.participant_id,
          submissionId:row.submission_id,gameId:row.game_id,category:item.id,scope:policy.scope});
@@ -363,7 +365,17 @@ export function createEventGamesRepository({db,adminAudit,artifactsPath}) {
     const assignment={...row,replayMetadata:run?JSON.parse(run.metadata_json):null,fields:db.prepare('SELECT field_name,selected_value_json,selected_replay_candidate_id,selected_candidate_id,selected_python_log_candidate_id,selected_correction_id,review_state FROM reconciled_fields WHERE record_id=? ORDER BY field_name').all(row.record_id),scoreMetricClaims:db.prepare("SELECT c.claim_id AS claimId,c.metric_code AS metricCode,c.value_json,c.unit,COALESCE(r.review_state,'pending_review') AS reviewState FROM participant_manual_metric_claims c LEFT JOIN participant_manual_metric_claim_reviews r ON r.claim_id=c.claim_id WHERE c.submission_id=? AND c.event_id=? AND c.participant_id=? AND (r.review_state IS NULL OR r.review_state IN ('accepted_for_score','pending_review')) ORDER BY c.metric_code,c.entered_at,c.claim_id").all(row.submission_id,eventId,row.participant_id).map(claim=>({...claim,value:JSON.parse(claim.value_json)})),scoreInputs:rows.filter(input=>input.isCurrent===1).map(input=>({...input,history:rows.filter(previous=>previous.metricCode===input.metricCode).map(({isCurrent,...entry})=>entry)})),evidenceBlockers:blockers,physicalEvidence,evidenceStatuses:Object.fromEntries(statuses)};
     try {
      const organizerLog = inspectOrganizerLogAssignment({db,artifactsPath,eventId,assignment});
-     if(organizerLog)assignment.organizerLogEvidence=organizerLog;
+     if (organizerLog) {
+      assignment.organizerLogEvidence = organizerLog;
+      const logBlocker = blockers.findIndex(item => item.category === 'python_log');
+      if (organizerLog.original && logBlocker !== -1) {
+       blockers.splice(logBlocker, 1);
+       physicalEvidence.push(organizerLog.original);
+       physicalEvidence.sort((left, right) =>
+        policy.items.findIndex(item => item.id === left.category) -
+        policy.items.findIndex(item => item.id === right.category));
+      }
+     }
     }catch{blockers.push({code:'organizer_log_evidence_changed',submissionId:row.submission_id,gameId:row.game_id});}
     return {...assignment,scoringAuthoritySha256:computeRoundAssignmentSha256(assignment)};
    });

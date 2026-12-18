@@ -318,13 +318,16 @@ export function createImageArtifactsRepository(opened) {
     });
   }
 
-  function insertParticipantBattleLogEvidence({ evidence } = {}) {
+  function insertParticipantBattleLogEvidence({ evidence, insideTransaction = false } = {}) {
     const row = normalizeEvidenceRecord(evidence, 'participant_python_log');
     if (row.providerRequestId !== null) throw new Error('Participant battle log evidence cannot be linked to an OCR provider request.');
-    inTransaction(opened.db, () => {
+    const insert = () => {
       if (!opened.db.prepare('SELECT 1 FROM submissions WHERE submission_id = ?').get(row.submissionId)) throw new Error('Participant battle log must reference an existing submission.');
       insertEvidence(opened.db, row);
-    });
+    };
+    if (insideTransaction && !opened.db.isTransaction) throw new Error('An active evidence transaction is required.');
+    if (insideTransaction) insert();
+    else inTransaction(opened.db, insert);
     return Object.freeze({ evidenceId: row.evidenceId, submissionId: row.submissionId, storageKey: row.storageKey, sha256: row.contentSha256,
       byteLength: row.byteLength, retentionClass: row.retentionClass, retentionExpiresAt: row.retentionExpiresAt, sourceMetadata: JSON.parse(row.sourceMetadataJson), createdAt: row.createdAt });
   }

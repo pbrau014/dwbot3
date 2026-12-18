@@ -95,8 +95,12 @@ test('arena metadata operation returns only parser provenance and exact numeric 
       } else {
         child.stdin.on('finish', () => setImmediate(() => {
           capture.input = JSON.parse(input);
-          child.stdout.end(JSON.stringify({ parser: { name: 'wows-replay-parser', version: '0.1.4' },
-            arenaUniqueId: '123456789', ...(capture.input.mode === 'organizer-identity-only' ? { accountDbId: '456' } : {}) }));
+          const occurrence = { accountDbId: '456', realm: 'NA', mapName: 'spaces/test',
+            battleMode: 'RandomBattle', battleStartUtc: '2026-11-08T12:00:00.000Z' };
+          const response = { parser: { name: 'wows-replay-parser', version: '0.1.4' }, arenaUniqueId: '123456789' };
+          if (capture.input.mode === 'organizer-identity-only') response.accountDbId = occurrence.accountDbId;
+          if (capture.input.mode === 'organizer-occurrence-only') Object.assign(response, occurrence);
+          child.stdout.end(JSON.stringify(response));
           child.emit('close', 0, null);
         }));
       }
@@ -111,6 +115,11 @@ test('arena metadata operation returns only parser provenance and exact numeric 
     parser: { name: 'wows-replay-parser', version: '0.1.4' }, arenaUniqueId: '123456789', accountDbId: '456',
   });
   assert.deepEqual(capture.input, { replayPath, mode: 'organizer-identity-only' });
+  assert.deepEqual(await parser.getOrganizerReplayOccurrence({ replayPath }), {
+    parser: { name: 'wows-replay-parser', version: '0.1.4' }, arenaUniqueId: '123456789', accountDbId: '456',
+    realm: 'NA', mapName: 'spaces/test', battleMode: 'RandomBattle', battleStartUtc: '2026-11-08T12:00:00.000Z',
+  });
+  assert.deepEqual(capture.input, { replayPath, mode: 'organizer-occurrence-only' });
   assert.equal(capture.options.shell, false);
 });
 

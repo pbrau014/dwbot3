@@ -78,6 +78,11 @@ export async function storeParticipantBattleLogArtifact() {
     { code: 'raw_battle_log_disallowed', statusCode: 400 });
 }
 
+export async function writeOrganizerBattleLog(artifactsPath, evidenceId, bytes) {
+  const storageKey = `participant-logs/${evidenceId.slice(0, 2)}/${evidenceId}.log`;
+  return { storageKey, filePath: await writeLocalArtifact(artifactsPath, storageKey, bytes) };
+}
+
 export async function storeReplayResultOutput({ opened, rawResultBytes, outputId = randomUUID() } = {}) {
   if (typeof opened?.artifactsPath !== 'string' || !Buffer.isBuffer(rawResultBytes) || rawResultBytes.length < 2) {
     throw new Error('A replay result output artifact is required.');
