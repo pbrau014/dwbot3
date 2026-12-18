@@ -1,0 +1,68 @@
+import {DatabaseSync} from 'node:sqlite';
+import {createHash} from 'node:crypto';
+import {existsSync,realpathSync} from 'node:fs';
+import {resolve} from 'node:path';
+import {fileURLToPath,pathToFileURL} from 'node:url';
+
+// Only use standalone copies of stopped synthetic databases. Never print row contents.
+function openSnapshot(path) {
+  if(['-wal','-shm','-journal'].some(suffix=>existsSync(path+suffix)))throw Error('Use a closed, checkpointed snapshot');
+  return new DatabaseSync(pathToFileURL(path).href+'?immutable=1',{readOnly:true});
+}
+
+function inspect(path,version) {
+  const db=openSnapshot(path);
+  try{
+    if(db.prepare('PRAGMA integrity_check').get().integrity_check!=='ok'||db.prepare('PRAGMA foreign_key_check').get())
+      throw Error('SQLite integrity or foreign key failure');
+    const ledger=db.prepare('SELECT * FROM schema_migrations ORDER BY migration_id').all();
+    if(ledger.length!==version||ledger.some((row,i)=>row.migration_id!==String(i+1).padStart(4,'0')))
+      throw Error('Unexpected migration ledger');
+    const records={};
+    const tables=['participants','event_participants','submissions','score_results','discord_publication_outbox'];
+    if(version>=108)tables.push('reader_messages','reader_result_posts','communication_resume');
+    if(version>=109)tables.push('screenshot_receipt_aliases');
+    for(const table of tables){
+      const fields=table==='reader_result_posts'?'event_id,result_hash,posted_at':'*';
+      const rows=db.prepare('SELECT '+fields+' FROM '+table).all().map(row=>JSON.stringify(row)).sort();
+      records[table]={count:rows.length,hash:createHash('sha256').update(JSON.stringify(rows)).digest('hex')};
+    }
+    if(version===110){
+      const receipts=db.prepare('SELECT event_id,snapshot_sha256,snapshot_at FROM reader_result_posts ORDER BY event_id').all();
+      records.signedReceipts={hash:createHash('sha256').update(JSON.stringify(receipts)).digest('hex')};
+      if(receipts.some(row=>row.snapshot_sha256!==null||row.snapshot_at!==null))throw Error('Unexpected signed receipt during disconnected upgrade');
+    }
+    return {ledger,records};
+  }finally{db.close();}
+}
+
+export function verifyUpgrade(paths){
+  if(paths.length!==6)throw Error('Provide prior, backup, upgrade, restart, retained and restored snapshots');
+  const files=paths.map(p=>realpathSync(p));
+  if(new Set(files).size!==6)throw Error('Use six separate snapshots');
+  const prior=openSnapshot(files[0]);
+  let version;
+  try{version=prior.prepare('SELECT count(*) n FROM schema_migrations').get().n;}finally{prior.close();}
+  if(![107,109].includes(version))throw Error('Expected 0107 or 0109 source');
+  const before=inspect(files[0],version);
+  if(before.records.event_participants.count<2||['submissions','score_results','discord_publication_outbox'].some(t=>!before.records[t].count))
+    throw Error('Use a populated acceptance fixture');
+  let upgraded;
+  for(const [i,file] of files.entries()){
+    if(!i)continue;
+    const migrated=i>=2&&i<=4;
+    const current=inspect(file,migrated?110:version);
+    const expected=migrated&&upgraded?upgraded:before;
+    if(JSON.stringify(current.ledger.slice(0,expected.ledger.length))!==JSON.stringify(expected.ledger))
+      throw Error('Ledger changed at snapshot '+i);
+    for(const [table,entry] of Object.entries(expected.records)){
+      if(current.records[table]?.hash!==entry.hash)throw Error('Rows changed in '+table+' at snapshot '+i);
+    }
+    if(i===2)upgraded=current;
+  }
+  return {source:version,target:110,snapshots:6,integrity:true,preserved:true};
+}
+
+if(process.argv[1]&&resolve(process.argv[1])===fileURLToPath(import.meta.url)){
+  console.log(JSON.stringify(verifyUpgrade(process.argv.slice(2))));
+}

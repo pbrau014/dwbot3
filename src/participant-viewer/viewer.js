@@ -244,10 +244,20 @@ function setReadOnlyGatewayMode(enabled) {
     if (node) node.hidden = Boolean(enabled);
   }
 }
+import {bindReaderValues} from './reader-values.js';
+const directValues=bindReaderValues({
+  el:id=>document.getElementById('direct-'+id),
+  getSession:()=>directSession,
+  call:(path,method,data)=>api('/api/reader-'+path.slice(4),{method,body:JSON.stringify(data)}),
+  clearRecent:()=>document.querySelector('#direct-history').click(),
+  loadParser:()=>import('./log-score-extract.js')
+});
+let directSession=null;
 const directInbox=document.querySelector('#direct-inbox');
 let inboxGeneration=0, inboxEvent='', inboxCursor, inboxRetry;
 function syncInbox(code){
   if(!directInbox||code===inboxEvent)return;
+  directValues.reset();directSession=null;
   inboxEvent=code; inboxGeneration++; inboxCursor=inboxRetry=undefined;
   directInbox.hidden=!code;
   directInbox.open=false;
@@ -278,6 +288,22 @@ if(directInbox){
         const row=document.createElement('li');
         row.textContent=[new Date(item.receivedAt).toLocaleString(),item.submissionId,item.submissionStatus.replaceAll('_',' '),
           item.scoreStatus==='current'&&Number.isSafeInteger(item.totalMicrounits)?'Score '+item.totalMicrounits/1000000:'No current score'].join(' · ');
+        if(directSession&&item.submissionStatus==='completed'){
+          const use=document.createElement('button');
+          use.type='button';
+          use.textContent='Use for correction';
+          use.onclick=()=>{
+            const correction=document.getElementById('direct-correction');
+            if(!directSession||generation!==inboxGeneration||correction.inert)return;
+            if(document.getElementById('direct-correct-value').value&&!window.confirm('Discard your unsent correction?'))return;
+            correction.reset();
+            directValues.resetCorrection();
+            document.getElementById('direct-correct-record').value=item.submissionId;
+            correction.parentElement.open=true;
+            document.getElementById('direct-correct-field').focus();
+          };
+          row.append(use);
+        }
         entries.append(row);
       }
       more.hidden=!result.before;
@@ -335,6 +361,12 @@ if(directInbox){
 function updateGatewaySessionControls(sessionActive) {
   if(!sessionActive)stopBattleWatch();
   syncInbox(sessionActive?currentEvent:'');
+  const writable=sessionActive&&replayUploadAvailable&&currentEvent;
+  if(!writable||directSession?.eventCode!==currentEvent){
+    directValues.reset();
+    directSession=writable?{eventCode:currentEvent,replayUploadAvailable:true}:null;
+  }
+  document.getElementById('direct-values').hidden=!directSession;
   const directConnected = protocolV1State === 'CONNECTED';
   const canConnect = liveGatewayAvailable && Boolean(eventProfileSelect?.value) && !sessionActive && !directConnected;
   if (connectFeedButton) connectFeedButton.hidden = !canConnect;

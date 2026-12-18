@@ -383,6 +383,43 @@ test('four-night organizer preserves accepted dates and scores all four nights f
     const roster = repositories.events.getEventDetails({ eventId: row.event_id }).participants;
     assert.deepEqual(roster.map(person => person.displayName).sort(), names.sort());
     const eventCode=repositories.events.getEventDetails({eventId:row.event_id}).event.eventCode;
+    const {createReaderMessages}=await import('../src/application/reader-messages.js');
+    const {createParticipantReadOnlyGateway}=await import('../src/application/participant-read-only-gateway.js');
+    const {createParticipantSessionStore}=await import('../src/persistence/participant-session-store.js');
+    const messages=createReaderMessages(opened);
+    const boot=()=>createParticipantReadOnlyGateway({eventsRepository:repositories.events,readerMessages:messages,
+      sessionStore:createParticipantSessionStore(opened.db),auditRepository:repositories.adminAudit,
+      projection:{buildPreview:()=>({view:{}})},getRouteStatus:()=>({state:'ready',routeState:'ready'})});
+    let gateway=boot();
+    const clients=await Promise.all(roster.map(async({participantId,displayName})=>{
+      let invite;
+      if(displayName==='Mira'){
+        const registration=await gateway.dispatch({method:'POST',pathname:'/v1/registration-requests',
+          body:{eventCode,name:displayName,realm:'NA'}});
+        assert.equal(registration.status,202);
+        const [request]=gateway.listRegistrations(actor);
+        invite=await gateway.decideRegistration(actor,{id:request.id,participantId});
+      }else invite=await gateway.issueInvite({actor,eventId:row.event_id,participantId});
+      const {token}=gateway.exchangeViewerCode({eventCode,code:invite.code,browser:true});
+      return (body={})=>gateway.dispatch({method:'POST',pathname:'/v1/messages',headers:{authorization:'Bearer '+token},body:{eventCode,...body}});
+    }));
+    const requests=clients.flatMap((send,i)=>Array.from({length:12},(_,j)=>{
+      const body={kind:'support',content:'Private '+i+' request '+j,retryKey:'same-across-players-'+j};
+      return ()=>send(body);
+    }));
+    const receipts=await Promise.all([...requests,...requests].map(send=>send()));
+    assert.ok(receipts.every(r=>r.status===200));
+    assert.equal(new Set(receipts.map(r=>r.body.id)).size,120);
+    gateway.close();
+    gateway=boot();
+    const retries=await Promise.all(requests.map(send=>send()));
+    assert.deepEqual(retries.map(r=>r.body.id),receipts.slice(0,120).map(r=>r.body.id));
+    for(const [i,send] of clients.entries()){
+      const page=await send();
+      assert.equal(page.body.messages.length,12);
+      assert.ok(page.body.messages.every(m=>m.content.startsWith('Private '+i+' request ')));
+    }
+    assert.equal(opened.db.prepare('SELECT COUNT(*) n FROM reader_messages').get().n,120);
     const standings=()=>repositories.publicTournamentProjection.getPublicProjectionRows({eventId:row.event_id}).standings;
     opened.db.prepare("UPDATE participants SET discord_user_id='22345678901234568' WHERE participant_id=?").run(roster[1].participantId);
     assert.deepEqual(roster.filter(person => person.eventRole === 'captain').map(person => person.teamAssignment).sort(), ['Blue', 'Gold']);
@@ -510,6 +547,41 @@ test('four-night organizer preserves accepted dates and scores all four nights f
       assert.equal(response.status,200);
       assert.deepEqual((await response.json()).snapshot.standings,snapshot.standings);
     }finally{await reader.close();}
+    gateway.close();
+    gateway=createParticipantReadOnlyGateway({eventsRepository:repositories.events,readerMessages:messages,signer,projection,
+      sessionStore:createParticipantSessionStore(opened.db),auditRepository:repositories.adminAudit,
+      getRouteStatus:()=>({state:'ready',routeState:'ready'})});
+    const close=()=>repositories.events.transitionStatus({eventId,nextStatus:'closed',actor,reason:'All four nights scored'},
+      {readerPublication:id=>messages.currentPublication(id,projection)});
+    assert.throws(close,/participant hub/);
+    const invite=await gateway.issueInvite({actor,eventId,participantId:roster[0].participantId});
+    const {token}=gateway.exchangeViewerCode({eventCode,code:invite.code,browser:true});
+    const refresh=()=>gateway.readSnapshot({eventCode,authorization:'Bearer '+token});
+    await refresh();
+    assert.ok(messages.currentPublication(eventId,projection));
+    opened.db.prepare("UPDATE reader_result_posts SET snapshot_sha256=? WHERE event_id=?").run('a'.repeat(64),eventId);
+    assert.throws(close,/participant hub/);
+    await refresh();
+    const appeal={kind:'appeal',content:'Please verify my first night result',reference:'reviewed-1-0',retryKey:'four-night-appeal-1'};
+    const filed=await clients[0](appeal);
+    assert.match(filed.body.id||'',/^apl_/,JSON.stringify(filed.body));
+    assert.equal((await clients[0](appeal)).body.id,filed.body.id);
+    repositories.participantAppealCases.transition({appealId:filed.body.id,nextStatus:'denied',actorType:'administrator',
+      actorReference:'independent-judge',reason:'Verified against reviewed inputs',at:new Date().toISOString(),impartialityConfirmed:true});
+    assert.equal(close().event.status,'closed');
+    const archive=()=>repositories.events.transitionStatus({eventId,nextStatus:'archived',actor,reason:'Appeal window complete',
+      occurredAt:new Date(Math.max(Date.now(),Date.parse(opened.db.prepare('SELECT appeal_deadline_at d FROM events WHERE event_id=?').get(eventId).d)||0)+60000).toISOString()},
+      {readerPublication:id=>messages.currentPublication(id,projection)});
+    assert.throws(archive,/participant hub/);
+    assert.equal(messages.currentPublication(eventId,projection),null);
+    await refresh();
+    assert.ok(messages.currentPublication(eventId,projection));
+    assert.equal((await clients[0]()).body.appeals[0].status,'denied');
+    assert.equal((await clients[1]()).body.appeals.length,0);
+    assert.equal((await clients[0]({kind:'chat',content:'Closed',retryKey:'closed-event-chat'})).status,403);
+    assert.equal(archive().event.status,'archived');
+    assert.equal((await clients[0]()).status,403);
+    gateway.close();
   } finally {
     try { opened?.close(); }
     finally { await rm(dataDir, { recursive: true, force: true }); }

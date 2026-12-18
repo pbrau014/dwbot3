@@ -1,6 +1,6 @@
 # Communication changes — installer and Windows VM acceptance
 
-This procedure prepares a future candidate. No installer was built or installed in the local development pass. Use a verified commit that includes migrations 0108 and 0109. Use a later verified candidate for the automatic battle detection and expanded migration checks. Workflow 137 covers only 14e788d.
+Use an independently verified candidate including migration 0110 and the shared Reader forms. The Windows Reader package export test is separate from organizer installation. Workflow 138 covers the earlier e00a9a2 only.
 
 ## Package evidence
 
@@ -11,8 +11,8 @@ This procedure prepares a future candidate. No installer was built or installed 
    node scripts/check-communication-stage.mjs $StagePath $VerifiedCommit
    ```
 
-   The preflight checks 59 required files including all 54 source changes since 65d3e6a, plus the candidate’s complete SQL migration inventory (166 unique paths at schema 0109) against both the manifest bytes and committed source, allowing only line-ending normalization for the latter. It does not validate the entire installer. Reject dirty or unknown source state. Both dependency lock hashes and the Node and Python runtime versions must match. Check application version in the staged package.json. Compare the installer hash separately with its build receipt. Verify the full stage with the existing Windows packaging checks. Reject credentials, real databases, test drivers, invitations or original participant logs in the package.
-3. Preserve the prior installer, its hash and an isolated populated 0107 fixture. Exclude customer data. Record the guest snapshot name, free disk space and prior NAT state. Keep the host organizer, existing public listener and real Discord workspace untouched.
+   The preflight checks 63 required paths including both Reader entry points, shared forms and the package builder, plus the candidate’s complete SQL migration inventory (170 unique paths at schema 0110) against both the manifest bytes and committed source, allowing only line-ending normalization for the latter. It does not validate the entire installer. Reject dirty or unknown source state. Both dependency lock hashes and the Node and Python runtime versions must match. Check application version in the staged package.json. Compare the installer hash separately with its build receipt. Verify the full stage with the existing Windows packaging checks. Reject credentials, real databases, test drivers, invitations or original participant logs in the package.
+3. Preserve the prior installer, its hash and isolated populated 0107 and 0109 fixtures. Exclude customer data. Record the guest snapshot name, free disk space and prior NAT state. Keep the host organizer, existing public listener and real Discord workspace untouched.
 
 ## Local rehearsal and rollback
 
@@ -22,7 +22,15 @@ Run from the repository root using the pinned Node executable.
 node --test --test-concurrency=3 tests/communication-stage.test.js tests/windows-application-stage.test.js tests/communication-modes.test.js tests/direct-communication-foundation.test.js tests/participant-data-migration.test.js
 ~~~
 
-For the guest, take separate clean and populated snapshots. Start disconnected. Copy only verified artifacts and synthetic fixtures. Record before and after counts for the ledger, participants, submissions, results and queued deliveries. Compare the first 107 ledger rows including checksums. Run PRAGMA integrity_check and PRAGMA foreign_key_check on read-only copies of both the backup and upgraded database. Require ok and zero violations respectively. Restart twice and check for unchanged counts and no new migration backup. Verify schema 0109 has both reader_messages and screenshot_receipt_aliases.
+For the guest, take separate clean and populated snapshots. Start disconnected. Copy only verified artifacts and synthetic fixtures. Record before and after counts for the ledger, participants, submissions, results and queued deliveries. Compare the first 107 ledger rows including checksums. Run PRAGMA integrity_check and PRAGMA foreign_key_check on read-only copies of both the backup and upgraded database. Require ok and zero violations respectively. Restart twice and check for unchanged counts and no new migration backup. Verify schema 0110 includes reader_messages, screenshot_receipt_aliases and the snapshot_sha256 and snapshot_at columns in reader_result_posts. Existing result posts retain the original appeal clock and have no valid signed publication receipt until a new Reader refresh.
+
+For each prior version take six distinct, self-contained SQLite copies with the application stopped. Use checkpointed synthetic databases without journal sidecars. Keep services offline. Include two roster members, a submission with a score and a queued publication. Capture before upgrade, the automatic backup, upgraded data, restart data, retained data after keep-data uninstall and restored prior data. Run from the project root using the verified runtime.
+
+~~~powershell
+node scripts/verify-communication-upgrade.mjs $Prior $AutomaticBackup $Upgraded $Restarted $Retained $Restored
+~~~
+
+Require the 0110 ledger, unchanged prior ledger entries, matching selected records and no new signed publication while disconnected. This checker only compares supplied copies. Verify the installer, version, actual uninstall and reinstallation separately. Do not copy a live SQLite database or delete sidecars to bypass a rejection.
 
 On mismatch stop the guest organizer, keep networking disconnected and retain sanitized failure evidence. Restore the populated guest snapshot, verify the prior binary hash, reopen its original database and compare the saved counts, mode and queued revisions. Do not open the upgraded database with an older binary. Rehearse this rollback even on a successful upgrade before enabling test destinations.
 
@@ -31,7 +39,7 @@ On mismatch stop the guest organizer, keep networking disconnected and retain sa
 | Check | Evidence required |
 |---|---|
 | Clean installation | Verified setup GUI in the isolated Windows guest. Confirm first launch, version, data directory, empty inbox, mode selection and no silent Discord provisioning. |
-| Upgrade | Snapshot first. Use a populated 0107 profile with two participants, an assigned result, queued publication and custom HTTPS route. Check the automatic backup with SQLite integrity and foreign-key checks, original migration ledger, 0108 and 0109 tables, identities, scores, queued revisions, preferences and previous Reader profile. |
+| Upgrade | Snapshot first. Repeat with populated 0107 and 0109 profiles with two participants, an assigned result, queued publication and custom HTTPS route. Check the automatic backup with SQLite integrity and foreign-key checks, original migration ledger, 0108–0110 schema, identities, scores, queued revisions, preferences and previous Reader profile. |
 | Modes and recovery | Restart once in each mode. Check disabled channels stay inactive. Start Offline, change results, then choose Hybrid. Inspect every destination, change a revision, reject stale approval, restart while held and verify no publication. Approve current revisions and restart. Require one delivery per enabled target. |
 | Discovery | Compare the CLI-only check with Find local Tailscale address on a disconnected machine and with Serve only or Funnel enabled. Preserve a custom URL. Verify no save or provider launch. Check the actual participant destination independently before sharing. |
 | Installed helper | With a supported browser, select a synthetic game and battle ID. Choose a folder containing only synthetic logs. Start with one old result and a blank Battle ID. Confirm old results do not populate a score. Simulate rotation, a partial record and a later zero score. Verify multiple new IDs require a manual choice. Repeat with an explicit ID, cancellation, changed requirements, sign-out, denied access and a browser without directory selection. Verify no network submission until explicit confirmation. Run both browser and installed Readers. Include zero credits, Ship XP and Free XP in the local preview. Inspect the sent fields for the selected score only. Interrupt the acknowledgment and verify retry uses the same reference. Check the manual picker without folder access. |
@@ -51,6 +59,10 @@ On mismatch stop the guest organizer, keep networking disconnected and retain sa
 - Verify a private support exchange and an explicitly public chat message from different devices. Disconnect Discord, retry after recovery, and verify a single public delivery. Confirm no public exposure of a private reply.
 - Run the four-night scenario with ten synthetic participants. Compare 40 latest round results with projected totals and a signed Reader update, then compare live Discord standings. Check both correction retries and verify old revisions remain available.
 - Repeat the folder and manual-picker paths on each target platform. Keep desktop installation, OS credential storage, sleep, IPv6 and cross-platform pairing results separate from simulated checks.
+
+## Direct publication gates
+
+Use an approved Direct event with no Discord connection. Confirm stale standings cannot close the event. Refresh signed standings as an enrolled participant and close the event. Verify an eligible appeal and decision are private. Require a fresh signed closed-event snapshot and expiry of the appeal window before archive. Verify archival removes participant access. Repeat Discord and Hybrid closeout using their existing publication requirements.
 
 ## Result record
 

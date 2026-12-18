@@ -15,11 +15,26 @@ export function createReaderMessages(opened, discordFor = () => null) {
   const latest=db.prepare(`SELECT m.message_id AS id,m.kind,m.content,m.created_at AS createdAt,m.reply,
     p.display_name AS author FROM reader_messages m JOIN participants p USING(participant_id)
     WHERE m.event_id=? AND (m.kind='chat' OR m.participant_id=?) AND message_id < ? ORDER BY message_id DESC LIMIT 51`);
-  function published(eventId,snapshot){
+  function snapshotHash(snapshot){
+    return createHash('sha256').update(JSON.stringify(snapshot)).digest('hex');
+  }
+  function currentPublication(eventId,projection){
+    const receipt=db.prepare('SELECT snapshot_sha256,snapshot_at FROM reader_result_posts WHERE event_id=?').get(eventId);
+    if(!receipt?.snapshot_sha256||!receipt.snapshot_at)return null;
+    const snapshot=projection.buildPreview({eventId,requireCoherentRoundRevision:true});
+    return snapshotHash(snapshot)===receipt.snapshot_sha256?{last_published_at:receipt.snapshot_at}:null;
+  }
+  function published(eventId,snapshot,signed=false){
     if(!snapshot.standings?.some(row=>Number.isSafeInteger(row.scoreTotalMicrounits)))return;
     const hash=createHash('sha256').update(JSON.stringify(snapshot.standings.map(row=>[row.rank,row.displayName,row.team,row.scoreTotalMicrounits]))).digest('hex');
-    db.prepare(`INSERT INTO reader_result_posts VALUES(?,?,?) ON CONFLICT(event_id) DO UPDATE SET
-      result_hash=excluded.result_hash, posted_at=excluded.posted_at WHERE result_hash<>excluded.result_hash`).run(eventId,hash,new Date().toISOString());
+    const at=new Date().toISOString();
+    const digest=signed?snapshotHash(snapshot):null;
+    db.prepare(`INSERT INTO reader_result_posts(event_id,result_hash,posted_at,snapshot_sha256,snapshot_at)
+      VALUES(?,?,?,?,?) ON CONFLICT(event_id) DO UPDATE SET
+      posted_at=CASE WHEN result_hash<>excluded.result_hash THEN excluded.posted_at ELSE posted_at END,
+      result_hash=excluded.result_hash,snapshot_sha256=excluded.snapshot_sha256,snapshot_at=excluded.snapshot_at
+      WHERE result_hash<>excluded.result_hash OR snapshot_sha256 IS NOT excluded.snapshot_sha256`)
+      .run(eventId,hash,at,digest,signed?at:null);
   }
   async function participant({eventId,participantId,eventCode},body){
     const keys=Object.keys(body).sort().join(',');
@@ -88,5 +103,5 @@ export function createReaderMessages(opened, discordFor = () => null) {
       return {id};
     });
   }
-  return {participant,inboxPage,inbox:()=>inboxPage().messages,reply,published};
+  return {participant,inboxPage,inbox:()=>inboxPage().messages,reply,published,currentPublication};
 }

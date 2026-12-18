@@ -115,3 +115,11 @@ test('unrelated nested identifiers and account fields never become measurements'
   const record=line(42,0).replace("'account': 'private'", "'accLeveling': {'damage': 98765, 'account': 'hidden'}, 'machineId': 981, 'playerID': 7722");
   assert.deepEqual(await extractBattleMeasurements(new File([record],'python_2.log'),'42'),{damage:123,kills:0});
 });
+
+test('supplemental preview respects organizer fields and never substitutes Ship XP for Base XP',async()=>{
+  const {allowedClaimPreview}=await import('../src/participant-viewer/log-score-extract.js');
+  const values={credits:0,free_xp:13,ship_xp:451,damage:99,kills:1,account:123,base_xp:100};
+  assert.deepEqual(allowedClaimPreview(values,new Set(['credits','ship_xp','freeXp','base_xp','account'])),
+    {credits:0,ship_xp:451,freeXp:13});
+  assert.deepEqual(allowedClaimPreview({damage:-1,kills:1.5},new Set(['damage','kills'])),{});
+});

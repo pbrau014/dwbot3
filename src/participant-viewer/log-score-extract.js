@@ -5,6 +5,16 @@ export const measurementLabels = Object.freeze({
   damage:'Damage', kills:'Kills', credits:'Credits', ship_xp:'Ship XP', free_xp:'Free XP'
 });
 
+// Supplemental claims use catalog IDs. Ship XP is never Base XP.
+export function allowedClaimPreview(values, allowed) {
+  const result={};
+  for (const [key,id] of Object.entries({damage:'damage',kills:'kills',credits:'credits',ship_xp:'ship_xp',free_xp:'freeXp'})) {
+    if(allowed.has(id)&&Object.hasOwn(values??{},key)&&Number.isSafeInteger(values[key])&&values[key]>=0)
+      result[id]=values[key];
+  }
+  return result;
+}
+
 function economicValues(entries) {
   const result = {};
   if (!Array.isArray(entries)) return result;

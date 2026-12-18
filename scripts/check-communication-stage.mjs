@@ -5,6 +5,7 @@ import {join,resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 
 export const requiredFiles=[
+  'scripts/participant-viewer-package.js',
   'package-lock.json',
   'package.json',
   'packaging/windows/runtime-lock.json',
@@ -20,6 +21,7 @@ export const requiredFiles=[
   'src/application/participant-tunnel-control.js',
   'src/application/participant-viewer-package-export.js',
   'src/application/pilot-setup.js',
+  'src/application/public-tournament-projection.js',
   'src/application/reader-messages.js',
   'src/application/replay-submissions.js',
   'src/application/round-calculation.js',
@@ -29,7 +31,7 @@ export const requiredFiles=[
   'src/participant-viewer/browser-reader.html',
   'src/participant-viewer/browser-transport.js',
   'src/participant-viewer/evidence-recovery.js',
-  'src/participant-viewer/log-score-extract.js',
+  'src/participant-viewer/log-score-extract.js', 'src/participant-viewer/reader-values.js',
   'src/participant-viewer/reader-recovery.js',
   'src/participant-viewer/server.js',
   'src/participant-viewer/viewer.css',
@@ -41,6 +43,7 @@ export const requiredFiles=[
   'src/persistence/events-repository.js',
   'src/persistence/migrations/0108_reader_messages.sql',
   'src/persistence/migrations/0109_screenshot_receipt_aliases.sql',
+  'src/persistence/migrations/0110_reader_publication.sql',
   'src/persistence/participant-action-receipts-repository.js',
   'src/persistence/participant-appeal-cases-repository.js',
   'src/persistence/participant-manual-metric-claims-repository.js',
@@ -70,7 +73,7 @@ export async function checkStage(root,commit,read=readFile,source=path=>execFile
   const manifest=JSON.parse(await read(join(root,'application-stage-manifest.json'),'utf8'));
   if(!/^[a-f0-9]{40}$/.test(commit??'')||manifest.sourceRevision?.commitId!==commit||
     manifest.packageKind!=='windows-application-stage'||manifest.fullInstallerBuilt!==false||
-    !/^\d{4}$/.test(manifest.databaseSchemaMigrationVersion)||Number(manifest.databaseSchemaMigrationVersion)<109)
+    !/^\d{4}$/.test(manifest.databaseSchemaMigrationVersion)||Number(manifest.databaseSchemaMigrationVersion)<110)
     throw Error('Wrong candidate or obsolete schema');
   if(manifest.sourceRevision.worktreeDirty!==false)throw Error('Dirty or unknown worktree state');
   if(!Array.isArray(manifest.files))throw Error('Missing file manifest');

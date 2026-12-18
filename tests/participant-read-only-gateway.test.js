@@ -437,7 +437,7 @@ test('browser-only Reader registers, redeems, verifies signed standings, rejects
     status:'score_received',recordId:'score-1',submissionStatus:'completed',scoreStatus:'current',totalMicrounits:2500000
   }),readerMetrics:async request => {
     if (request.correction) { correction=request.correction; return {correctionRecorded:true}; }
-    if (!request.values) return {required:['capture_points'],definitions:[{id:'capture_points',label:'Capture points',valueShape:'pair'}]};
+    if (!request.values) return {required:['capture_points'],definitions:[{id:'capture_points',label:'Capture points',valueShape:'pair'},{id:'ship_xp',label:'Ship XP',valueShape:'integer'}]};
     manual=request.values;
     return {recorded:true,metrics:Object.keys(manual)};
   },acceptReplaySubmission:async request => {
@@ -546,6 +546,12 @@ test('browser-only Reader registers, redeems, verifies signed standings, rejects
     const inputs = el('fields').querySelectorAll('input');
     inputs[0].value='4';
     inputs[1].value='6';
+    const local=new DataTransfer();
+    local.items.add(selectedLog);
+    el('claim-log').files=local.files;
+    el('claim-arena').value='42';
+    await el('claim-fill').onclick();
+    if(inputs[2].value!=='72'||el('reviewed').checked)return;
     el('reviewed').checked=true;
     await el('manual').onsubmit({preventDefault(){}});
     if (!el('manual-status').textContent.includes('Received for review')) return;
@@ -583,7 +589,7 @@ test('browser-only Reader registers, redeems, verifies signed standings, rejects
   assert.deepEqual(correction,{fieldName:'kills',correctedValue:0});
   assert.ok(stdout.includes('data-test="passed"'),stdout.match(/id="status"[^>]*>([^<]+)/)?.[1] || 'Reader did not start');
   assert.equal(sequence,3);
-  assert.deepEqual(manual,{capture_points:{earned:4,total:6}});
+  assert.deepEqual(manual,{capture_points:{earned:4,total:6},ship_xp:72});
   assert.deepEqual(received.scoreMetrics,{damage:300});
   assert.equal(received.battleLogLength,0);
   assert.equal(received.arenaId,'42');
@@ -603,8 +609,17 @@ test('manual Discord replay fallback is opt-in and keeps legacy exchanges unchan
 });
 
 test('installed Reader detects a new battle locally and waits for participant confirmation',{skip:!browser},async t=>{
-  const delivered=[],outbound=[];
-  const {gateway}=fixture({registration:true,acceptReplaySubmission:async request=>{
+  const delivered=[],outbound=[],claims=[];
+  const readerMetrics=async input=>{
+    claims.push(input);
+    if(input.correction)return {correctionRecorded:true};
+    if(input.values)return {recorded:true,metrics:Object.keys(input.values)};
+    return {required:['ship_xp'],definitions:['credits','ship_xp','freeXp','base_xp'].map(id=>({id,label:id,valueShape:'integer'}))};
+  };
+  const {gateway}=fixture({registration:true,readerMetrics,submissionHistory:{
+    listParticipantSubmissionIds:()=>['result_1'],
+    getParticipantStatus:()=>({receivedAt:'2026-11-13T12:00:00Z',submissionStatus:'completed',score:{status:'current',totalMicrounits:2500000}})
+  },acceptReplaySubmission:async request=>{
     const data=JSON.parse((await request.readReplayPackage(4096)).subarray(12).toString());
     delivered.push(data);
     return {status:202,body:{status:'score_received',submissionId:request.submissionId,
@@ -651,6 +666,37 @@ test('installed Reader detects a new battle locally and waits for participant co
     if(send.textContent!=='Retry reviewed value')throw Error('retry label');
     send.click();
     await wait(()=>el('first-log-score-status').textContent.includes('Score received'),'receipt');
+    el('reader-tab-support').click();
+    el('direct-inbox').open=true;
+    el('direct-record').value='result_1';
+    if(!el('direct-record').getClientRects().length)throw Error('hidden record');
+    el('direct-lookup').requestSubmit();
+    await wait(()=>!el('direct-manual').hidden,'requirements');
+    const transfer=new DataTransfer();
+    transfer.items.add(new File(["private-sentinel\n[SysMessagesFactory] Got message: {'type':'BattleResults','data':{'arenaUniqueID':42,'economicCurrency':[{'subtype':'credits','amount':0},{'subtype':'exp','amount':80},{'subtype':'freeXP','amount':9}],'account':'private-sentinel'}}"],'python.log'));
+    el('direct-claim-log').files=transfer.files;
+    el('direct-claim-arena').value='42';
+    await el('direct-claim-fill').onclick();
+    const inputs=[...el('direct-fields').querySelectorAll('input')];
+    if(inputs.map(i=>i.value).join(',')!=='0,80,9,'||el('direct-reviewed').checked)throw Error('prefill');
+    el('direct-reviewed').checked=true;
+    el('direct-claim-arena').value='43';
+    el('direct-claim-arena').dispatchEvent(new Event('input'));
+    if(inputs.some(i=>i.value)||el('direct-reviewed').checked)throw Error('stale battle');
+    el('direct-claim-arena').value='42';
+    await el('direct-claim-fill').onclick();
+    el('direct-reviewed').checked=true;
+    el('direct-manual').requestSubmit();
+    await wait(()=>el('direct-manual-status').textContent.includes('Received for review'),'claim');
+    el('direct-history').click();
+    await wait(()=>el('direct-results').querySelector('button'),'history');
+    el('direct-results').querySelector('button').click();
+    if(el('direct-correct-record').value!=='result_1')throw Error('history selection');
+    el('direct-correct-field').value='kills';
+    el('direct-correct-value').value='0';
+    el('direct-correct-confirm').checked=true;
+    el('direct-correction').requestSubmit();
+    await wait(()=>el('direct-correct-status').textContent.includes('Correction recorded'),'correction');
     document.body.dataset.helper='passed';
   }
   function installPicker(){
@@ -690,6 +736,11 @@ test('installed Reader detects a new battle locally and waits for participant co
     '--disable-component-update','--disable-sync','--disable-extensions','--disable-gpu','--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1',
     '--user-data-dir='+profile,'--dump-dom',url+launch],{timeout:25000,windowsHide:true}).catch(()=>{throw Error('Reader browser did not finish');});
   assert.equal(stdout.match(/data-helper="([^"]*)"/)?.[1],'passed');
+  assert.equal(claims.length,3);
+  assert.deepEqual(claims[1].values,{credits:0,ship_xp:80,freeXp:9});
+  assert.deepEqual(claims[2].correction,{fieldName:'kills',correctedValue:0});
+  assert.ok(claims.every(c=>c.participantId==='player-1'&&c.submissionId==='result_1'));
+  assert.doesNotMatch(JSON.stringify(claims),/private-sentinel|python\.log/);
   assert.equal(premature,false);
   assert.equal(lost,true);
   assert.equal(delivered.length,2);

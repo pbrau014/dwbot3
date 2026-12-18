@@ -155,7 +155,7 @@ export function createPublicTournamentProjectionService({ repository, clock = ()
     return buildForEvent({ eventRow, code, sourceVersion, publishedAt, requireCoherentRoundRevision:true });
   }
 
-  function readPreview({ eventId } = {}) {
+  function readPreview({ eventId, requireCoherentRoundRevision = false } = {}) {
     if (typeof eventId !== 'string' || !/^[A-Za-z0-9_-]{1,80}$/.test(eventId)) throw new Error('Event ID is invalid.');
     const eventRow = repository.getEventById({ eventId });
     if (!eventRow) throw new Error('Event was not found.');
@@ -166,7 +166,7 @@ export function createPublicTournamentProjectionService({ repository, clock = ()
       : Math.max(0, Number(feed?.source_version || 0), Number(discordVersion || 0));
     if (!Number.isSafeInteger(highWater) || highWater < 0 || highWater >= Number.MAX_SAFE_INTEGER) throw new Error('Publication revision range exhausted.');
     const sourceVersion = highWater + 1;
-    return buildForEvent({ eventRow, code: eventRow.event_code, sourceVersion, publishedAt: clock().toISOString() });
+    return buildForEvent({ eventRow, code: eventRow.event_code, sourceVersion, requireCoherentRoundRevision, publishedAt: clock().toISOString() });
   }
   function consistentRead(read) {
     return typeof repository.withReadSnapshot==='function' ? repository.withReadSnapshot(read) : read();

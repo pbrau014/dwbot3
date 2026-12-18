@@ -4,6 +4,48 @@
 
 **Tunnel evidence rule.** Only `python.log` (including rotated or renamed copies) is explicitly prohibited as a file. Parse it locally. Send only selected typed battle measurements and required battle references. Never send raw lines, excerpts, account, personal or machine data from the log. This applies to retries and fallback. For other supported event evidence prefer sufficient extracted data. When partial parsing cannot satisfy the requirement, allow the complete file with participant confirmation. Show the purpose and warn that replays can contain player names. Required screenshots may be sent with consent. Validate each format and scope before intake.
 
+## Workflow 138 on e00a9a2
+
+[Workflow 138](https://github.com/pbrau014/dwbot3/actions/runs/50382726623) tested e00a9a23082d42e381ed50a07788e05103d72319. The workflow concluded cancelled. Both platform regression jobs and both Python jobs passed.
+
+| Runner | Node.js | Python |
+| --- | --- | --- |
+| Windows | [1,916 passed, 43 skipped, 0 failed](https://github.com/pbrau014/dwbot3/actions/runs/50382726623/job/155439560865) | [46 passed, 16 subtests passed](https://github.com/pbrau014/dwbot3/actions/runs/50382726623/job/155439561083) |
+| Ubuntu | [1,893 passed, 66 skipped, 0 failed](https://github.com/pbrau014/dwbot3/actions/runs/50382726623/job/155439560855) | [46 passed, 16 subtests passed](https://github.com/pbrau014/dwbot3/actions/runs/50382726623/job/155439560986) |
+
+Both Node jobs passed all three tests that failed in workflow 137. The separate [Windows diagnostics job](https://github.com/pbrau014/dwbot3/actions/runs/50382726623/job/155439560458) recorded a Node download timeout and then reported the pinned version after retrying. GitHub marked that setup step cancelled and skipped Pester. The log gives no reason for cancellation. The existing diagnostics ran locally with the pinned Node runtime and installed Pester, with 6 passed and 0 failed. The hosted diagnostics gate remains open.
+
+The 28-file follow-up below is prepared for the next verification commit. It still needs Windows and Ubuntu CI and the hosted diagnostics job.
+
+## Local follow-up on e00a9a2
+
+The test results in this section apply to the local follow-up. Workflow 138 tested the committed base.
+
+The first Windows run exposed an obsolete runtime fallback in the Reader ZIP export test. After fixing discovery, all 65 selected Node suites ran again with 523 passed, 18 skipped and zero failed or cancelled. The 74 focused passes and Chrome and Edge runs overlap that selection. Python unittest discovery passed 32. The local receipt is build/receipts/verification-receipt-eight-e00a9a2.json.
+
+| Operation | Local finding or verification | Remaining boundary |
+| --- | --- | --- |
+| 1. Functional audit | The installed Reader lacked working Direct routes for supplemental measurements and corrections. The organizer also required Discord for Direct closeout. Both paths were connected. The appeal list already had cursor navigation. A simulated UI handler reached case 101 and returned, and the API regression decided a second-page case. | Parser and workbook references remain externally provisioned. Targeted review does not establish every product feature. |
+| 2. Metric coverage | Local prefill maps allowed Damage, Kills, Credits, Free XP and Ship XP into empty supplemental fields only. Editing the source clears prior imported values. A new confirmation is required. Base XP is separate. | Automatic primary scoring stays limited to Damage and Kills. Manual claims require review. No original log or raw record is transmitted. |
+| 3. Reader parity | Both clients use reader-values.js, serve the same field definitions, accept reviewed values and corrections, and can select a completed submission from history. Chrome and Edge ran both flows on loopback with simulated folder selection. | Native directory permissions, different OS clients and real route delivery. |
+| 4. Stress and recovery | Ten synthetic sessions each sent twelve private requests with matching retry keys across participants. A concurrent duplicate batch and another retry after gateway recreation left 120 distinct stored messages. Each participant saw only their twelve. Separate tests cover interrupted bodies and expired authorization. | This is in-process concurrency, not an internet load or throughput measurement. |
+| 5. Tournament lifecycle | One roster registration and nine invitations, four rounds, 40 reviewed synthetic records, two correction paths, recalculation, simulated Discord publication, signed Reader import, denied appeal, closeout and archive. Tests reject stale receipts, private decision leakage and post-archive access. | The simulation seeds reviewed results. The independent live game, parser, transport and account checks remain open. |
+| 6. Installer preparation | Rehearsed populated upgrades from 0107 and 0109. A six-copy verifier checks ledger integrity, selected tables and rollback and rejects a changed score. Windows Reader ZIP export uses the pinned runtime with hash verification. | Test copies represent retention and restoration. No organizer installation, uninstall or VM execution occurred. |
+| 7. Integration review | The shared module is included in the Reader ZIP, organizer stage check, installed asset map and browser gateway. The runtime path override still takes precedence. Both clients require an active session for direct writes. | Verify production staging from a committed candidate. |
+| 8. Release preparation | See the [guest checklist](../../../COMMUNICATION_VM_ACCEPTANCE.md) for required snapshots, package checks and live acceptance. | No release or deployment approval is implied. |
+
+### Decision on Direct closeout
+
+Migration 0110 adds a signed snapshot digest and timestamp separately from the result posting time. A new signature for unchanged scores does not restart the appeal clock. At a Direct close or archive the organizer compares the last snapshot signed for an active Reader session with the current projection inside the event transaction. A pending recalculation blocks the transition. Signing establishes a server-side publication attempt, not client acknowledgment. The signed import test separately checks client verification. Discord and Hybrid retain their participant hub requirement. Roll back using the previous binary with its matching pre-upgrade backup.
+
+### Release gates
+
+- [ ] Verify the next commit on both CI runners. Keep the workflow 138 base result separate.
+- [ ] Confirm the runtime pin decision, external reference availability and exact installer and Reader artifact hashes.
+- [ ] Exercise the isolated guest setup, upgrades, restart, retained uninstall, reinstall and actual snapshot rollback.
+- [ ] Verify live Direct and Hybrid publication, external Tailscale access, device recovery, native permissions and intended OS combinations.
+- [ ] Review remaining failures and skipped tests before consolidation. Keep release and main authorization separate.
+
 ## Workflow 137 and next verification candidate
 
 [Workflow 137](https://github.com/pbrau014/dwbot3/actions/runs/50376137864) FAILED on 14e788df87486f772479982fc556e30eb357792c. Windows read-only diagnostics passed. Both platforms failed the same three full Node regression tests.

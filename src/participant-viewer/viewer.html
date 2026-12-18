@@ -140,6 +140,42 @@
         <ul id="direct-results"></ul>
         <button id="direct-more" type="button" hidden>Older submissions</button>
         <output id="direct-history-status"></output>
+        <div id="direct-values" hidden>
+    <details>
+      <summary>Report manual measurements</summary>
+      <form id="direct-lookup">
+        <label>Organizer submission ID<input id="direct-record" required pattern="[A-Za-z0-9_\-]{1,80}"></label>
+        <button type="submit">Load allowed measurements</button>
+      </form>
+      <form id="direct-manual" hidden>
+        <fieldset id="direct-claim-preview" hidden>
+          <legend>Optional local prefill</legend>
+          <label>Battle ID<input id="direct-claim-arena" inputmode="numeric" maxlength="40"></label>
+          <label>Local log<input id="direct-claim-log" type="file" accept=".log"></label>
+          <button type="button" id="direct-claim-fill">Fill empty fields locally</button>
+          <small>Check that this battle belongs to the submission. Only reviewed values are sent.</small>
+        </fieldset>
+        <div id="direct-fields"></div>
+        <label><input type="checkbox" required id="direct-reviewed"> I checked these values against this battle’s results.</label>
+        <button type="submit">Send values for review</button>
+      </form>
+      <output id="direct-manual-status"></output>
+    </details>
+    <details>
+      <summary>Correct my result</summary>
+      <form id="direct-correction">
+        <label>Organizer submission ID<input id="direct-correct-record" required maxlength="80"></label>
+        <label>Field<select id="direct-correct-field">
+          <option value="damage">Damage</option><option value="kills">Kills</option>
+          <option value="credits">Credits</option><option value="xp">Base XP</option><option value="freeXp">Free XP</option>
+        </select></label>
+        <label>Correct value<input id="direct-correct-value" type="number" min="0" step="1" required></label>
+        <label><input id="direct-correct-confirm" type="checkbox" required> I checked this value against my battle results.</label>
+        <button type="submit">Save correction</button>
+        <output id="direct-correct-status"></output>
+      </form>
+    </details>
+        </div>
       </details>
       <section class="card event-card">
         <div><p class="eyebrow">EVENT STATUS</p><h2 id="event-name"></h2><p id="event-meta" class="muted"></p></div>

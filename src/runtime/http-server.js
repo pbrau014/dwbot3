@@ -3484,7 +3484,7 @@ if (publicationTargetMatch && request.method === 'GET') {
         try{
           const body=await readJsonBody(request,8192);
           if(!hasOnlyKeys(body,['nextStatus','reason'])){sendJson(response,400,{error:'invalid_event_status_request'});return;}
-          if (body.nextStatus === 'active') {
+          if (body.nextStatus === 'active' && discordEnabled) {
             const check = options.checkDiscordBotGuildPermissions || publicationRuntime?.checkDiscordBotGuildPermissions;
             const channels = runtimeStore.enabledPublicationChannels(eventId);
             for (const channel of channels) {
@@ -3492,11 +3492,14 @@ if (publicationTargetMatch && request.method === 'GET') {
               if (!result?.ready) { sendJson(response,409,{error:'discord_publication_channel_unavailable'}); return; }
             }
           }
-          const result=await opened.writeQueue.run(()=>opened.repositories.events.transitionStatus({...body,eventId,actor:access.actor},{simulationMode}));
+          const result=await opened.writeQueue.run(()=>opened.repositories.events.transitionStatus({...body,eventId,actor:access.actor},{
+            simulationMode,readerPublication:tunnelEnabled&&!discordEnabled?
+              id=>readerMessages.currentPublication(id,apiServices.publicTournamentProjection):null
+          }));
           sendJson(response,200,result);
         }catch(error){
           const message=String(error?.message||'');
-          const errorCode=/appeal window/.test(message)?'appeal_window_open':/appeal cases/.test(message)?'unresolved_appeals':/participant hub/.test(message)?'participant_hub_not_current':/Event start and end times|approved questionnaire configuration|planned game|Every planned game/.test(message)?'event_schedule_not_ready':/game|game end|scheduled/.test(message)?'games_not_closed':'event_status_transition_rejected';
+          const errorCode=error?.code==='publication_revision_pending'?'participant_hub_not_current':/appeal window/.test(message)?'appeal_window_open':/appeal cases/.test(message)?'unresolved_appeals':/participant hub/.test(message)?'participant_hub_not_current':/Event start and end times|approved questionnaire configuration|planned game|Every planned game/.test(message)?'event_schedule_not_ready':/game|game end|scheduled/.test(message)?'games_not_closed':'event_status_transition_rejected';
           sendJson(response,409,{error:errorCode});
         }
         return;

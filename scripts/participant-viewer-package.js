@@ -222,7 +222,7 @@ export async function buildParticipantViewerPackage({ projectRoot, nodeExePath, 
       await mkdir(path.dirname(destination), { recursive: true });
       await cp(path.join(project, ...relative.split('/')), destination, { errorOnExist: true, force: false });
     }
-    for (const relative of ['src/participant-viewer/viewer.html', 'src/participant-viewer/viewer.js', 'src/participant-viewer/viewer.css', 'src/participant-viewer/evidence-policy.js', 'src/participant-viewer/session-recovery.js', 'src/participant-viewer/evidence-recovery.js', 'src/participant-viewer/log-score-extract.js', 'src/participant-viewer/evidence-tab-sync.js', 'src/participant-viewer/browser-diagnostics.js', 'src/participant-viewer/public-standings.js']) {
+    for (const relative of ['src/participant-viewer/viewer.html', 'src/participant-viewer/viewer.js', 'src/participant-viewer/viewer.css', 'src/participant-viewer/evidence-policy.js', 'src/participant-viewer/session-recovery.js', 'src/participant-viewer/evidence-recovery.js', 'src/participant-viewer/log-score-extract.js', 'src/participant-viewer/reader-values.js', 'src/participant-viewer/evidence-tab-sync.js', 'src/participant-viewer/browser-diagnostics.js', 'src/participant-viewer/public-standings.js']) {
       await regularFile(path.join(project, ...relative.split('/')), relative);
       const destination = path.join(temporary, ...relative.split('/'));
       await mkdir(path.dirname(destination), { recursive: true });

@@ -291,7 +291,7 @@ test('upgrade detects a legacy publication and saved tunnel once, then preserves
   }finally{await app?.close();opened.close();}
 });
 
-test('0107 to 0109 makes a readable backup and preserves the legacy participant and mode',async t=>{
+for(const source of ['0107','0109'])test(source+' to 0110 preserves populated data through backup, restart and restore',async t=>{
   const {dataDir}=await fixture(t);
   await mkdir(join(dataDir,'db'));
   const prior=new DatabaseSync(join(dataDir,'db','dwbot.sqlite3'));
@@ -300,7 +300,7 @@ test('0107 to 0109 makes a readable backup and preserves the legacy participant 
   try{
     prior.exec('PRAGMA foreign_keys=ON');
     for(const name of (await readdir(directory)).sort()){
-      if(!/^\d{4}_.*\.sql$/.test(name)||name.slice(0,4)>'0107')continue;
+      if(!/^\d{4}_.*\.sql$/.test(name)||name.slice(0,4)>source)continue;
       const sql=(await readFile(new URL(name,directory),'utf8')).replace(/^\uFEFF/,'');
       prior.exec('BEGIN IMMEDIATE');
       prior.exec(sql);
@@ -316,9 +316,17 @@ test('0107 to 0109 makes a readable backup and preserves the legacy participant 
     prior.prepare("INSERT INTO submissions(submission_id,event_id,participant_id,idempotency_key,status,received_at) VALUES('s','e','p','synthetic-mode-key','received',?)").run(at);
     prior.prepare("INSERT INTO event_participants(event_id,participant_id,event_role,joined_at) VALUES('e','legacy','captain',?)").run(at);
     prior.prepare("INSERT INTO score_results(score_result_id,event_id,submission_id,rule_set_id,calculation_version,inputs_sha256,structured_result_json,score_total_microunits,calculated_at) VALUES('result','e','s','rules','fixture',?,'{}',2500000,?)").run('b'.repeat(64),at);
+    if(source==='0109')prior.prepare("INSERT INTO reader_result_posts(event_id,result_hash,posted_at) VALUES('e',?,?)").run('c'.repeat(64),at);
     prior.prepare("INSERT INTO discord_publications(publication_id,event_id,channel_id,purpose,visibility,source_version,created_at,updated_at) VALUES('pub','e',?,'standings','public',2,?,?)").run('1'.repeat(18),at,at);
     prior.prepare("INSERT INTO discord_publication_outbox(outbox_id,publication_id,event_id,source_version,idempotency_key,state,next_attempt_at,created_at) VALUES('out','pub','e',2,'fixture-queued','queued',?,?)").run(at,at);
   }finally{prior.close();}
+  const dbFile=join(dataDir,'db','dwbot.sqlite3');
+  const capture=async label=>{
+    const file=join(dataDir,label+'.sqlite3');
+    await copyFile(dbFile,file);
+    return file;
+  };
+  const original=await capture('original');
   function verifyRows(db){
     assert.equal(db.prepare('SELECT COUNT(*) n FROM event_participants').get().n,2);
     assert.equal(db.prepare("SELECT score_total_microunits n FROM score_results JOIN submissions USING(submission_id) WHERE submissions.participant_id='p'").get().n,2500000);
@@ -338,26 +346,30 @@ test('0107 to 0109 makes a readable backup and preserves the legacy participant 
         assert.equal(db.prepare("SELECT display_name FROM participants WHERE participant_id='legacy'").get().display_name,'Synthetic prior');
       }
       const ledger=db=>db.prepare('SELECT * FROM schema_migrations ORDER BY migration_id').all();
-      assert.equal(ledger(backup).length,107);
-      assert.deepEqual(ledger(opened.db).slice(0,107),ledger(backup));
+      assert.equal(ledger(backup).length,Number(source));
+      assert.equal(opened.db.prepare("SELECT COUNT(*) n FROM pragma_table_info('reader_result_posts') WHERE name IN ('snapshot_sha256','snapshot_at')").get().n,2);
+      assert.deepEqual(ledger(opened.db).slice(0,Number(source)),ledger(backup));
       for(const table of ['reader_messages','screenshot_receipt_aliases']){
-        assert.equal(backup.prepare('SELECT COUNT(*) n FROM sqlite_master WHERE type=? AND name=?').get('table',table).n,0);
+        assert.equal(backup.prepare('SELECT COUNT(*) n FROM sqlite_master WHERE type=? AND name=?').get('table',table).n,source==='0107'?0:1);
         assert.equal(opened.db.prepare('SELECT COUNT(*) n FROM '+table).get().n,0);
       }
-      assert.equal(backup.prepare('SELECT MAX(migration_id) AS id FROM schema_migrations').get().id,'0107');
+      assert.equal(backup.prepare('SELECT MAX(migration_id) AS id FROM schema_migrations').get().id,source);
       assert.equal(opened.db.prepare("SELECT COUNT(*) n FROM schema_migrations WHERE migration_id='0109'").get().n,1);
       assert.equal(opened.db.prepare('SELECT COUNT(*) n FROM reader_messages').get().n,0);
       assert.equal(await readFile(join(dataDir,'communication-mode.json'),'utf8'),mode);
     }finally{backup.close();}
   }finally{opened.close();}
+  const upgrade=await capture('upgrade');
   const restarted=openDatabase({dataDir});
   try{
     assert.ok(!restarted.migrationBackupPath);
     verifyRows(restarted.db);
-    assert.equal(restarted.db.prepare('SELECT COUNT(*) n FROM schema_migrations').get().n,109);
+    assert.equal(restarted.db.prepare('SELECT COUNT(*) n FROM schema_migrations').get().n,110);
     assert.equal(restarted.db.prepare("SELECT COUNT(*) n FROM participants WHERE participant_id='legacy'").get().n,1);
     assert.equal(await readFile(join(dataDir,'communication-mode.json'),'utf8'),mode);
   }finally{restarted.close();}
+  const repeat=await capture('repeat');
+  const retained=await capture('retained');
   const restored=await fixture(t);
   const restoredDir=restored.dataDir;
   await mkdir(join(restoredDir,'db'));
@@ -366,7 +378,13 @@ test('0107 to 0109 makes a readable backup and preserves the legacy participant 
   const rollback=new DatabaseSync(restoredPath,{readOnly:true});
   try{
     verifyRows(rollback);
-    assert.equal(rollback.prepare('SELECT COUNT(*) n FROM schema_migrations').get().n,107);
+    assert.equal(rollback.prepare('SELECT COUNT(*) n FROM schema_migrations').get().n,Number(source));
     assert.deepEqual(rollback.prepare('PRAGMA foreign_key_check').all(),[]);
   }finally{rollback.close();}
+  const {verifyUpgrade}=await import('../scripts/verify-communication-upgrade.mjs');
+  const paths=[original,opened.migrationBackupPath,upgrade,repeat,retained,restoredPath];
+  assert.equal(verifyUpgrade(paths).preserved,true);
+  const changed=new DatabaseSync(retained);
+  try{changed.exec('UPDATE score_results SET score_total_microunits=1');}finally{changed.close();}
+  assert.throws(()=>verifyUpgrade(paths),/score_results/);
 });

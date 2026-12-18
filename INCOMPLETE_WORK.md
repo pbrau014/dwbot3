@@ -2,6 +2,10 @@
 
 This is a functional-completeness inventory. The original scan started at `07671d60ad1b504b63a6195628eb64bd08b61c04` with existing local edits. B15-specific findings and line references use candidate `42743c3346158981239fcd93b146abab16c87cc2` unless stated otherwise. The two organizer log resolutions were implemented locally on `codex/organizer-log-review`, bringing over the relevant candidate endpoints.
 
+## Current communication follow-up
+
+The earlier Batch 1 descriptions below are historical. The current Reader keeps python.log local and sends confirmed, allowed measurements only. Neither local prefill nor a retry authorizes sending original logs. Supplemental claims remain subject to organizer review. See [current implementation and remaining gates](docs/architecture/tunnel-communication/implementation.md).
+
 ## Priority findings
 
 | Priority | Finding | User-visible impact | Completion check |
@@ -11,7 +15,7 @@ This is a functional-completeness inventory. The original scan started at `07671
 | Resolved | Discord watcher and command readiness | The organizer shows game-directory and ReplayShark readiness. Only a ready watcher enables `/submit-replay` and `/match-status` in the configured guild. | Local startup tests verified missing, invalid, and usable paths and removal of stale watcher commands. |
 | Resolved | Independent inbound Discord replay intake | The organizer can verify the configured guild, channel, and webhook while outbound forwarding remains on hold. | Local runtime tests covered inbound-only configuration, invalid settings, and a webhook mismatch. |
 | Resolved | Legacy Discord gateway command reconciliation | Legacy startup prunes stale slash commands that need participant operations while preserving other guild commands. | Local startup tests covered successful pruning, preserving an unrelated slash command and a context-menu command, and Discord denying command removal. |
-| Medium | Organizer appeal list stops at the first 100 appeals | A newer appeal can exist in storage but remain inaccessible through the list | Create more than 100 cases and reach and resolve a case beyond page one |
+| Resolved locally | Organizer appeal pagination | Next and Previous controls use the event cursor. | A local UI handler check reached case 101 and returned to page one. The repository/API regression resolved a case beyond the first page. |
 | Medium | Parser and workbook reference provisioning is external to a clean checkout | A local verification or staged build can lack inputs present in CI or on this host | Build and exercise parsing and workbook verification from a clean, documented setup |
 
 ## Batch 1 closeout
@@ -48,7 +52,7 @@ The local Windows regression run completed with 196 passes, 13 existing skips, a
 
 - **Log import and approval · resolved locally.** The submission evidence view calls the organizer import and approval routes, renders the matched map, mode, time and score value, and requires an approval reason. Approval assigns the result to its game for recalculation.
 - **Required original log · resolved locally.** The organizer import stores the original in the local evidence store when the frozen policy requires it. Review and scoring verify the original's stored hash and its relationship to the replay, participant and frozen game. Optional policies still use a minimized receipt. Participant uploads still reject raw logs. The current score extractor supports Damage and Kills.
-- **Appeal pagination.** `src/persistence/participant-appeal-cases-repository.js` orders by `received_at, appeal_id` and reads one extra row to set `hasMore`. The organizer route limits the list to 100 (`src/runtime/http-server.js:3267`). The UI renders the returned items (`src/ui/app.js:3019`) without a continuation or a status filter. The same UI explicitly notes when participant action history is truncated (`:2994`) and requests narrower submission filters at its search limit (`:2977`). Organizer audit paging already follows `nextCursor` (`:483`).
+- **Appeal pagination resolved locally.** The 100-row limit is per page. The organizer uses the last appeal ID as the next cursor and retains earlier cursors for back navigation. See tests/participant-appeal-cases-repository.test.js.
 
 ## Discord registration and dispatch
 

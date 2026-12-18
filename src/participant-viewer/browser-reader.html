@@ -85,12 +85,19 @@
       <summary>Report manual measurements</summary>
       <form id="lookup">
         <label>Organizer submission ID<input id="record" required pattern="[A-Za-z0-9_\-]{1,80}"></label>
-        <button>Load allowed measurements</button>
+        <button type="submit">Load allowed measurements</button>
       </form>
       <form id="manual" hidden>
+        <fieldset id="claim-preview" hidden>
+          <legend>Optional local prefill</legend>
+          <label>Battle ID<input id="claim-arena" inputmode="numeric" maxlength="40"></label>
+          <label>Local log<input id="claim-log" type="file" accept=".log"></label>
+          <button type="button" id="claim-fill">Fill empty fields locally</button>
+          <small>Check that this battle belongs to the submission. Only reviewed values are sent.</small>
+        </fieldset>
         <div id="fields"></div>
         <label><input type="checkbox" required id="reviewed"> I checked these values against this battle’s results.</label>
-        <button>Send values for review</button>
+        <button type="submit">Send values for review</button>
       </form>
       <output id="manual-status"></output>
     </details>
@@ -104,7 +111,7 @@
         </select></label>
         <label>Correct value<input id="correct-value" type="number" min="0" step="1" required></label>
         <label><input id="correct-confirm" type="checkbox" required> I checked this value against my battle results.</label>
-        <button>Save correction</button>
+        <button type="submit">Save correction</button>
         <output id="correct-status"></output>
       </form>
     </details>

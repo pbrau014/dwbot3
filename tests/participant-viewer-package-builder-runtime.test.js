@@ -17,10 +17,12 @@ test('Windows package export runs the reviewed builder and removes its temporary
   const dataDir = await mkdtemp(path.join(os.tmpdir(), 'dwbot-participant-export-'));
   try {
     const distRoot = path.join(projectRoot, 'packaging', 'windows', 'dist');
-    const canonicalRuntime = path.join(distRoot, 'node-runtime');
-    const runtimeRoot = process.env.DWBOT_TEST_PARTICIPANT_RUNTIME_ROOT ||
-      (existsSync(path.join(canonicalRuntime, 'dwbot-node-runtime-manifest.json'))
-        ? canonicalRuntime : path.join(distRoot, 'application-stage-r103', 'node'));
+    const runtimeRoot = process.env.DWBOT_TEST_PARTICIPANT_RUNTIME_ROOT || [
+      path.join(distRoot, 'node-runtime'),
+      path.join(distRoot, 'runtime-root-verified', 'node'),
+      path.join(distRoot, 'application-stage-r103', 'node')
+    ].find(root => existsSync(path.join(root, 'dwbot-node-runtime-manifest.json')));
+    assert.ok(runtimeRoot, 'Set DWBOT_TEST_PARTICIPANT_RUNTIME_ROOT to the verified Windows Node runtime');
     assert.ok(path.isAbsolute(runtimeRoot), 'test runtime directory must be absolute');
     const lock = JSON.parse(await readFile(path.join(projectRoot, 'packaging', 'windows', 'runtime-lock.json'), 'utf8'));
     const manifest = JSON.parse(await readFile(path.join(runtimeRoot, 'dwbot-node-runtime-manifest.json'), 'utf8'));

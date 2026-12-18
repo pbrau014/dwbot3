@@ -400,7 +400,7 @@ export function createEventsRepository({ db, adminAudit, dataDir, eventGames } =
     return Object.freeze({ event: mapEvent(event), participationLimits: participationLimits(id), checkInOpensAt: rosterCheckInOpensAt(event), participants: Object.freeze(participants) });
   }
 
-  function transitionStatus({ eventId, nextStatus, actor, reason, occurredAt = tournamentDate().toISOString() } = {}, { simulationMode = false } = {}) {
+  function transitionStatus({ eventId, nextStatus, actor, reason, occurredAt = tournamentDate().toISOString() } = {}, { simulationMode = false, readerPublication = null } = {}) {
     const id=identifier(eventId,'event ID');
     if(actor?.role!=='administrator'||!['scheduled','active','paused','closed','archived'].includes(nextStatus)||typeof reason!=='string'||!reason.trim()||reason.length>500||
        typeof occurredAt!=='string'||!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(occurredAt)||Number.isNaN(Date.parse(occurredAt))||new Date(occurredAt).toISOString()!==occurredAt) throw new Error('Invalid administrator event status transition.');
@@ -456,7 +456,7 @@ export function createEventsRepository({ db, adminAudit, dataDir, eventGames } =
         const games=db.prepare('SELECT status,closed_at FROM event_games WHERE event_id=?').all(id);
         if(!games.length||games.some(game=>!['closed','void'].includes(game.status))||games.some(game=>game.status==='closed'&&!game.closed_at))throw new Error('All scheduled games must be closed or void with recorded actual end times before closing the event.');
         const latestGameEnd=games.filter(game=>game.status==='closed').map(game=>game.closed_at).sort().at(-1);
-        const published=db.prepare("SELECT last_published_at FROM discord_publications WHERE event_id=? AND purpose='participant_hub' AND visibility='public' AND enabled=1 AND status='published' AND published_version=source_version AND last_published_at IS NOT NULL ORDER BY last_published_at DESC LIMIT 1").get(id);
+        const published=readerPublication ? readerPublication(id) : db.prepare("SELECT last_published_at FROM discord_publications WHERE event_id=? AND purpose='participant_hub' AND visibility='public' AND enabled=1 AND status='published' AND published_version=source_version AND last_published_at IS NOT NULL ORDER BY last_published_at DESC LIMIT 1").get(id);
         if(!published && !simulationMode)throw new Error('Publish the current participant hub before closing the event.');
         const configRow=db.prepare('SELECT configuration_json FROM event_configuration_versions WHERE event_id=? ORDER BY configuration_version DESC,event_configuration_id DESC LIMIT 1').get(id);
         let choiceId;try{const policy=JSON.parse(configRow?.configuration_json||'{}')?.rulePackage;
@@ -492,7 +492,8 @@ export function createEventsRepository({ db, adminAudit, dataDir, eventGames } =
             AND NOT EXISTS(SELECT 1 FROM reconciled_records later WHERE later.submission_id=a.submission_id AND later.selected_at>s.calculated_at)
           )))`).get(id).count;
         if(unimplemented>0)throw new Error('Record and verify implementation of every upheld appeal before archiving the event.');
-        const published=db.prepare("SELECT 1 AS found FROM discord_publications WHERE event_id=? AND purpose='participant_hub' AND visibility='public' AND enabled=1 AND status='published' AND published_version=source_version AND last_published_at IS NOT NULL LIMIT 1").get(id);
+        const published=readerPublication ? readerPublication(id) : db.prepare("SELECT 1 AS found FROM discord_publications WHERE event_id=? AND purpose='participant_hub' AND visibility='public' AND enabled=1 AND status='published' AND published_version=source_version AND last_published_at IS NOT NULL LIMIT 1").get(id);
+        if(readerPublication && published && (published.last_published_at<before.closed_at||published.last_published_at>occurredAt))throw new Error('Refresh the closed participant hub before archiving.');
         if(!published && !simulationMode)throw new Error('Publish the current closed participant hub before archiving the event.');
         archivedAt=occurredAt;
         archiveChampionship(db,id,occurredAt,eventGames);

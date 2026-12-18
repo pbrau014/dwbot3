@@ -1,3 +1,4 @@
+import {bindReaderValues} from './reader-values.js';
 const decode = text => Uint8Array.from(atob(text.replaceAll('-', '+').replaceAll('_', '/')), c => c.charCodeAt(0));
 
 export async function verifyBrowserUpdate(envelope, key, eventCode, previous) {
@@ -334,36 +335,9 @@ async function start() {
       if (current === session) el('recent-status').textContent = 'Could not load your submissions. Check your connection.';
     } finally { el('recent').disabled = false; }
   };
-  let correctionKey;
-  function resetCorrection() {
-    correctionKey = null;
-    el('correct-confirm').checked = false;
-    el('correct-status').textContent = '';
-  }
-  for (const id of ['correct-record','correct-field','correct-value']) el(id).oninput = resetCorrection;
-  el('correction').onsubmit = async event => {
-    event.preventDefault();
-    const current = session;
-    if (!current || el('correction').inert || !el('correct-confirm').checked) return;
-    const correctedValue = el('correct-value').valueAsNumber;
-    if (!Number.isSafeInteger(correctedValue) || correctedValue < 0) return;
-    correctionKey ??= crypto.randomUUID();
-    el('correction').inert = true;
-    try {
-      const receipt = await call('/v1/corrections','POST',{eventCode:current.eventCode,
-        submissionId:el('correct-record').value.trim(),fieldName:el('correct-field').value,
-        correctedValue,confirmed:true,retryKey:correctionKey},current.token);
-      if (session !== current) return;
-      if (receipt.correctionRecorded !== true) throw Error('Missing receipt');
-      el('correction').reset();
-      resetCorrection();
-      clearRecent();
-      el('correct-status').textContent = 'Correction recorded. Standings update after recalculation and publication.';
-    } catch (error) {
-      if (session === current) el('correct-status').textContent = error.status === 403 ?
-        'Check that the submission is yours and has a completed result.' : 'Unconfirmed. Retry without changing the values.';
-    } finally { el('correction').inert = false; }
-  };
+  const {clearManual,resetCorrection,reset:resetValues}=bindReaderValues({
+    el,getSession:()=>session,call,clearRecent,loadParser:()=>import('/reader-log.js')
+  });
   let receiptRevision = 0;
   function setReference(id) {
     receiptRevision++;
@@ -394,77 +368,6 @@ async function start() {
         'No receipt found for this reference in your tournament. Check the reference before retrying.' :
         'Could not verify delivery. Check your connection and try again.';
     }
-  };
-  let manualRevision = 0, retryKey;
-  const manualStatus = text => { el('manual-status').textContent = text; };
-  function clearManual() {
-    manualRevision++;
-    el('manual').hidden = true;
-    el('fields').replaceChildren();
-    el('reviewed').checked = false;
-    retryKey = null;
-    manualStatus('');
-  }
-  el('record').oninput = clearManual;
-  el('lookup').onsubmit = async event => {
-    event.preventDefault();
-    if (!session) return;
-    clearManual();
-    const revision = manualRevision;
-    const submissionId = el('record').value;
-    try {
-      const {definitions,required} = await call('/v1/manual-metrics','POST',{
-        eventCode:session.eventCode,submissionId,retryKey:crypto.randomUUID()
-      },session.token);
-      if (revision !== manualRevision) return;
-      if (!definitions.length) { manualStatus('No manual measurements requested.'); return; }
-      for (const {id,label,valueShape} of definitions) {
-        const pair = valueShape === 'pair';
-        for (const part of pair ? ['earned','total'] : ['']) {
-          const row = document.createElement('label');
-          const input = document.createElement('input');
-          input.type = 'number';
-          input.step = valueShape === 'decimal' ? 'any' : '1';
-          if (valueShape !== 'signed_integer') input.min = '0';
-          input.required = required.includes(id);
-          input.dataset.metric = id;
-          input.dataset.part = part;
-          input.oninput = () => { retryKey = null; el('reviewed').checked = false; };
-          row.textContent = label + (part ? ' · '+part : '') + (input.required ? ' (required)' : '');
-          row.append(input);
-          el('fields').append(row);
-        }
-      }
-      el('manual').hidden = false;
-    } catch { if (revision === manualRevision) manualStatus('Check your submission ID and connection.'); }
-  };
-  el('manual').onsubmit = async event => {
-    event.preventDefault();
-    if (!session || !el('reviewed').checked || el('manual').inert) return;
-    const revision = manualRevision;
-    const values = Object.create(null);
-    for (const input of el('fields').querySelectorAll('input')) {
-      if (!input.value) continue;
-      const {metric,part} = input.dataset;
-      if (part) (values[metric] ??= {})[part] = input.valueAsNumber;
-      else values[metric] = input.valueAsNumber;
-    }
-    if (!Object.keys(values).length || Object.values(values).some(v => typeof v === 'object' &&
-        (v.earned === undefined || v.total === undefined || v.earned > v.total))) {
-      manualStatus('Enter a value and complete both parts of each selected pair.'); return;
-    }
-    retryKey ??= crypto.randomUUID();
-    el('manual').inert = true;
-    el('lookup').inert = true;
-    try {
-      const receipt = await call('/v1/manual-metrics','POST',{eventCode:session.eventCode,
-        submissionId:el('record').value,retryKey,confirmed:true,values},session.token);
-      if (revision !== manualRevision) return;
-      if (!receipt.recorded) throw Error('Unconfirmed');
-      clearManual();
-      manualStatus('Received for review · '+receipt.metrics.join(', '));
-    } catch { if (revision === manualRevision) manualStatus('Unconfirmed. Retry unchanged values or reload the requirements.'); }
-    finally { el('manual').inert = el('lookup').inert = false; }
   };
   let timer, failures = 0;
   window.addEventListener('online', () => { if (session) void refresh(); });
@@ -498,7 +401,7 @@ async function start() {
         el('game').replaceChildren(...games.map(game =>
           new Option('Round ' + game.roundNumber + ' · Game ' + game.gameNumber,game.gameId)));
       }
-      if(!current.replayUploadAvailable)invalidate();
+      if(!current.replayUploadAvailable){invalidate();resetValues();}
       el('measurement').hidden = !games.length || !current.replayUploadAvailable;
       previous = signedSnapshot;
       failures = 0;

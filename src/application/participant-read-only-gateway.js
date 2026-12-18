@@ -133,7 +133,8 @@ export function createParticipantReadOnlyGateway({ eventsRepository, participant
     };
     if (!signer) return Object.freeze(publicResult);
     return Promise.resolve(signer.sign(snapshot, { baseSequence })).then((signedSnapshot) => {
-      readerMessages?.published(session.eventId,snapshot);
+      requireActiveSession(eventCode,authorization,'history');
+      readerMessages?.published(session.eventId,snapshot,true);
       if (!transferRequested) return Object.freeze({ ...publicResult, signedSnapshot });
       const { snapshot: ignored, ...metadata } = publicResult;
       if (signedSnapshot.schemaVersion === 2 && signedSnapshot.updateSequence === baseSequence) {

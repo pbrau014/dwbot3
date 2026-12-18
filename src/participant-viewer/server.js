@@ -23,6 +23,7 @@ const ASSETS = new Map([
   ['/evidence-policy.js', ['evidence-policy.js', 'text/javascript; charset=utf-8']],
   ['/session-recovery.js', ['session-recovery.js', 'text/javascript; charset=utf-8']],
   ['/evidence-recovery.js', ['evidence-recovery.js', 'text/javascript; charset=utf-8']],
+  ['/reader-values.js', ['reader-values.js', 'text/javascript; charset=utf-8']],
   ['/log-score-extract.js', ['log-score-extract.js', 'text/javascript; charset=utf-8']],
   ['/evidence-tab-sync.js', ['evidence-tab-sync.js', 'text/javascript; charset=utf-8']],
   ['/browser-diagnostics.js', ['browser-diagnostics.js', 'text/javascript; charset=utf-8']],
@@ -983,6 +984,37 @@ export async function startParticipantViewer({ gatewayUrl = null, eventCode = nu
         const expired = !session || session.expiresAt <= Date.now() || error?.message === 'viewer_session_expired' || [401, 403].includes(error?.status);
         send(response, expired ? 401 : 502, { error: expired ? 'viewer_session_expired' : 'feed_snapshot_unavailable' });
       }
+      return;
+    }
+    if (['/api/reader-manual-metrics','/api/reader-corrections'].includes(url.pathname) && request.method==='POST') {
+      if(!secretMatches(request.headers['x-dwbot-viewer-launch-token'],launchToken)){
+        send(response,403,{error:'invalid_launch_session'});return;
+      }
+      const active=session;
+      if(!active||active.expiresAt<=Date.now()){send(response,401,{error:'viewer_session_expired'});return;}
+      if(!active.replayUploadAvailable){send(response,409,{error:'read_only_gateway'});return;}
+      try{
+        const data=await readBody(request,8192);
+        const correction=url.pathname.endsWith('corrections');
+        const keys=['eventCode','submissionId','retryKey'];
+        const numeric=v=>Number.isFinite(v)&&Math.abs(v)<=Number.MAX_SAFE_INTEGER;
+        const valid=correction ?
+          exactKeys(data,[...keys,'fieldName','correctedValue','confirmed'])&&data.confirmed===true&&
+          ['credits','freeXp','xp','damage','kills'].includes(data.fieldName)&&Number.isSafeInteger(data.correctedValue)&&data.correctedValue>=0 :
+          exactKeys(data,keys)||(exactKeys(data,[...keys,'values','confirmed'])&&data.confirmed===true&&
+            data.values&&typeof data.values==='object'&&!Array.isArray(data.values)&&Object.keys(data.values).length>0&&
+            Object.entries(data.values).every(([k,v])=>/^[a-zA-Z][a-zA-Z0-9_]{0,79}$/.test(k)&&
+              (numeric(v)||(exactKeys(v,['earned','total'])&&numeric(v.earned)&&numeric(v.total)&&v.earned>=0&&v.earned<=v.total))));
+        if(!valid||active!==session||active.eventCode!==data.eventCode||
+          typeof data.submissionId!=='string'||!/^[a-zA-Z0-9_-]{1,100}$/.test(data.submissionId)||
+          typeof data.retryKey!=='string'||!/^[a-zA-Z0-9_-]{16,100}$/.test(data.retryKey)){
+          send(response,400,{error:'invalid_measurement'});return;
+        }
+        const result=await feedRequest(getRoot(active.eventCode)+(correction?'/v1/corrections':'/v1/manual-metrics'),{
+          method:'POST',headers:{authorization:'Bearer '+active.token,'content-type':'application/json'},body:JSON.stringify(data)});
+        if(session!==active||active.expiresAt<=Date.now()){send(response,401,{error:'viewer_session_expired'});return;}
+        send(response,200,result);
+      }catch(error){send(response,[400,401,403,409].includes(error.status)?error.status:502,{error:'measurement_unavailable'});}
       return;
     }
     if (['/api/reader-messages','/api/reader-submissions'].includes(url.pathname) && request.method === 'POST') {
