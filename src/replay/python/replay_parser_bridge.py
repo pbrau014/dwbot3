@@ -42,9 +42,12 @@ def exact_schema_for_build(build):
     expected_hash = EXACT_SCHEMA_SOURCE_SHA256.get(build)
     if expected_hash is None:
         return None
-    project_root = Path(__file__).resolve().parents[3]
-    schema_path = project_root / "data" / "reference" / "game-data" / build / "battle-results-constants.source.json"
-    provenance_path = project_root / "data" / "reference" / "game-data" / build / "battle-results-constants.provenance.json"
+    configured = os.environ.get("DWBOT_GAME_DATA_ROOT")
+    root = Path(configured) if configured else Path(__file__).resolve().parents[3] / "data" / "reference" / "game-data"
+    if not root.is_absolute():
+        raise ValueError("Game data root must be absolute")
+    schema_path = root / build / "battle-results-constants.source.json"
+    provenance_path = root / build / "battle-results-constants.provenance.json"
     source_bytes = schema_path.read_bytes()
     if len(source_bytes) > 2 * 1024 * 1024 or hashlib.sha256(source_bytes).hexdigest() != expected_hash:
         raise ValueError("Exact-build BattleResults schema failed its pinned source hash")

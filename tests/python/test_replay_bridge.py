@@ -1,6 +1,10 @@
 import importlib.util
 from pathlib import Path
 import unittest
+from unittest.mock import patch
+import tempfile
+import hashlib
+import json
 
 bridge_path = Path(__file__).resolve().parents[2] / 'src/replay/python/replay_parser_bridge.py'
 spec = importlib.util.spec_from_file_location('replay_bridge', bridge_path)
@@ -9,6 +13,28 @@ spec.loader.exec_module(bridge)
 from battle_results_schema import decode_battle_results
 
 class ReplayIdentityTests(unittest.TestCase):
+    def test_external_schema_requires_absolute_root_pinned_bytes_and_provenance(self):
+        with tempfile.TemporaryDirectory() as directory, patch.dict(bridge.os.environ, DWBOT_GAME_DATA_ROOT=directory):
+            build = "13533378"
+            folder = Path(directory) / build
+            folder.mkdir()
+            source = folder / "battle-results-constants.source.json"
+            provenance = folder / "battle-results-constants.provenance.json"
+            source.write_bytes(b'{}')
+            digest = hashlib.sha256(source.read_bytes()).hexdigest()
+            with patch.dict(bridge.EXACT_SCHEMA_SOURCE_SHA256, {build: digest}):
+                provenance.write_text(json.dumps(dict(build=build, sha256=digest)), encoding="utf8")
+                self.assertEqual(bridge.exact_schema_for_build(build), {})
+                provenance.write_text('{}', encoding="utf8")
+                with self.assertRaisesRegex(ValueError, "provenance"):
+                    bridge.exact_schema_for_build(build)
+                source.write_bytes(b'[]')
+                with self.assertRaisesRegex(ValueError, "hash"):
+                    bridge.exact_schema_for_build(build)
+                bridge.os.environ["DWBOT_GAME_DATA_ROOT"] = "relative"
+                with self.assertRaisesRegex(ValueError, "absolute"):
+                    bridge.exact_schema_for_build(build)
+
     def test_arena_anchor_projection_contains_no_replay_score_or_identity_fields(self):
         result = bridge.arena_id_only_payload(
             {'arenaUniqueID': 123456789, 'own_db_id': 987654, 'own_private': {'credits': 500}},

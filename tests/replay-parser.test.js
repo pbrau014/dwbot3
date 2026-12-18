@@ -53,6 +53,7 @@ const parserOutput = {
 test('runs the replay bridge with a local artifact path through stdin and returns bounded structured output', async () => {
   const capture = {};
   const parser = createReplayParser({
+    gameDataRoot: fixtureRoot,
     pythonExecutable,
     scriptPath,
     artifactRoot,
@@ -62,6 +63,7 @@ test('runs the replay bridge with a local artifact path through stdin and return
   assert.equal(capture.executable, pythonExecutable);
   assert.deepEqual(capture.args, [scriptPath]);
   assert.equal(capture.options.shell, false);
+  assert.equal(capture.options.env.DWBOT_GAME_DATA_ROOT, fixtureRoot);
   assert.equal(capture.input.replayPath, replayPath);
   assert.equal(JSON.stringify(capture.options.env).includes('SECRET_VALUE'), false);
   assert.deepEqual(result.rawResultBytes, Buffer.from('{"synthetic":true}'));

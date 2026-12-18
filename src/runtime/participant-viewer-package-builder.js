@@ -28,7 +28,9 @@ export function createParticipantViewerPackageBuilder({ projectRoot, dataDir, ru
       ? installedRuntime : path.join(project, 'packaging', 'windows', 'dist', 'node-runtime')));
 
   return async function buildPackage({ gatewayUrl, eventCode, displayName = eventCode, snapshotPublicKeyPem = null, snapshotKeyId = null, initialSnapshotEnvelope = null } = {}) {
-    const packageName = `participant-viewer-${eventCode}-${randomUUID()}`;
+    const exportId = randomUUID();
+    // Keep long resource names within the Windows PowerShell archive path limit.
+    const packageName = `participant-viewer-${Buffer.from(exportId.replaceAll('-', ''), 'hex').toString('base64url')}`;
     const exportsBase = path.dirname(outputBase);
     await mkdir(outputBase, { recursive: true });
     for (const directory of [exportsBase, outputBase]) {
@@ -68,7 +70,7 @@ export function createParticipantViewerPackageBuilder({ projectRoot, dataDir, ru
           manifest.signedUpdateKeyId !== (snapshotKeyId || null) || manifest.initialSnapshotIncluded !== Boolean(initialSnapshotEnvelope) || !Array.isArray(manifest.files)) {
         throw new Error('The generated participant package manifest does not match the selected event.');
       }
-      return Object.freeze({ fileName: `${packageName}.zip`, bytes, sha256, fileCount: manifest.files.length });
+      return Object.freeze({ fileName: `participant-viewer-${eventCode}-${exportId}.zip`, bytes, sha256, fileCount: manifest.files.length });
     } finally {
       for (const candidate of [packagePath, archivePath, sidecarPath]) {
         const resolved = path.resolve(candidate);

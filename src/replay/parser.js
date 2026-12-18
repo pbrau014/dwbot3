@@ -65,6 +65,7 @@ function parseOrganizerOccurrenceResponse(bytes) {
 }
 
 export function createReplayParser({
+  gameDataRoot = process.env.DWBOT_GAME_DATA_ROOT,
   pythonExecutable = resolveReplayPythonExecutable(),
   scriptPath = fileURLToPath(new URL('./python/replay_parser_bridge.py', import.meta.url)),
   artifactRoot,
@@ -170,6 +171,7 @@ export function createReplayParser({
     }
 
     const env = Object.freeze({
+      ...(gameDataRoot ? { DWBOT_GAME_DATA_ROOT: gameDataRoot } : {}),
       PATH: process.env.PATH || '',
       SystemRoot: process.env.SystemRoot || '',
       WINDIR: process.env.WINDIR || '',

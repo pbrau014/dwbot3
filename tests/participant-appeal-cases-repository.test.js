@@ -4,6 +4,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { openDatabase } from '../src/persistence/database.js';
+import { startLocalServer } from '../src/runtime/http-server.js';
 
 test('participant appeal cases persist idempotently and retain append-only adjudication history', async () => {
   const root=await fs.mkdtemp(path.join(os.tmpdir(),'dwbot-appeals-'));
@@ -49,5 +50,36 @@ test('participant appeal cases persist idempotently and retain append-only adjud
     assert.equal(repository.listHistory({appealId:first.appealId}).length,3);
     assert.throws(()=>repository.transition({appealId:first.appealId,nextStatus:'denied',actorType:'administrator',actorReference:'admin-1',reason:'Conflicting decision.',at:'2026-11-17T15:21:00.000Z'}),/cannot make/);
     assert.throws(()=>opened.db.prepare('UPDATE participant_appeal_case_history SET reason=?').run('rewrite'),/append-only/);
+    for(let i=0;i<100;i++)repository.create({...input,reference:'extra-'+i,
+      idempotencyKey:'appeal-extra-interaction-'+i,requestHash:i.toString(16).padStart(64,'0')});
+    const page=repository.listForEvent({eventId});
+    assert.equal(page.items.length,100);
+    assert.equal(page.hasMore,true);
+    const after=page.items.at(-1).appealId;
+    const last=repository.listForEvent({eventId,after});
+    assert.equal(last.hasMore,false);
+    const all=[...page.items,...last.items];
+    assert.equal(new Set(all.map(item=>item.appealId)).size,102);
+    assert.equal(all.find(item=>item.appealId===other.appealId).deadlineGraceMs,60000);
+    assert.throws(()=>repository.listForEvent({eventId:'other_event',after}),/cursor/);
+    const pending=last.items.find(item=>item.status==='received');
+    const app=await startLocalServer({opened,dataDir:path.join(root,'data'),env:{},
+      publicationCredentialStore:{async get(){return null;}},
+      resolveLocalActor:async()=>({identity:'admin-1',role:'administrator'})});
+    try {
+      const headers={origin:app.origin,'content-type':'application/json'};
+      const session=await fetch(app.origin+'/api/session',{method:'POST',headers,body:JSON.stringify({launchToken:app.launchToken})});
+      assert.equal(session.status,201);
+      headers['x-dwbot-session-token']=(await session.json()).sessionToken;
+      const url=app.origin+'/api/events/'+eventId+'/appeals?after=';
+      assert.equal((await fetch(url+'invalid',{headers})).status,400);
+      const response=await fetch(url+after,{headers});
+      assert.equal(response.status,200);
+      assert.deepEqual((await response.json()).items,last.items);
+      const decision=await fetch(app.origin+'/api/appeals/'+pending.appealId+'/status',{method:'POST',headers,
+        body:JSON.stringify({nextStatus:'denied',reason:'Reviewed supporting evidence.',impartialityConfirmed:true})});
+      assert.equal(decision.status,200);
+    } finally {await app.close();}
+    assert.equal(repository.listForEvent({eventId,after,status:'denied'}).items[0].appealId,pending.appealId);
   } finally { opened.close(); await fs.rm(root,{recursive:true,force:true}); }
 });

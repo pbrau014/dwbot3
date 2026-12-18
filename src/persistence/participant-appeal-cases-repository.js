@@ -88,11 +88,15 @@ export function createParticipantAppealCasesRepository({ db } = {}) {
       db.exec('COMMIT'); return map(byId.get(id));
     } catch(error) { db.exec('ROLLBACK'); throw error; }
   }
-  function listForEvent({eventId,status,limit=100}={}) {
+  function listForEvent({eventId,status,limit=100,after=null}={}) {
     const event=text(eventId,80,'Event ID'); if(!ID.test(event)||!Number.isSafeInteger(limit)||limit<1||limit>500) throw new Error('Appeal list scope is invalid.');
     if(status!==undefined&&!STATUS.has(status)) throw new Error('Appeal status is invalid.');
-    const rows=status===undefined?db.prepare('SELECT * FROM participant_appeal_cases WHERE event_id=? ORDER BY received_at,appeal_id LIMIT ?').all(event,limit+1)
-      :db.prepare('SELECT * FROM participant_appeal_cases WHERE event_id=? AND status=? ORDER BY received_at,appeal_id LIMIT ?').all(event,status,limit+1);
+    const cursor=after===null?null:byId.get(text(after,36,'Appeal cursor'));
+    if(after!==null&&cursor?.event_id!==event)throw new Error('Appeal cursor is invalid.');
+    const rows=db.prepare(`SELECT a.*,g.original_deadline_at,g.deadline_grace_ms,g.outage_ids_json AS deadline_grace_outage_ids_json
+      FROM participant_appeal_cases a LEFT JOIN participant_appeal_deadline_grace g ON g.appeal_id=a.appeal_id
+      WHERE a.event_id=? AND (? IS NULL OR a.status=?) AND (? IS NULL OR (a.received_at,a.appeal_id)>(?,?))
+      ORDER BY a.received_at,a.appeal_id LIMIT ?`).all(event,status??null,status??null,after,cursor?.received_at??null,cursor?.appeal_id??null,limit+1);
     return Object.freeze({items:Object.freeze(rows.slice(0,limit).map(map)),hasMore:rows.length>limit});
   }
   function listImplementationOptions({appealId,at=new Date().toISOString()}={}) {

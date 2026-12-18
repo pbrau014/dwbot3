@@ -445,7 +445,10 @@ async function runTournament(preflight) {
   const worker = createTournamentPublicationWorker({ opened, projectionService, discordClient, clock: () => new Date(simNow) });
   await publishCurrent(projectionService, worker, 'active-start');
 
-  const parser = createPythonLogCandidateParser({ pythonExecutable: 'C:/Python315/python.exe' });
+  const parser = createPythonLogCandidateParser({
+    pythonExecutable: process.env.DWBOT_REPLAY_PYTHON_EXECUTABLE?.trim() ||
+      path.join(SOURCE_ROOT, '.venv', process.platform === 'win32' ? 'Scripts/python.exe' : 'bin/python'),
+  });
   const games = [...opened.repositories.eventGames.list({ eventId: EVENT_ID })].sort((a, b) => a.game_number - b.game_number);
   const participants = opened.db.prepare(`SELECT p.participant_id,p.display_name,ep.event_role FROM event_participants ep
     JOIN participants p ON p.participant_id=ep.participant_id WHERE ep.event_id=? AND ep.event_role IN ('participant','captain') ORDER BY p.participant_id`).all(EVENT_ID);

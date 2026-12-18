@@ -8,6 +8,7 @@
   "active_feature_branch": "feature/dwbot3-direct-comms",
   "agent_may_create_human_approval": false,
   "human_approvals": [
+    {"gate":"GATE_3_IMPLEMENTATION_AUTHORIZED","approved_by":"user","approved_at":"2026-12-18T07:32:31.7065941Z","scope":"Record approval, commit only the closeout changes and push to codex/organizer-log-review for Windows and Ubuntu CI. Leave main untouched.","note":"Owner approved the verification push. Real participant replay data stays local."},
     {"gate":"GATE_3_IMPLEMENTATION_AUTHORIZED","approved_by":"user","approved_at":"2026-12-18T05:30:17.8438046Z","scope":"Commit and push the approval-record correction and Discord fixes to verify/b15-release-prep and rerun Windows and Ubuntu CI.","note":"The owner explicitly authorized this follow-up after workflow 125 reported its schema failures."},
     {"gate":"GATE_3_IMPLEMENTATION_AUTHORIZED","approved_by":"user","approved_at":"2026-12-18T04:44:24.6193435Z","scope":"Commit and push organizer log import, review and scoring to verify/b15-release-prep and run Windows and Ubuntu CI.","note":"Records the owner approval for the organizer log review and scoring verification push."},
     {"scope":"Commit and push the Reader persistence wiring and Discord manual-claim rejection fixes to verify/b15-release-prep and rerun Windows and Ubuntu CI.","approved_by":"user","note":"Owner explicitly approved after workflow 123.","gate":"GATE_3_IMPLEMENTATION_AUTHORIZED","approved_at":"2026-12-18T03:48:49.1555433Z"},

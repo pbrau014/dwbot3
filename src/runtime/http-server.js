@@ -516,6 +516,7 @@ export async function startLocalServer(options = {}) {
     ? createSubmissionService({ opened, consentNoticeVersion, maxUploadBytes, writeQueue: options.writeQueue })
     : null;
   const replayParser = options.replayParser || createReplayParser({
+    gameDataRoot: runtimeEnv.DWBOT_GAME_DATA_ROOT,
     pythonExecutable: options.replayPythonExecutable ?? runtimeEnv.DWBOT_REPLAY_PYTHON_EXECUTABLE,
     scriptPath: options.replayParserScriptPath,
     artifactRoot: opened.artifactsPath,
@@ -3292,7 +3293,9 @@ if (publicationTargetMatch && request.method === 'GET') {
         const eventId=eventAppealsMatch[1];
         const access=await resolveApiActor({options,request,expectedOrigin,sessionEstablished,sessionToken,operation:'manage-event-configuration',details:{eventId}});
         if(access.error){sendJson(response,access.status,{error:access.error});return;}
-        try{sendJson(response,200,opened.repositories.participantAppealCases.listForEvent({eventId,limit:100}));}
+        const after=url.searchParams.get('after');
+        if(after!==null&&!/^apl_[a-f0-9]{32}$/.test(after)){sendJson(response,400,{error:'invalid_appeal_cursor'});return;}
+        try{sendJson(response,200,opened.repositories.participantAppealCases.listForEvent({eventId,limit:100,after}));}
         catch{sendJson(response,409,{error:'appeal_queue_unavailable'});}
         return;
       }

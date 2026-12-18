@@ -3070,16 +3070,37 @@ byId('admin-action-history-form').addEventListener('submit', async (event) => {
     statusText('admin-action-history-status', 'Action history is unavailable to this local role or service.');
   }
 });
-async function loadAdminAppealCases(){
+let appealLoadVersion=0;
+async function loadAdminAppealCases(pages=[]){
+  const version=++appealLoadVersion;
   const eventId=byId('admin-appeals-event').value;const target=byId('admin-appeals-list');target.replaceChildren();
   if(!eventId){statusText('admin-appeals-status','Choose an event to load its formal appeal cases.');return;}
   statusText('admin-appeals-status','Loading the private local appeal queue…');
   try{
-    const result=await requestJson(`/api/events/${encodeURIComponent(eventId)}/appeals`);
-    const count=renderAdminAppealCases(target,result.items,{document,requestJson,onSaved:loadAdminAppealCases});
+    const query=pages.length?'?after='+encodeURIComponent(pages.at(-1)):'';
+    const result=await requestJson(`/api/events/${encodeURIComponent(eventId)}/appeals`+query);
+    if(version!==appealLoadVersion)return;
+    const count=renderAdminAppealCases(target,result.items,{document,requestJson,onSaved:()=>version===appealLoadVersion&&loadAdminAppealCases(pages)});
+    if(pages.length||result.hasMore){
+      const nav=document.createElement('nav');
+      nav.setAttribute('aria-label','Appeal pages');
+      const add=(label,next)=>{
+        const button=document.createElement('button');
+        button.type='button';button.textContent=label;
+        button.addEventListener('click',()=>loadAdminAppealCases(next));nav.append(button);
+      };
+      if(pages.length)add('Previous appeals',pages.slice(0,-1));
+      nav.append(' Page '+(pages.length+1)+' ');
+      if(result.hasMore&&count)add('Next appeals',[...pages,result.items.at(-1).appealId]);
+      target.prepend(nav);
+    }
     statusText('admin-appeals-status',count?`${countLabel(count, 'appeal case')} loaded. Decisions are append-only; upheld cases still require separate correction and scoring steps.`:'No formal appeal cases are recorded for this event.');
-  }catch{statusText('admin-appeals-status','The local appeal queue is unavailable to this administrator session.');}
+  }catch{if(version===appealLoadVersion)statusText('admin-appeals-status','The local appeal queue is unavailable to this administrator session.');}
 }
+byId('admin-appeals-event').addEventListener('change',()=>{
+  appealLoadVersion++;byId('admin-appeals-list').replaceChildren();
+  statusText('admin-appeals-status','Load the selected event to review its appeals.');
+});
 byId('admin-appeals-form').addEventListener('submit',async(event)=>{event.preventDefault();await loadAdminAppealCases();});
 let loadedCompletionEvent = null, completionLoadVersion = 0;
 const completionEvent = () => byId('admin-appeals-event').value;
