@@ -25,9 +25,24 @@ Batch 1 is closed for commit `b6c8971b259e3fb6985520a51984b826b7985780` on `code
 
 Batch 2 is separate from the commit verified in workflow #127.
 
-## Batch 2 verification
+## Batch 2 closeout
 
-The Windows regression run completed with 196 passes, 13 existing skips, and no failures. The final focused Discord and runtime run completed with 47 passes and no failures. The organizer startup tests used a real local HTTP server and database with synthetic Discord responses. Hosted CI and live Discord verification have not been run for Batch 2.
+Batch 2 is closed for commit `1b099e3e168426e092465b8d4b3befe03159365d` on `codex/organizer-log-review`. [GitHub Actions workflow #128](https://github.com/pbrau014/dwbot3/actions/runs/50241105544) passed all five jobs.
+
+| Platform | Passed jobs |
+| --- | --- |
+| Windows | [Python regression](https://github.com/pbrau014/dwbot3/actions/runs/50241105544/job/154953651623), [protocol contracts](https://github.com/pbrau014/dwbot3/actions/runs/50241105544/job/154953651730), [read-only diagnostics](https://github.com/pbrau014/dwbot3/actions/runs/50241105544/job/154953651737) |
+| Ubuntu | [Python regression](https://github.com/pbrau014/dwbot3/actions/runs/50241105544/job/154953651245), [protocol contracts](https://github.com/pbrau014/dwbot3/actions/runs/50241105544/job/154953651608) |
+
+The local Windows regression run completed with 196 passes, 13 existing skips, and no failures. The final focused Discord and runtime run passed all 47 tests. Organizer startup tests used a local HTTP server and database with synthetic Discord responses.
+
+### Batch 2 live Discord follow-up
+
+- **Legacy command pruning passed against Discord.** Isolated Batch 2 legacy startup removed `/report-values`, `/correct-result`, `/support-request`, `/submit-replay` and `/match-status` when their services were unavailable. Unrelated guild command IDs and types were preserved. All five removed command definitions were restored and confirmed by a fresh inventory. The test isolated the Gateway socket while using live Discord REST.
+- **Inbound webhook and replay retention passed.** Discord verified the configured text channel and incoming webhook independently of forwarding. One synthetic replay was sent to the approved private intake channel. The actual Discord message `1583378572834242670` was read back and passed to Batch 2's intake handler in an isolated database. Submission `4a1fd7a9-ba4f-4a1b-b298-b805cdafea70` reached `review_required`. The retained bytes matched SHA-256 `91753f66bba2cd0a0f73c5c0e88bb127259d36b0ec93270daf6cea4fa1b4b808`. Retry reused the receipt and a mismatched webhook ID was ignored. Automatic delivery from the Gateway socket was outside this check.
+- **ReplayShark local preflight passed.** The hash-verified WoWs Toolkit 1.1.3 Windows CLI archive supplied `replayshark.exe`. It decoded a local replay into an arena and 14 player records. That replay stayed on the host.
+- **Live slash commands passed with a synthetic fixture.** The earlier organizer was stopped while the VM user `bird_boy` ran both commands in `#tournament-chat` against the Batch 2 gateway and watcher. `/submit-replay` retained the expected file, recorded one interaction receipt, and showed a private partial scoreboard for arena `91822026`. The archived SHA-256 matched the fixture, `4d3c08b151aed1542bc1dde799bec2dba90815eeb6677948bd3983cb1a4323cb`. `/match-status` returned the same private scoreboard and left the receipt count at one. The first upload attempt failed because the isolated runner did not supply its fetch dependency. The retry passed after the runner was corrected. The slash test used a synthetic toolkit response. The real ReplayShark decode was verified separately on the host.
+- **Earlier organizer restored.** The temporary Batch 2 gateway was stopped. The earlier organizer reopened its Reader listener on port `59135` and its health endpoint reported GhostFace connected after Discord's registration rate limit cleared.
 
 ## Organizer flows
 
