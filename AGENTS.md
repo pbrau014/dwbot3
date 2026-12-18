@@ -4,7 +4,7 @@
 - **CANONICAL_WORKSPACE:** `C:\Users\boo_t\OneDrive\Documents\GitHub\dwbot3`
 - **CANONICAL_REMOTE:** `https://github.com/pbrau014/dwbot3.git`
 - **TARGET_PLATFORM:** Windows | **RUNTIME_BASELINE:** Node.js `26.13.1` (verify pin; never silently alter) | **DB:** SQLite
-- **Single-Folder Rule:** Every read, write, branch, test, fixture, log, and generated artifact MUST stay inside `CANONICAL_WORKSPACE`. Never create parallel clones, Git worktrees, or write outside `CANONICAL_WORKSPACE`. If inaccessible or OneDrive sync conflicts occur, **HALT** and report immediately.
+- **Canonical repository:** Keep DWBOT source changes, branches, and project artifacts in `CANONICAL_WORKSPACE`. Local tools may access other paths and run installed applications as needed for authorized work. Never create a parallel clone or Git worktree for DWBOT. If the canonical workspace is inaccessible or has OneDrive sync conflicts, halt repository work and report it.
 - **OneDrive & SQLite Lock Isolation:** Because `CANONICAL_WORKSPACE` resides inside an OneDrive-synced folder, NEVER run live or test SQLite databases (`*.db`, `*.sqlite`, `*.sqlite3`, `*-wal`, `*-shm`) inside tracked/synced directories without isolating them in `.tmp-test-db/` (gitignored) or `:memory:`.
 
 ## 2. State-Locked Pipeline Protocol (`docs/architecture/pipeline-state.json`)
@@ -20,8 +20,8 @@ Before executing ANY task, read `docs/architecture/pipeline-state.json` and obey
 | `STATE_5` | `USER_EXECUTED` | Manual Windows host setup, external probes, acceptance sign-off, release | `GATE_5_MANUAL_HOST_OPS_APPROVED` |
 
 ## 3. Zero-Trust Host, PowerShell, Git & Secret Rules
-- **PowerShell Execution Ban:** NEVER execute `.ps1` scripts or state-changing PowerShell commands. Print complete `.ps1` contents for manual user execution, explicitly labeled `NOT EXECUTED BY THE AGENT`, including: exact repository-relative & full paths, purpose, prerequisites/elevation, system changes, risk/rollback, exact manual command, and expected output.
-- **Host Safety:** NEVER modify Windows services, scheduled tasks, registry, firewall rules, DNS, router port forwards, certificates, or Windows Credential Manager entries.
+- **Local execution:** The owner authorizes host reads and writes and execution of installed tools, including PowerShell, CMD, Python, and WolframScript. Tool access does not advance the pipeline or bypass gates for project changes, providers, or releases. Record the commands executed and their outcomes.
+- **Windows system work:** Prefer a disposable VirtualBox guest for changes to Windows system files and settings. Identify the actual guest or host before any such change and document its effect and rollback. Work locally and preserve the offline requirement for Bionic and LM Studio.
 - **Dependency & Git Control:** NEVER run `npm install`, lifecycle scripts, `git commit`, `git push`, `git merge`, or open PRs unless explicitly authorized in `pipeline-state.json`.
 - **Secret Hygiene:** NEVER log, print, commit, or store plaintext tokens, private keys, invitation codes, or reusable secrets in SQLite, JSON, `.env`, fixtures, or support bundles. Use unmistakable placeholders.
 
