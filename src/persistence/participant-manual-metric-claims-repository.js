@@ -152,7 +152,8 @@ export function createParticipantManualMetricClaimsRepository({ db, adminAudit =
     if (!claim) return null;
     const metadata = JSON.parse(claim.event_metadata_json);
     if (!metadata.source_types?.includes('participant_log_score')) return null;
-    return { verified: Boolean(findVerifiedReaderEvidence(claim, metadata)) };
+    const verified=findVerifiedReaderEvidence(claim, metadata);
+    return { verified: Boolean(verified), assignedSubmissionId:verified?.submissionId };
   }
 
   function reviewClaim(input) { return persistReview(input, false); }

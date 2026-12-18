@@ -70,6 +70,22 @@ export function createParticipantReplayDelivery({ repository, replayRelay, autho
   }
 
   const activeUploads = new Set();
+  function storedOutcome(entry) {
+    if (entry?.state === 'confirmed') return { status: 202, body: { ...entry.receipt, duplicate: true } };
+    if (entry?.state === 'rejected') return { status: 403, body: entry.receipt };
+    if (entry?.state === 'conflict') return { status: 409, body: { error: 'submission_id_conflict' } };
+    return null;
+  }
+
+  function recoverAfterInterruption(key) {
+    // A concurrent writer can finish even when this connection times out.
+    try {
+      const outcome = storedOutcome(repository.lookup?.(key));
+      if (outcome) return outcome;
+    } catch { /* No verifiable outcome. Leave the reservation in place. */ }
+    return { status: 409, body: { error: 'replay_delivery_unconfirmed' } };
+  }
+
   async function deliver({ eventId, eventCode, participantId, submissionId, gameId, readReplayPackage }) {
     let bytes;
     let evidence;
@@ -92,19 +108,20 @@ export function createParticipantReplayDelivery({ repository, replayRelay, autho
     // policy, which may have changed since the original delivery. This is a
     // read-only lookup; it cannot create a claim or accept new evidence.
     const existing = repository.lookup?.(key);
-    if (existing?.state === 'confirmed') return { status: 202, body: { ...existing.receipt, duplicate: true } };
-    if (existing?.state === 'rejected') return { status: 403, body: existing.receipt };
-    if (existing?.state === 'conflict') return { status: 409, body: { error: 'submission_id_conflict' } };
+    const prior = storedOutcome(existing);
+    if (prior) return prior;
     if (!await authorizeEvidence({ eventId, eventCode, participantId, gameId, hasReplay: Boolean(evidence.replay), hasBattleLog: Boolean(evidence.battleLog), ...(evidence.scoreMetrics ? { scoreMetrics: evidence.scoreMetrics } : {}) })) {
       // A pending request can already have reached the destination. Do not
       // call a relay or infer rejection after authorization has changed.
-      if (existing?.state === 'pending') return { status: 409, body: { error: 'replay_delivery_unconfirmed' } };
+      const latest = repository.lookup?.(key) ?? existing;
+      const concurrent = storedOutcome(latest);
+      if (concurrent) return concurrent;
+      if (latest?.state === 'pending') return { status: 409, body: { error: 'replay_delivery_unconfirmed' } };
       return { status: 403, body: { error: 'replay_submission_not_authorized' } };
     }
     const claim = repository.claim({ ...key, createdAt: new Date(clock()).toISOString() });
-    if (claim.state === 'confirmed') return { status: 202, body: { ...claim.receipt, duplicate: true } };
-    if (claim.state === 'rejected') return { status: 403, body: claim.receipt };
-    if (claim.state === 'conflict') return { status: 409, body: { error: 'submission_id_conflict' } };
+    const saved = storedOutcome(claim);
+    if (saved) return saved;
     if (claim.state === 'pending') {
       try {
         const request = { eventCode, participantId, submissionId, gameId, createdAt: claim.createdAt, ...evidence };
@@ -115,8 +132,8 @@ export function createParticipantReplayDelivery({ repository, replayRelay, autho
           repository.saveReceipt({ ...key, receipt });
           return { status: 202, body: { ...receipt, duplicate: true } };
         }
-      } catch { /* Keep ambiguous deliveries held when reconciliation is unavailable. */ }
-      return { status: 409, body: { error: 'replay_delivery_unconfirmed' } };
+      } catch { /* The durable outcome is checked below. */ }
+      return recoverAfterInterruption(key);
     }
     const request = { eventCode, participantId, submissionId, ...evidence };
     let receipt;
@@ -135,7 +152,7 @@ export function createParticipantReplayDelivery({ repository, replayRelay, autho
           return { status: 403, body: rejection };
         } catch { /* Do not misstate a failed durable outcome write. */ }
       }
-      return { status: 409, body: { error: 'replay_delivery_unconfirmed' } };
+      return recoverAfterInterruption(key);
     }
     try {
       repository.saveReceipt({ ...key, receipt });

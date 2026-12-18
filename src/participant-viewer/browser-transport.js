@@ -183,6 +183,76 @@ async function start() {
       if (current === session) el('file-status').textContent = 'Delivery unconfirmed. Check the selected category, file type and connection.';
     } finally { sending = false; el('evidence').inert = false; }
   };
+  function clearRecent() {
+    el('recent-list').replaceChildren();
+    el('recent-status').textContent = '';
+  }
+  el('recent').onclick = async () => {
+    const current = session;
+    if (!current || el('recent').disabled) return;
+    el('recent').disabled = true;
+    clearRecent();
+    try {
+      const {items} = await call('/v1/my-submissions','POST',{eventCode:current.eventCode},current.token);
+      if (current !== session) return;
+      const list = items.slice(0,10).map(item => {
+        const row = document.createElement('li');
+        const score = item.scoreStatus === 'current' && Number.isSafeInteger(item.totalMicrounits)
+          ? 'Score ' + item.totalMicrounits / 1000000 : 'No current score';
+        row.textContent = [new Date(item.receivedAt).toLocaleString(),item.submissionId,
+          item.submissionStatus.replaceAll('_',' '),score].join(' · ');
+        if (current.replayUploadAvailable && item.submissionStatus === 'completed') {
+          const use = document.createElement('button');
+          use.textContent = 'Use for correction';
+          use.onclick = () => {
+            if (session !== current || el('correction').inert) return;
+            if (el('correct-value').value && !window.confirm('Discard your unsent correction?')) return;
+            el('correction').reset();
+            resetCorrection();
+            el('correct-record').value = item.submissionId;
+            el('correction').parentElement.open = true;
+            el('correct-field').focus();
+          };
+          row.append(use);
+        }
+        return row;
+      });
+      el('recent-list').replaceChildren(...list);
+      el('recent-status').textContent = list.length ? 'Your latest submissions across channels.' : 'No submissions yet.';
+    } catch {
+      if (current === session) el('recent-status').textContent = 'Could not load your submissions. Check your connection.';
+    } finally { el('recent').disabled = false; }
+  };
+  let correctionKey;
+  function resetCorrection() {
+    correctionKey = null;
+    el('correct-confirm').checked = false;
+    el('correct-status').textContent = '';
+  }
+  for (const id of ['correct-record','correct-field','correct-value']) el(id).oninput = resetCorrection;
+  el('correction').onsubmit = async event => {
+    event.preventDefault();
+    const current = session;
+    if (!current || el('correction').inert || !el('correct-confirm').checked) return;
+    const correctedValue = el('correct-value').valueAsNumber;
+    if (!Number.isSafeInteger(correctedValue) || correctedValue < 0) return;
+    correctionKey ??= crypto.randomUUID();
+    el('correction').inert = true;
+    try {
+      const receipt = await call('/v1/corrections','POST',{eventCode:current.eventCode,
+        submissionId:el('correct-record').value.trim(),fieldName:el('correct-field').value,
+        correctedValue,confirmed:true,retryKey:correctionKey},current.token);
+      if (session !== current) return;
+      if (receipt.correctionRecorded !== true) throw Error('Missing receipt');
+      el('correction').reset();
+      resetCorrection();
+      clearRecent();
+      el('correct-status').textContent = 'Correction recorded. Standings update after recalculation and publication.';
+    } catch (error) {
+      if (session === current) el('correct-status').textContent = error.status === 403 ?
+        'Check that the submission is yours and has a completed result.' : 'Unconfirmed. Retry without changing the values.';
+    } finally { el('correction').inert = false; }
+  };
   let receiptRevision = 0;
   function setReference(id) {
     receiptRevision++;
@@ -299,6 +369,7 @@ async function start() {
       const policy = snapshot.view?.evidenceRequirements;
       offerEvidence(policy);
       el('receipt').hidden = !current.replayUploadAvailable;
+      el('correction').parentElement.hidden = !current.replayUploadAvailable;
       const eligible = (policy?.scoreGames || policy?.occurrences || []).filter(game =>
         ['damage','kills'].includes(game.logScoreMetric) && (game.items || policy.items).some(item =>
           item.id === 'python_log' && ['required','optional'].includes(item.status)));
@@ -364,6 +435,9 @@ async function start() {
     invalidate();
     games = [];
     replayRecords.clear();
+    clearRecent();
+    el('correction').reset();
+    resetCorrection();
     setReference('');
     el('receipt').hidden = true;
     clearManual();

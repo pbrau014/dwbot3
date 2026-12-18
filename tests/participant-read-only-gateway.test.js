@@ -6,7 +6,7 @@ import { createHash, generateKeyPairSync } from 'node:crypto';
 import { createParticipantReadOnlyGateway } from '../src/application/participant-read-only-gateway.js';
 import { createSignedPublicSnapshot, verifySignedPublicSnapshot } from '../src/feed/signed-public-snapshot.js';
 
-function fixture({ readReaderReceipt = null, registration = false, readerMetrics = null, signer = null, acceptReplaySubmission = null, sessionStore = null } = {}) {
+function fixture({ submissionHistory = null, readReaderReceipt = null, registration = false, readerMetrics = null, signer = null, acceptReplaySubmission = null, sessionStore = null } = {}) {
   let now = registration ? Date.now() : 1_800_000_000_000;
   let entropy = 0;
   const audit = [];
@@ -25,7 +25,7 @@ function fixture({ readReaderReceipt = null, registration = false, readerMetrics
     auditRepository: { append: (entry) => audit.push(entry) },
     signer,
     sessionStore,
-    acceptReplaySubmission,readerMetrics,readReaderReceipt,
+    acceptReplaySubmission,readerMetrics,readReaderReceipt,submissionHistory,
     getRouteStatus: () => ({ state: 'ready', routeState: 'ready' }),
     clock: () => now,
     randomBytes: (size) => Buffer.alloc(size, ++entropy),
@@ -356,10 +356,14 @@ test('browser-only Reader registers, redeems, verifies signed standings, rejects
   const publicDer = publicKey.export({type:'spki',format:'der'});
   const keyId = createHash('sha256').update(publicDer).digest('hex').slice(0,24);
   let sequence = 0;
-  let received,manual,replayReceipt,replayDigest,uploads=0;
-  const {gateway} = fixture({registration:true,readReaderReceipt:input=>input.requestSha256 && input.requestSha256===replayDigest ? replayReceipt : ({
+  let received,manual,correction,replayReceipt,replayDigest,uploads=0;
+  const {gateway} = fixture({registration:true,submissionHistory:{
+    listParticipantSubmissionIds:()=>['submission_1'],
+    getParticipantStatus:()=>({receivedAt:'2026-11-13T12:00:00Z',submissionStatus:'completed',score:{status:'current',totalMicrounits:2500000}})
+  },readReaderReceipt:input=>input.requestSha256 && input.requestSha256===replayDigest ? replayReceipt : ({
     status:'score_received',recordId:'score-1',submissionStatus:'completed',scoreStatus:'current',totalMicrounits:2500000
   }),readerMetrics:async request => {
+    if (request.correction) { correction=request.correction; return {correctionRecorded:true}; }
     if (!request.values) return {required:['capture_points'],definitions:[{id:'capture_points',label:'Capture points',valueShape:'pair'}]};
     manual=request.values;
     return {recorded:true,metrics:Object.keys(manual)};
@@ -454,6 +458,15 @@ test('browser-only Reader registers, redeems, verifies signed standings, rejects
     el('reviewed').checked=true;
     await el('manual').onsubmit({preventDefault(){}});
     if (!el('manual-status').textContent.includes('Received for review')) return;
+    await el('recent').onclick();
+    if (!el('recent-list').textContent.includes('Score 2.5')) return;
+    el('recent-list').querySelector('button').click();
+    if (el('correct-record').value!=='submission_1') return;
+    el('correct-field').value='kills';
+    el('correct-value').value='0';
+    el('correct-confirm').checked=true;
+    await el('correction').onsubmit({preventDefault(){}});
+    if (!el('correct-status').textContent.includes('Correction recorded') || el('recent-list').textContent) return;
     await el('refresh').onclick();
     if (!el('status').textContent.includes('Unable to verify')) return;
     window.dispatchEvent(new Event('online'));
@@ -473,6 +486,7 @@ test('browser-only Reader registers, redeems, verifies signed standings, rejects
     '--dump-dom','http://127.0.0.1:'+proxy.address().port+'/reader#key='+encodeURIComponent(publicDer.toString('base64')),
   ],{timeout:30000,windowsHide:true});
   assert.equal(uploads,1);
+  assert.deepEqual(correction,{fieldName:'kills',correctedValue:0});
   assert.ok(stdout.includes('data-test="passed"'),stdout.match(/id="status"[^>]*>([^<]+)/)?.[1] || 'Reader did not start');
   assert.equal(sequence,3);
   assert.deepEqual(manual,{capture_points:{earned:4,total:6}});

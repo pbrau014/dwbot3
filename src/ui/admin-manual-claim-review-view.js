@@ -121,7 +121,9 @@ export function renderAdminManualClaimReview(target, items, {
           const result = await requestJson(`/api/participant-reward-claims/${encodeURIComponent(text(item?.claimId))}/review`, {
             method: 'POST', body: JSON.stringify({ decision: choice.value, reason: reason.value.trim(), sourceComparisonReviewed: sourceComparisonCheckbox?.checked === true }),
           });
-          status.textContent = result?.reviewState === 'accepted_for_score'
+          status.textContent = result?.refresh
+            ? ({recalculated:'Claim accepted. Round recalculated and enabled publications queued.',current:'Claim accepted. Saved round score is current.'}[result.refresh.status] || 'Claim accepted. Check round readiness and retry the score refresh.')
+            : result?.reviewState === 'accepted_for_score'
             ? (item.readerEvidenceVerified ? 'Reader claim verified against the existing assigned result.' : 'Claim accepted and appended as a human-reviewed field correction. The active scoring formula determines whether this field changes numeric points; reviewed report fields that the formula does not use will not change the total. To refresh the score, open Tournament administration → Events and rounds, check scoring readiness for the affected round, then choose Calculate and save. After the saved result is current, preview and confirm the tournament information refresh to publish updated standings.')
             : 'Claim decision saved; this claim did not change the score.';
         } catch (error) {

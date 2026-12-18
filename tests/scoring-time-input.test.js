@@ -11,7 +11,10 @@ import { createParticipantReplayDelivery } from '../src/application/participant-
 import { createParticipantReadOnlyGateway } from '../src/application/participant-read-only-gateway.js';
 import { startParticipantReadOnlyGatewayServer } from '../src/runtime/participant-read-only-gateway-server.js';
 import { createParticipantLogScoreIntake } from '../src/application/participant-log-score-intake.js';
+import { createReaderMetricOperations } from '../src/application/participant-tournament-chat.js';
 import { createCorrectionService } from '../src/application/corrections.js';
+import { createTournamentPublicationWorker } from '../src/application/tournament-publication-worker.js';
+import { createPublicTournamentProjectionService } from '../src/application/public-tournament-projection.js';
 import { createRoundCalculationService } from '../src/application/round-calculation.js';
 import { createRoundScoringReadinessService } from '../src/application/round-scoring-readiness.js';
 import { createRoundScoringPreviewService } from '../src/application/round-scoring-preview.js';
@@ -38,7 +41,7 @@ async function withSetup(run,{teamScoreStatus='optional',detailedReportStatus='o
    opened.db.prepare("INSERT INTO event_participants(event_id,participant_id,event_role,joined_at) VALUES('e1','p2','participant',?)").run(time);
   }
  const metricAnswers={...getDefaultMetricPolicyAnswers(),[primaryMetric]:'required'};if(primaryMetric!=='damage')metricAnswers.damage='optional';
- const artifacts={rulePackage:{scoreFieldPolicy:{requiredCoreFields:['damage']},manualMetricPolicy:{schemaVersion:1,items:[{id:'ship_xp',status:'optional'}]},metricCollectionPolicy:createMetricCollectionPolicy({defaults:metricAnswers,defaultPrimaryMetric:primaryMetric}),prizeConfiguration:{equationPoolSchedule:{choiceId:'same_each_night'}},evidenceCollectionPolicy:{...(!assignFirst?{schemaVersion:1,status:'host_selected_policy_tournament_wide'}:{}),...(evidenceScope==='per_occurrence_override'?{schemaVersion:1,status:'host_selected_policy_occurrence_enforced'}:{}),scope:evidenceScope,items:[{id:'personal_score',status:'optional'},{id:'team_score',status:teamScoreStatus},{id:'detailed_report',status:detailedReportStatus},{id:'credits_xp',status:'optional'},{id:'replay',status:'optional'},{id:'python_log',status:'optional'}]},compiledScoringProfile:{ready:true,profile:{formulaProfile:SCORING_VERSION,gamesPerPlayer:7,classWeights:{Cruiser:3},damage:{pool:100,multiplier:1,tierPower:1}}}}};
+ const artifacts={participantViewManifest:{enabled:true,pageIds:['event_overview','standings'],publicFieldIds:['event_name','event_status','player_display_name','total_score','overall_standing'],eventShape:'single_night_pilot',phaseProfile:'pilot'},rulePackage:{scoreFieldPolicy:{schemaVersion:2,requiredCoreFields:['damage']},manualMetricPolicy:{schemaVersion:1,items:[{id:'ship_xp',status:'optional'}]},metricCollectionPolicy:createMetricCollectionPolicy({defaults:metricAnswers,defaultPrimaryMetric:primaryMetric}),prizeConfiguration:{equationPoolSchedule:{choiceId:'same_each_night'}},evidenceCollectionPolicy:{...(!assignFirst?{schemaVersion:1,status:'host_selected_policy_tournament_wide'}:{}),...(evidenceScope==='per_occurrence_override'?{schemaVersion:1,status:'host_selected_policy_occurrence_enforced'}:{}),scope:evidenceScope,items:[{id:'personal_score',status:'optional'},{id:'team_score',status:teamScoreStatus},{id:'detailed_report',status:detailedReportStatus},{id:'credits_xp',status:'optional'},{id:'replay',status:'optional'},{id:'python_log',status:'optional'}]},compiledScoringProfile:{ready:true,profile:{formulaProfile:SCORING_VERSION,gamesPerPlayer:7,classWeights:{Cruiser:3},damage:{pool:100,multiplier:1,tierPower:1}}}}};
   const hash=createHash('sha256').update(JSON.stringify(artifacts)).digest('hex');
   opened.db.prepare("INSERT INTO organizer_setup_drafts(setup_draft_id,registry_version,answers_json,status,revision,created_by,updated_by,created_at,updated_at) VALUES('d1','v1','{}','in_progress',1,'admin','admin',?,?)").run(time,time);
   opened.db.prepare("INSERT INTO organizer_setup_reviews(review_id,setup_draft_id,draft_revision,registry_version,source_rule_catalog_version,artifact_sha256,decision,reviewer_identity,reviewed_at) VALUES('r1','d1',1,'v1','v1',?,'approved_for_prerequisites','admin',?)").run(hash,time);
@@ -201,9 +204,36 @@ test('selected python.log candidates pass persisted readiness and retain lineage
  assert.equal(readiness.get({eventId:'e1',roundNumber:1,actor:admin}).authoritativeScoreAvailable,false);
  assert.equal(projection().standings.some(row=>row.scoreTotalMicrounits>0),false);
  const recalculation=createRoundCalculationService({opened,now:()=>new Date('2026-11-10T14:02:00.000Z')});
- const revised=await recalculation.calculate({eventId:'e1',roundNumber:1,actor:admin});
- assert.equal(revised.stored,true,JSON.stringify(revised.blockers||[]));
- assert.equal(revised.results[0].reused,false);
+ const db=opened.db;
+ db.prepare("INSERT INTO discord_publications(publication_id,event_id,channel_id,message_id,purpose,visibility,enabled,source_version,published_version,status,created_at,updated_at) VALUES('review_pub','e1','22345678901234567','32345678901234567','standings','public',1,1,1,'published',?,?)").run(time,time);
+ db.prepare("INSERT INTO submissions(submission_id,event_id,participant_id,idempotency_key,status,received_at,event_metadata_json) VALUES('competing','e1','p1','competing','review_required',?,?)")
+   .run(time,JSON.stringify({automatic_acceptance_assessment:{reason_code:'same_battle_conflict',conflict:{submissionIds:['s1'],fields:['damage']}}}));
+ const decision={submissionId:'competing',originalId:'s1',actor:admin};
+ await assert.rejects(recalculation.refreshReviewed({...decision,actor:{role:'participant'}}));
+ await assert.rejects(recalculation.refreshReviewed({...decision,originalId:occurrences[1].submissionId}));
+ assert.equal(db.prepare("SELECT status FROM submissions WHERE submission_id='competing'").get().status,'review_required');
+ db.exec("CREATE TEMP TRIGGER interrupt_refresh BEFORE INSERT ON score_results BEGIN SELECT RAISE(ABORT,'interrupted refresh'); END");
+ await assert.rejects(recalculation.refreshReviewed(decision),/interrupted refresh/);
+ db.exec('DROP TRIGGER interrupt_refresh');
+ assert.equal(db.prepare("SELECT status FROM submissions WHERE submission_id='competing'").get().status,'review_required');
+ assert.equal(db.prepare("SELECT COUNT(*) n FROM admin_audit_events WHERE action='replay.conflict.resolve'").get().n,0);
+ assert.equal((await recalculation.refreshReviewed(decision)).status,'recalculated');
+ assert.equal(db.prepare("SELECT status FROM submissions WHERE submission_id='competing'").get().status,'cancelled');
+ assert.equal((await recalculation.refreshReviewed(decision)).status,'current');
+ assert.equal((await recalculation.refreshReviewed({recordId:'rr1',actor:admin})).status,'current');
+ assert.equal(db.prepare("SELECT COUNT(*) n FROM admin_audit_events WHERE action='replay.conflict.resolve'").get().n,1);
+ assert.deepEqual(db.prepare("SELECT source_version FROM discord_publication_outbox WHERE publication_id='review_pub' AND state='queued'").all().map(r=>r.source_version),[3]);
+ const delivered=[];
+ const clock=()=>new Date(Date.now()+2000);
+ const projectionService=createPublicTournamentProjectionService({repository:opened.repositories.publicTournamentProjection,clock});
+ const worker=createTournamentPublicationWorker({opened,projectionService,clock,
+  discordClient:{async publishMessage(message){delivered.push(message);return {messageId:message.messageId};}}});
+ await worker.publishPending();
+ assert.equal(delivered.length,1,JSON.stringify(db.prepare("SELECT state,redacted_error_code FROM discord_publication_outbox WHERE publication_id='review_pub'").all()));
+ assert.ok(delivered[0].content.includes((projection().standings[0].scoreTotalMicrounits/1e6).toLocaleString('en-US',{maximumFractionDigits:2})));
+ assert.equal(delivered[0].messageId,'32345678901234567');
+ assert.equal(delivered[0].idempotencyKey,'review_pub:3');
+ assert.equal(await worker.publishOneDiscord(),false);
  const revisedRow=opened.db.prepare("SELECT structured_result_json FROM score_results WHERE event_id='e1' AND round_number=1 AND participant_id='p1' ORDER BY calculated_at DESC LIMIT 1").get();
  const revisedGames=JSON.parse(revisedRow.structured_result_json).inputEvidence.players[0].games;
  assert.deepEqual(revisedGames.map(item=>item.metric),[90000,20000,30000,40000,50000,60000,70000]);
@@ -212,6 +242,26 @@ test('selected python.log candidates pass persisted readiness and retain lineage
  assert.equal(projection().standings[0].scoreTotalMicrounits,initialStanding.scoreTotalMicrounits);
  assert.equal((await recalculation.calculate({eventId:'e1',roundNumber:1,actor:admin})).results[0].reused,true);
  assert.equal(opened.db.prepare("SELECT COUNT(*) AS n FROM admin_audit_events WHERE action='round.score.calculate'").get().n,2);
+ const addOriginal=db.prepare("INSERT INTO submissions(submission_id,event_id,participant_id,idempotency_key,status,received_at,event_metadata_json) VALUES(?,'e1','p1',?,?,?,?)");
+ addOriginal.run('alternative','alternative','completed',time,'{}');
+ const reviewedIds=['s1','alternative'];
+ addOriginal.run('multiple','multiple','review_required',time,JSON.stringify({automatic_acceptance_assessment:{reason_code:'same_battle_conflict',conflict:{submissionIds:reviewedIds,fields:['damage']}}}));
+ const resolve={...decision,submissionId:'multiple',reviewedIds};
+ await assert.rejects(recalculation.refreshReviewed({...resolve,reviewedIds:['s1']}));
+ await assert.rejects(recalculation.refreshReviewed({...resolve,originalId:'alternative'}),/assigned or scored/);
+ assert.equal(db.prepare("SELECT status FROM submissions WHERE submission_id='alternative'").get().status,'completed');
+ const history=db.prepare("SELECT structured_result_json FROM score_results WHERE round_number=1 LIMIT 1").get();
+ assert.ok(JSON.parse(history.structured_result_json).inputEvidence.players[0].games.some(g=>g.submissionId==='s1'));
+ // Simulate a previously scored original whose assignment was later replaced.
+ const assignment=db.prepare("SELECT * FROM submission_game_assignments WHERE submission_id='s1'").get();
+ db.prepare("DELETE FROM submission_game_assignments WHERE submission_id='s1'").run();
+ await assert.rejects(recalculation.refreshReviewed({...resolve,originalId:'alternative'}),/assigned or scored/);
+ db.prepare("INSERT INTO submission_game_assignments(submission_id,game_id,assignment_method,assigned_by,assigned_at,evidence_reference) VALUES(?,?,?,?,?,?)")
+  .run('s1',assignment.game_id,assignment.assignment_method,assignment.assigned_by,assignment.assigned_at,assignment.evidence_reference);
+ assert.equal((await recalculation.refreshReviewed(resolve)).status,'current');
+ assert.equal((await recalculation.refreshReviewed(resolve)).status,'current');
+ assert.equal(db.prepare("SELECT COUNT(*) n FROM submissions WHERE status='cancelled' AND submission_id IN ('multiple','alternative') AND json_extract(event_metadata_json,'$.duplicate_of_submission_id')='s1'").get().n,2);
+ assert.equal(db.prepare("SELECT COUNT(*) n FROM admin_audit_events WHERE action='replay.conflict.resolve'").get().n,2);
  assert.equal(opened.db.prepare('SELECT COUNT(*) AS n FROM ocr_runs').get().n,0);
  assert.equal(opened.db.prepare('SELECT COUNT(*) AS n FROM provider_requests').get().n,0);
 }, {primaryMetric:'damage',firstGameScoreKind:'damage',firstGameBattleMode:'Random Battle',assignFirst:false}));
@@ -553,7 +603,7 @@ test('every score-eligible manual metric review uses evidence accepted for its e
  assert.equal(opened.db.prepare("SELECT COUNT(*) AS n FROM evidence_occurrence_links WHERE evidence_kind='screenshot' AND game_id=?").get(later.gameId).n,0);
 },{teamScoreStatus:'required',detailedReportStatus:'required',evidenceScope:'per_occurrence_override',firstGameScoreKind:'damage',firstOccurrencePolicy:occurrenceItems()}));
 
-test('every score-eligible manual metric passes seven persisted screenshot-backed claims for the full roster through review and confirmed round scoring',async()=>{
+test('every score-eligible manual metric passes seven persisted screenshot-backed claims for the full roster through review and confirmed round scoring',async t=>{
  const metrics=METRIC_CATALOG.filter(metric=>metric.sourceType==='participant_manual'&&metric.scoreEligible===true);
  for(const metric of metrics){
   const isBaseXp=metric.id==='base_xp';
@@ -566,6 +616,29 @@ test('every score-eligible manual metric passes seven persisted screenshot-backe
    opened.db.prepare("UPDATE events SET scoring_rule_set_id='r1' WHERE event_id='e1'").run();
    const configurationId=opened.db.prepare('SELECT event_configuration_id FROM event_configuration_versions WHERE event_id=? ORDER BY configuration_version DESC LIMIT 1').get('e1').event_configuration_id;
    const adminActor={identity:'12345678901234568',participantId:'admin1',role:'administrator'};
+   let sendReader;
+   if(isBaseXp){
+    const correctionService=createCorrectionService({opened,reconciliationMethod:'record-specific',now:()=> '2026-11-10T15:01:00.000Z'});
+    const gateway=createParticipantReadOnlyGateway({eventsRepository:opened.repositories.events,
+      projection:{buildPreview:()=>({event:{eventCode:'SYN1'}})},auditRepository:{append(){}},
+      readerMetrics:createReaderMetricOperations({opened,correctionService,clock:()=>new Date(time)}),
+      acceptReplaySubmission:createParticipantReplayDelivery({repository:opened.repositories.participantReplayDelivery,
+        scoreRelay:createParticipantLogScoreIntake(opened,()=>new Date(time)),authorizeEvidence:()=>false}),
+      getRouteStatus:()=>({state:'ready',routeState:'ready'})});
+    const server=await startParticipantReadOnlyGatewayServer({gateway,port:0});
+    t.after(()=>server.close());
+    const invite=await gateway.issueInvite({actor:adminActor,eventId:'e1',participantId:'p1'});
+    const exchange=await fetch(server.baseUrl+'/v1/viewer-sessions',{method:'POST',headers:{'content-type':'application/json'},
+      body:JSON.stringify({eventCode:'SYN1',code:invite.code})});
+    assert.equal(exchange.status,201);
+    const {token}=await exchange.json();
+    sendReader=async(path,submissionId,payload)=>{
+     const body=JSON.stringify({eventCode:'SYN1',submissionId,confirmed:true,retryKey:crypto.randomUUID(),...payload});
+     const response=await fetch(server.baseUrl+'/v1/'+path,{method:'POST',headers:{authorization:'Bearer '+token,'content-type':'application/json'},body});
+     assert.equal(response.status,202,path+' '+submissionId);
+     return response.json();
+    };
+   }
    const screenshotKind=isBaseXp?'team_score':'detailed_report';
    const screenshotService=createParticipantScreenshotEvidenceService({opened,now:()=>new Date(time)});
    const claimReview=createParticipantManualRewardClaimReviewService({opened,now:()=>new Date(time)});
@@ -603,7 +676,9 @@ test('every score-eligible manual metric passes seven persisted screenshot-backe
      const value=(index+1)*100+participantIndex*1000;
      const actorIdentity=participantId==='p1'?'12345678901234567':'12345678901234569';
      const requestId='act_'+String(serial+1).padStart(32,'0');const requestHash=String(serial+1).padStart(64,'0');
-     if(isBaseXp){
+     if(isBaseXp && participantId==='p1'){
+      assert.equal((await sendReader('manual-metrics',submissionId,{values:{base_xp:value}})).recorded,true);
+     }else if(isBaseXp){
       opened.repositories.participantManualRewardClaims.recordClaims({eventId:'e1',participantId,submissionId,values:{base_xp:value},reason:'Participant-entered synthetic Base XP.',
        actorIdentity,requiredMetrics:['base_xp'],allowedMetrics:['base_xp'],requestId,idempotencyKey:'synthetic-seven-'+metric.id+'-'+index+'-'+participantId,
        requestHash,enteredAt:time,screenshotRequired:true});
@@ -644,6 +719,22 @@ test('every score-eligible manual metric passes seven persisted screenshot-backe
     }
    }
    assert.equal(opened.db.prepare("SELECT COUNT(*) AS n FROM admin_audit_events WHERE action='round.score.calculate'").get().n,1,metric.id+' score audit');
+   if(isBaseXp){
+    const standings=()=>opened.repositories.publicTournamentProjection.getPublicProjectionRows({eventId:'e1'}).standings;
+    const order=()=>standings().map(row=>row.participantKey);
+    assert.deepEqual(order(),['p2','p1']);
+    const before=standings();
+    const revised=createRoundCalculationService({opened,now:()=>new Date('2026-11-10T15:02:00.000Z')});
+    for(const entry of assignments.filter(item=>item.participantId==='p1')){
+     assert.equal((await sendReader('corrections',entry.submissionId,{fieldName:'xp',correctedValue:2500})).correctionRecorded,true);
+    }
+    const refresh=()=>revised.refreshReviewed({recordId:assignments[0].recordId,actor:adminActor});
+    assert.equal((await refresh()).status,'recalculated');
+    assert.deepEqual(order(),['p1','p2']);
+    assert.ok(standings()[0].scoreTotalMicrounits>before[1].scoreTotalMicrounits);
+    assert.equal((await refresh()).status,'current');
+    assert.equal(opened.db.prepare("SELECT COUNT(*) n FROM score_results WHERE event_id='e1' AND round_number=1").get().n,4);
+   }
    assert.equal(opened.db.prepare('SELECT COUNT(*) AS n FROM ocr_runs').get().n,0);
    assert.equal(opened.db.prepare('SELECT COUNT(*) AS n FROM provider_requests').get().n,0);
   },{teamScoreStatus:isBaseXp?'required':'optional',detailedReportStatus:isBaseXp?'optional':'required',primaryMetric:metric.id,firstGameScoreKind:metric.id,firstGameBattleMode:'Random Battle',secondParticipant:true});

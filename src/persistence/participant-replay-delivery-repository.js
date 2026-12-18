@@ -38,9 +38,13 @@ export function createParticipantReplayDeliveryRepository(db) {
   }
 
   function saveReceipt({ eventId, participantId, submissionId, requestSha256, receipt }) {
-    if (confirm.run(JSON.stringify(receipt), eventId, participantId, submissionId, requestSha256).changes !== 1) {
-      throw new Error('The upload receipt could not be recorded for the claimed submission.');
-    }
+    const serialized = JSON.stringify(receipt);
+    if (confirm.run(serialized, eventId, participantId, submissionId, requestSha256).changes === 1) return;
+    // Another connection may have reconciled the exact outcome while the
+    // original writer awaited the destination. Never replace its receipt.
+    const saved = find.get(eventId, participantId, submissionId);
+    if (saved && saved.request_sha256 === requestSha256 && saved.receipt_json === serialized) return;
+    throw new Error('The upload receipt could not be recorded for the claimed submission.');
   }
 
   // A recovery lookup must not claim a new ID or return the original payload.

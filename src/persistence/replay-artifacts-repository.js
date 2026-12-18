@@ -360,10 +360,11 @@ export function createReplayArtifactsRepository(opened) {
         mapName: metadata.mapName,
         battleMode: metadata.gameType,
       });
-      const recordAcceptanceFailure = (reasonCode, matchingGameCount) => {
+      const recordAcceptanceFailure = (reasonCode, matchingGameCount, conflict = null) => {
         const acceptanceAssessment = {
           status: 'review_required',
           reason_code: reasonCode,
+          ...(conflict ? { conflict } : {}),
           matching_game_count: matchingGameCount,
           checked_at: acceptedAt,
         };
@@ -387,6 +388,33 @@ export function createReplayArtifactsRepository(opened) {
       const identity = metadata.replayIdentity;
       const link = db.prepare('SELECT * FROM participant_game_accounts WHERE participant_id=? AND realm=? AND account_db_id=? AND revoked_at IS NULL').get(run.participant_id, identity?.realm ?? '', identity?.accountDbId ?? '');
       if (!link) throw new Error('Verified account link is no longer active.');
+      // A shared arena is a correlation signal. A competing occurrence or
+      // different battle measurements must be reviewed before deduplication.
+      if (metadata.arenaUniqueId != null) {
+        const conflicts = db.prepare(`
+          SELECT other.submission_id, a.game_id, prior.field_name
+          FROM submissions other
+          JOIN replay_artifacts art ON art.submission_id=other.submission_id
+          JOIN replay_parse_runs parsed ON parsed.replay_artifact_id=art.replay_artifact_id
+          LEFT JOIN submission_game_assignments a ON a.submission_id=other.submission_id
+          LEFT JOIN replay_field_candidates prior ON prior.replay_run_id=parsed.replay_run_id
+            AND prior.candidate_status='candidate' AND prior.field_name IN ('damage','kills','credits','freeXp','xp','result')
+          LEFT JOIN replay_field_candidates incoming ON incoming.replay_run_id=?
+            AND incoming.field_name=prior.field_name AND incoming.candidate_status='candidate'
+          WHERE other.event_id=? AND other.participant_id=? AND other.status='completed'
+            AND other.submission_id<>? AND json_extract(parsed.metadata_json,'$.arenaUniqueId')=?
+            AND ((a.game_id IS NOT NULL AND a.game_id<>?) OR
+              (incoming.normalized_value_json IS NOT NULL AND prior.normalized_value_json IS NOT NULL
+                AND json_extract(incoming.normalized_value_json,'$') IS NOT json_extract(prior.normalized_value_json,'$')))
+          ORDER BY other.submission_id,prior.field_name
+        `).all(replayRunId,run.event_id,run.participant_id,run.submission_id,metadata.arenaUniqueId,currentScheduleAssessment.matchedGameId);
+        if (conflicts.length) {
+          return recordAcceptanceFailure('same_battle_conflict',currentScheduleAssessment.matchingGameCount,{
+            submissionIds:[...new Set(conflicts.map(row=>row.submission_id))],
+            fields:[...new Set(conflicts.map(row=>row.game_id && row.game_id!==currentScheduleAssessment.matchedGameId ? 'occurrence' : row.field_name))]
+          });
+        }
+      }
       const duplicate = db.prepare("SELECT other.submission_id FROM replay_artifacts original JOIN replay_artifacts repeated ON (repeated.sha256=original.sha256 OR (? IS NOT NULL AND EXISTS (SELECT 1 FROM replay_parse_runs prior_run WHERE prior_run.replay_artifact_id=repeated.replay_artifact_id AND json_extract(prior_run.metadata_json,'$.arenaUniqueId')=?))) JOIN submissions other ON other.submission_id=repeated.submission_id WHERE original.replay_artifact_id=? AND other.event_id=? AND other.participant_id=? AND other.status='completed' AND other.submission_id!=? LIMIT 1").get(metadata.arenaUniqueId ?? null,metadata.arenaUniqueId ?? null,run.replay_artifact_id,run.event_id,run.participant_id,run.submission_id);
       if (duplicate) {
         const changed = db.prepare("UPDATE submissions SET status='cancelled',event_metadata_json=json_set(event_metadata_json,'$.duplicate_of_submission_id',?) WHERE submission_id=? AND status='review_required'").run(duplicate.submission_id,run.submission_id);

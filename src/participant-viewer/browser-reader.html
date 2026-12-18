@@ -34,6 +34,12 @@
   <section id="connected" hidden>
     <h2>Standings</h2><ul id="results"></ul>
     <button id="refresh">Refresh signed standings</button>
+    <details>
+      <summary>My recent submissions</summary>
+      <button id="recent">Load latest 10</button>
+      <p id="recent-status" role="status"></p>
+      <ul id="recent-list"></ul>
+    </details>
     <form id="receipt" hidden>
       <h2>Check a replay or score</h2>
       <label>Request reference<input id="reference" required minlength="16" maxlength="100" autocomplete="off"></label>
@@ -73,6 +79,20 @@
         <button>Send values for review</button>
       </form>
       <output id="manual-status"></output>
+    </details>
+    <details>
+      <summary>Correct my result</summary>
+      <form id="correction">
+        <label>Organizer submission ID<input id="correct-record" required maxlength="80"></label>
+        <label>Field<select id="correct-field">
+          <option value="damage">Damage</option><option value="kills">Kills</option>
+          <option value="credits">Credits</option><option value="xp">Base XP</option><option value="freeXp">Free XP</option>
+        </select></label>
+        <label>Correct value<input id="correct-value" type="number" min="0" step="1" required></label>
+        <label><input id="correct-confirm" type="checkbox" required> I checked this value against my battle results.</label>
+        <button>Save correction</button>
+        <output id="correct-status"></output>
+      </form>
     </details>
     <button id="leave">Disconnect</button>
   </section>

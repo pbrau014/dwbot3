@@ -10,7 +10,7 @@ import { renderAdminOcrEvidence } from './admin-ocr-evidence-view.js';
 import { renderAdminPythonLogCandidateReconciliation } from './admin-python-log-candidate-reconciliation-view.js';
 import { renderAdminManualClaimReview } from './admin-manual-claim-review-view.js';
 import { renderAdminAppealCases } from './admin-appeal-cases-view.js';
-import { adminCorrectionTargets } from './admin-correction-targets.js';
+import { adminCorrectionTargets, reviewedScoreMessage, showReviewedScoreAction } from './admin-correction-targets.js';
 import { renderAdminSubmissionSearch } from './admin-submission-search-view.js';
 import { renderAdminPersistenceHealth } from './admin-health-view.js';
 import { renderAdminParticipantActionHistory } from './admin-participant-action-history-view.js';
@@ -3594,6 +3594,7 @@ byId('admin-ocr-form').addEventListener('submit', async (event) => {
   selectedEvidenceContext.textContent = 'Loading evidence for submission ' + submissionId + '…';
   byId('admin-correction-form').reset();
   byId('admin-correction-panel').hidden = true;
+  byId('reviewed-score-action')?.remove();
   byId('log-result-approval')?.remove(); byId('log-assignment-replacement')?.remove();
   byId('organizer-log-review')?.remove();
   releaseAdminInputPreviews();
@@ -3898,6 +3899,7 @@ function renderOrganizerLogReview(evidence) {
 
 function populateAdminCorrectionTargets(evidence) {
   const panel = byId('admin-correction-panel');
+  showReviewedScoreAction(evidence.submission,panel,{requestJson,sessionToken});
   const select = byId('admin-correction-target');
   select.replaceChildren(new Option('Choose a reconciled field', ''));
   for (const target of adminCorrectionTargets(evidence)) select.add(new Option(target.label, target.value));
@@ -3969,7 +3971,7 @@ byId('admin-correction-form').addEventListener('submit', async (event) => {
     const result = await requestJson('/api/reconciled-records/' + encodeURIComponent(recordId) + '/fields/' + encodeURIComponent(fieldName) + '/corrections', {
       method: 'POST', body: JSON.stringify({ correctedValue, reason: byId('admin-correction-reason').value }),
     });
-    statusText('admin-correction-status', 'Correction ' + result.correctionId + ' recorded. The original image and replay evidence are preserved. The score is provisional until it is recalculated and published.');
+    statusText('admin-correction-status', 'Correction ' + result.correctionId + ' recorded. The original image and replay evidence are preserved. ' + reviewedScoreMessage(result.refresh?.status));
     byId('admin-correction-value').value = '';
     byId('admin-correction-reason').value = '';
     adminFormState.clean(byId('admin-correction-form'));

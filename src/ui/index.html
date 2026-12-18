@@ -340,7 +340,7 @@
             </section>
             <section id="admin-correction-panel" hidden aria-labelledby="admin-correction-title">
               <h4 id="admin-correction-title">Correct a reconciled field</h4>
-              <p class="help">Corrections are appended to the evidence history. A correction does not recalculate or republish a score. For an eligible round, use Events and rounds → scoring readiness → Calculate and save, then preview and confirm the tournament information refresh before treating updated standings as published.</p>
+              <p class="help">Corrections are appended to the evidence history. Saving an administrator correction also attempts to recalculate the assigned round. New scores queue updates for enabled publication channels. If the round is blocked, check scoring readiness in Events and rounds, then retry the reviewed round. Confirm delivery in publication status.</p>
               <form id="admin-correction-form" class="form-stack">
                 <label for="admin-correction-target">Reconciled field</label><select id="admin-correction-target" required></select>
                 <label for="admin-correction-value">Correct value (JSON)</label><input id="admin-correction-value" maxlength="8000" required aria-describedby="admin-correction-value-help">

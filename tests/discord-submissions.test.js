@@ -118,7 +118,7 @@ function makeReplayHandler(opened, overrides = {}) {
     maxReplayBytes: 1_000_000,
     ...overrides,
   });
-  return { handler, calls };
+  return { handler, calls, scoreCollectionService, replayBytes };
 }
 
 const interaction = () => ({
@@ -217,6 +217,34 @@ test('uncertain Discord attachment failure is recorded and the same interaction 
     assert.equal(opened.db.prepare('SELECT COUNT(*) AS count FROM submissions').get().count, 0);
   });
 });
+
+import { createDirectReplayIntake } from '../src/application/participant-replay-delivery.js';
+import { createHash as hashReplay } from 'node:crypto';
+
+for (const readerFirst of [true,false]) {
+  test('Discord and direct Reader converge with ' + (readerFirst ? 'Reader' : 'Discord') + ' first',async()=>{
+    await withDataDir(async opened=>{
+      const {handler,scoreCollectionService,replayBytes}=makeReplayHandler(opened);
+      const direct=createDirectReplayIntake({service:scoreCollectionService,submissions:opened.repositories.submissions});
+      const input={eventId:'e1',participantId:'p1',submissionId:'reader-cross-channel-01',gameId:null,
+        replay:{filename:'battle.wowsreplay',bytes:replayBytes,sha256:hashReplay('sha256').update(replayBytes).digest('hex')}};
+      const interaction={id:'discord-cross-channel-01',userId:'discord-p1',eventId:'e1',replayAttachment:{
+        url:'https://cdn.discordapp.com/attachments/synthetic/replay.wowsreplay?token=opaque',
+        filename:'discord.wowsreplay',contentType:'application/octet-stream',size:replayBytes.length}};
+      let watcherCalls=0;
+      const discord=()=>handler.handleScoreCollection(interaction,{onReplayAccepted:()=>watcherCalls++});
+      const first=readerFirst ? await direct.forwardReplay(input) : await discord();
+      const second=readerFirst ? await discord() : await direct.forwardReplay(input);
+      const id=readerFirst ? first.recordId : first.submissionId;
+      assert.ok(id);
+      assert.equal(readerFirst ? second.submissionId : second.recordId,id);
+      assert.equal((await discord()).submissionId,id);
+      assert.equal((await direct.reconcileReplay(input)).recordId,id);
+      assert.equal(watcherCalls,readerFirst ? 0 : 1);
+      assert.equal(opened.db.prepare('SELECT count(*) AS n FROM replay_artifacts').get().n,1);
+    });
+  });
+}
 
 test('Discord replay attachment stays local, uses private status, and remains idempotent', async () => {
   await withDataDir(async (opened) => {

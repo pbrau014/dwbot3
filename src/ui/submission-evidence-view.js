@@ -41,6 +41,16 @@ export function submissionEvidenceRows(evidence) {
     ['Participant', display(submission.participantId)],
     ['Received', display(submission.receivedAt)],
   ];
+  const assessment = submission.metadata?.automatic_acceptance_assessment;
+  if (assessment?.reason_code === 'same_battle_conflict') {
+    const fields = safeArray(assessment.conflict?.fields).filter(field =>
+      ['damage','kills','credits','freeXp','xp','result','occurrence'].includes(field));
+    const related = safeArray(assessment.conflict?.submissionIds).filter(id =>
+      typeof id === 'string' && /^[A-Za-z0-9_-]{1,100}$/.test(id)).slice(0,10);
+    rows.push(['Needs review', 'This battle differs from an accepted submission. Compare ' +
+      (fields.join(', ') || 'the evidence') + ' with ' + (related.join(', ') || 'the accepted result') +
+      ' before making a correction. The accepted score is unchanged.']);
+  }
   const duplicateReview = submission.metadata?.cross_participant_duplicate_review;
   if (duplicateReview?.status === 'needs_review' && duplicateReview.reason_code === 'replay_sha256_shared_across_participants') {
     const related = safeArray(duplicateReview.related_submissions).map((item) => item?.submissionId)

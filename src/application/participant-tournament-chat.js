@@ -175,22 +175,24 @@ export function createParticipantDiscordOperationsService(options) {
   return createOperations(options, false);
 }
 
-// Only these two operations are reachable via the authenticated Reader.
+// The Reader can look up requirements, submit typed claims and correct its own numeric fields.
 // Derive every identifier except the submission and retry key on the host.
-export function createReaderMetricOperations({opened,clock = () => new Date()}) {
-  const service = createOperations({opened,clock}, true);
-  return async ({eventCode,participantId,submissionId,retryKey,values}) => {
+export function createReaderMetricOperations({opened,correctionService,clock = () => new Date()}) {
+  const service = createOperations({opened,correctionService,clock}, true);
+  return async ({eventCode,participantId,submissionId,retryKey,values,correction}) => {
     const writing = values !== undefined;
-    const operationId = writing ? 'submit-manual-reward-values' : 'get-my-submission-status';
+    const operationId = correction ? 'correct-own-submission-field' : writing ? 'submit-manual-reward-values' : 'get-my-submission-status';
     const digest = createHash('sha256').update(JSON.stringify([eventCode,participantId,operationId,retryKey])).digest('hex');
     const createdAt = Date.now();
     const response = await service.dispatch({
       operationId, eventCode, participantId, requestId:'act_'+digest.slice(0,32), schemaVersion:1,
-      idempotencyKey:"reader_manual_"+digest, attempt:1, createdAt, expiresAt:createdAt+120000,
-      payload:writing ? {submissionId,values,sourceReviewAcknowledged:true,reason:'Participant confirmed the displayed battle measurements.'} : {submissionId}
+      idempotencyKey:(correction ? 'reader_correction_' : 'reader_manual_')+digest, attempt:1, createdAt, expiresAt:createdAt+120000,
+      payload:correction ? {submissionId,fieldName:correction.fieldName,correctedValue:correction.correctedValue,
+        reason:'Participant checked the corrected value against the battle results.'} : writing ? {submissionId,values,sourceReviewAcknowledged:true,reason:'Participant confirmed the displayed battle measurements.'} : {submissionId}
     });
     if (response.status !== 'completed') return null;
     const result = response.result;
+    if (correction) return {correctionRecorded:result.correctionRecorded === true};
     return writing ? {recorded:result.claimsRecorded,metrics:result.metricCodes} :
       {required:result.requiredManualMetrics,definitions:result.manualMetricDefinitions};
   };

@@ -70,7 +70,7 @@ export async function startParticipantReadOnlyGatewayServer({ gateway, host = '1
     const localOrigin = 'http://' + localHostHeader;
     const browser = ((request.method === 'GET' && ['/reader.js','/reader-log.js','/reader-package.js'].includes(request.url)) ||
       (request.headers['x-dwbot-reader'] === '1' &&
-      (['/v1/viewer-sessions','/v1/registration-requests','/v1/measurements','/v1/manual-metrics','/v1/receipt-status'].includes(request.url) ||
+      (['/v1/viewer-sessions','/v1/registration-requests','/v1/measurements','/v1/manual-metrics','/v1/receipt-status','/v1/corrections','/v1/my-submissions'].includes(request.url) ||
         /^\/v1\/events\/[A-Z0-9_-]+\/(screenshot-evidence|replay-submissions)$/.test(request.url)))) &&
       (origin === localOrigin || [...allowed].some(host => origin === 'https://' + host));
     if (origin && !browser) { send(response, 403, { error: 'browser_origin_not_allowed' }); return; }

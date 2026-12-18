@@ -306,6 +306,16 @@ export function createReplaySubmissionService({
           ownsTransaction = true;
           finishReplayStaging(opened.db, claim);
           assertCurrentAdmission();
+          const match = submissionRepository.reuseReplay({
+            eventId,participantId,gameId,sha256:replay.sha256,intakeSource,idempotencyKey
+          });
+          if (match) {
+            opened.db.exec('COMMIT');
+            ownsTransaction = false;
+            await discardStagedReplayArtifact(staged);
+            return {duplicate:true,submissionId:match.submissionId,status:match.status,
+              image:null,replay:null,eventMetadata:match.eventMetadata};
+          }
           submissionRepository.createReceived({ submissionId, eventId, participantId, idempotencyKey, receivedAt, eventMetadata: metadata, insideTransaction: true });
           const record = replayRepository.createArtifact({ artifact: staged.artifact });
           replayRepository.flagCrossParticipantDuplicate({ replayArtifactId: record.replayArtifactId, detectedAt: receivedAt, insideTransaction: true });

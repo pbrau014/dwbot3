@@ -780,6 +780,7 @@ export async function startLocalServer(options = {}) {
     auditRepository: apiServices.adminAuditHistory || opened.repositories.adminAudit,
     signer: participantSnapshotSigner,
     acceptReplaySubmission,
+    submissionHistory: opened.repositories.submissions,
     readReaderReceipt: ({eventId,eventCode,participantId,submissionId,requestSha256}) => {
       if (requestSha256) {
         const saved = opened.repositories.participantReplayDelivery.lookup({eventId,participantId,submissionId,requestSha256});
@@ -799,7 +800,7 @@ export async function startLocalServer(options = {}) {
       return {...receipt,submissionStatus:own.submissionStatus,scoreStatus:own.score.status,
         totalMicrounits:own.score.status === 'current' ? own.score.totalMicrounits : null};
     },
-    readerMetrics: PARTICIPANT_LIVE_GATEWAY_ENABLED ? createReaderMetricOperations({opened}) : null,
+    readerMetrics: PARTICIPANT_LIVE_GATEWAY_ENABLED ? createReaderMetricOperations({opened,correctionService:apiServices.corrections}) : null,
     acceptScreenshot: input => apiServices.screenshotEvidence.submit(input),
     readDiscordHistory: !discordEnabled ? null : async (eventId, eventCode) => {
       const { publicKeyPem, keyId } = await participantSnapshotSigner.getPublicKey();
@@ -3816,6 +3817,12 @@ if (publicationTargetMatch && request.method === 'GET') {
           })) : await apiServices.participantManualRewardClaimReview[readerOwner ? "reviewDirectManual" : "review"]({ claimId, decision: body.decision, reason: body.reason,
             sourceComparisonReviewed: body.sourceComparisonReviewed, actor: access.actor });
           if (!result) { sendJson(response, 404, { error: 'participant_reward_claim_not_found' }); return; }
+          if(readerOwner && result.reviewState==='accepted_for_score'){
+            const submissionId=localReader ? localReader.assignedSubmissionId :
+              opened.db.prepare('SELECT submission_id FROM participant_manual_metric_claims WHERE claim_id=?').get(claimId)?.submission_id;
+            const refresh=await roundCalculation.refreshReviewed({submissionId,actor:access.actor}).catch(()=>({status:'retry_required'}));
+            sendJson(response,200,{...result,refresh});return;
+          }
           sendJson(response, 200, result);
         } catch (error) { const result = routeError(error); sendJson(response, result.status, { error: result.error }); }
         return;
@@ -3912,6 +3919,30 @@ if (publicationTargetMatch && request.method === 'GET') {
         return;
       }
 
+      const reviewMatch = /^\/api\/submissions\/([A-Za-z0-9_-]{1,100})\/reviewed-score$/.exec(url.pathname);
+      if (reviewMatch && request.method === 'POST') {
+        const submissionId = reviewMatch[1];
+        const access = await resolveApiActor({options,request,expectedOrigin,sessionEstablished,sessionToken,
+          operation:'reconcile-python-log-candidate',details:{submissionId}});
+        if(access.error || !await authorizeLocalAdministrator(access.actor)){
+          sendJson(response,403,{error:'not_authorized'});return;
+        }
+        try {
+          if(request.headers['content-type']?.split(';')[0].trim()!=='application/json' || url.search){
+            sendJson(response,415,{error:'review_json_required'});return;
+          }
+          const body=await readJsonBody(request,16384);
+          if(!hasOnlyKeys(body,['confirmed','originalId','reviewedIds']) || body.confirmed!==true ||
+            ('reviewedIds' in body && (!body.originalId || !Array.isArray(body.reviewedIds) ||
+             body.reviewedIds.some(id=>typeof id!=='string'||!/^[A-Za-z0-9_-]{1,100}$/.test(id)))) ||
+            ('originalId' in body && (typeof body.originalId!=='string'||!/^[A-Za-z0-9_-]{1,100}$/.test(body.originalId)))) {
+            sendJson(response,400,{error:'invalid_review'});return;
+          }
+          sendJson(response,200,await roundCalculation.refreshReviewed({submissionId,actor:access.actor,originalId:body.originalId,reviewedIds:body.reviewedIds}));
+        } catch {sendJson(response,409,{error:'review_unavailable'});}
+        return;
+      }
+
       const organizerLogMatch = /^\/api\/submissions\/([A-Za-z0-9_-]{1,80})\/organizer-log-evidence$/.exec(url.pathname);
       if (organizerLogMatch && request.method === 'POST') {
         const submissionId = organizerLogMatch[1];
@@ -4005,7 +4036,10 @@ if (publicationTargetMatch && request.method === 'GET') {
           const result = await apiServices.corrections.applyCorrection({
             ...body, recordId: correctionMatch[1], fieldName: correctionMatch[2], actor: access.actor,
           });
-          sendJson(response, 200, result);
+          const refresh=access.actor.role==='administrator' && result.recordId
+            ? await roundCalculation.refreshReviewed({recordId:result.recordId,actor:access.actor}).catch(()=>({status:'retry_required'}))
+            : undefined;
+          sendJson(response, 200, refresh ? {...result,refresh} : result);
         } catch (error) {
           const result = routeError(error);
           sendJson(response, result.status, { error: result.error });

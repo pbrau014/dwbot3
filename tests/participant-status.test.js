@@ -454,7 +454,7 @@ test('direct manual values use signed-in ownership, current policy and one recei
       {id:'detailed_report',status:'optional'},{id:'credits_xp',status:'optional'},{id:'team_score',status:'optional'}]};
     const readerMetrics = createReaderMetricOperations({opened:{...opened,repositories:{...opened.repositories,
       eventConfigurations:{getLatest:()=>configured}}},clock:()=>new Date(now)});
-    const gateway = createParticipantReadOnlyGateway({eventsRepository:opened.repositories.events,readerMetrics,
+    const gateway = createParticipantReadOnlyGateway({eventsRepository:opened.repositories.events,readerMetrics,submissionHistory:opened.repositories.submissions,
       acceptReplaySubmission:()=>{},auditRepository:{append(){}},projection:{buildPreview:()=>({view:{}})},
       getRouteStatus:()=>({state:'ready',routeState:'ready'})});
     const server = await startParticipantReadOnlyGatewayServer({gateway});
@@ -467,7 +467,15 @@ test('direct manual values use signed-in ownership, current policy and one recei
       const send=(auth,extra={})=>fetch(server.baseUrl+'/v1/manual-metrics',{method:'POST',
         headers:{authorization:'Bearer '+auth,'content-type':'application/json'},
         body:JSON.stringify({eventCode:'SYN',submissionId:'submission_1',retryKey:'reader-manual-claims-01',...extra})});
-      assert.equal((await send(await login('p2'))).status,403);
+      const recent = (auth,extra={})=>fetch(server.baseUrl+'/v1/my-submissions',{method:'POST',
+        headers:{authorization:'Bearer '+auth,'content-type':'application/json'},
+        body:JSON.stringify({eventCode:'SYN',...extra})});
+      const other=await login('p2');
+      assert.equal((await send(other)).status,403);
+      assert.deepEqual(await (await recent(other)).json(),{items:[]});
+      assert.equal((await recent(other,{participantId:'p1'})).status,400);
+      assert.deepEqual(await (await recent(token)).json(),{items:[{submissionId:'submission_1',receivedAt:now,
+        submissionStatus:'completed',scoreStatus:'current',totalMicrounits:2500000}]});
       const manifest=await send(token);
       assert.equal(manifest.status,200);
       const {required,definitions}=await manifest.json();
@@ -511,5 +519,27 @@ test('direct manual values use signed-in ownership, current policy and one recei
         } else assert.equal((await review.reviewDirectManual(decision)).reviewState,'accepted_supplemental');
       }
     } finally { await server.close(); }
+  });
+});
+
+import { createCorrectionService } from '../src/application/corrections.js';
+
+test('direct numeric correction hides the stale score until a newer calculation is saved',async()=>{
+  await withFixture(async ({opened,published})=>{
+    const owner={eventCode:'SYN',eventId:'event',participantId:'p1',submissionId:'submission_1'};
+    const score=()=>opened.repositories.submissions.getParticipantStatus(owner).score;
+    assert.equal(score().totalMicrounits,2500000);
+    const correctionService=createCorrectionService({opened,reconciliationMethod:'record-specific',now:()=> '2026-11-09T16:32:00.000Z'});
+    const direct=createReaderMetricOperations({opened,correctionService});
+    const command={...owner,retryKey:'reader-correct-recalculation',correction:{fieldName:'damage',correctedValue:16000}};
+    assert.deepEqual(await direct(command),{correctionRecorded:true});
+    assert.equal(score().status,'needs_review');
+    assert.equal(score().totalMicrounits,null);
+    opened.db.prepare("INSERT INTO score_results (score_result_id,event_id,submission_id,record_id,rule_set_id,calculation_version,inputs_sha256,structured_result_json,score_total_microunits,calculated_at) VALUES ('score_2','event','submission_1','record_1','rules','synthetic-v1',?,'{}',3300000,?)").run('d'.repeat(64),'2026-11-09T16:33:00.000Z');
+    assert.deepEqual(await direct(command),{correctionRecorded:true});
+    assert.equal(score().status,'current');
+    assert.equal(score().totalMicrounits,3300000);
+    assert.equal(published.length,0);
+    assert.equal(opened.db.prepare('SELECT count(*) AS n FROM human_corrections').get().n,1);
   });
 });

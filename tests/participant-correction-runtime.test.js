@@ -117,3 +117,39 @@ test('interrupted correction receipt survives a newer result without reapplying 
     assert.deepEqual(discordCalls,[]);
   },{failFirstReceipt:true});
 });
+
+import { createReaderMetricOperations } from '../src/application/participant-tournament-chat.js';
+import { createParticipantReadOnlyGateway } from '../src/application/participant-read-only-gateway.js';
+
+test('direct Reader corrections enforce numeric ownership and recover after a lost receipt without Discord',async()=>{
+  await withFixture(async ({opened,discordCalls})=>{
+    opened.db.prepare("UPDATE participants SET discord_user_id='pilot:event:slot1' WHERE participant_id='p1'").run();
+    const correctionService=createCorrectionService({opened,reconciliationMethod:'record-specific',now:()=>now});
+    const gateway=createParticipantReadOnlyGateway({
+      eventsRepository:opened.repositories.events,readerMetrics:createReaderMetricOperations({opened,correctionService}),
+      acceptReplaySubmission:()=>{},auditRepository:{append(){}},projection:{buildPreview:()=>({view:{}})},
+      getRouteStatus:()=>({state:'ready',routeState:'ready'})
+    });
+    const login=async participantId=>{
+      const invite=await gateway.issueInvite({actor:{role:'administrator',identity:'owner'},eventId:'event',participantId});
+      return 'Bearer '+gateway.exchangeViewerCode({eventCode:'SYN',code:invite.code}).token;
+    };
+    const submit=(authorization,extra={})=>gateway.dispatch({method:'POST',pathname:'/v1/corrections',headers:{authorization},
+      body:{eventCode:'SYN',submissionId:'submission_1',fieldName:'damage',correctedValue:15000,
+        retryKey:'reader-correction-0001',confirmed:true,...extra}});
+    const auth=await login('p1');
+    for(const invalid of [{participantId:'p1'},{fieldName:'player'},{correctedValue:'15000'},{confirmed:false}])
+      assert.equal((await submit(auth,invalid)).status,400);
+    const lost=await submit(auth);
+    assert.ok(lost.status>=400);
+    assert.equal(opened.db.prepare('SELECT COUNT(*) AS n FROM human_corrections').get().n,1);
+    assert.equal((await submit(await login('p2'))).status,403);
+    assert.deepEqual((await submit(auth)).body,{correctionRecorded:true});
+    assert.equal((await submit(auth,{correctedValue:2})).status,403);
+    assert.equal(opened.db.prepare('SELECT COUNT(*) AS n FROM human_corrections').get().n,1);
+    assert.equal(opened.db.prepare("SELECT selected_value_json FROM reconciled_fields WHERE field_name='damage'").get().selected_value_json,'15000');
+    gateway.revokeViewerSession({authorization:auth});
+    assert.equal((await submit(auth)).status,401);
+    assert.equal(discordCalls.length,0);
+  },{failFirstReceipt:true});
+});

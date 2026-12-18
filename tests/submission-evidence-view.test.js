@@ -134,3 +134,12 @@ test('creates a plain-text evidence report from the authorized display fields wi
   assert.match(report, /SHA-256 d{64}/);
   assert.doesNotMatch(report, /storageKey|C:\\\\Users|api[_ -]?key|discord[_ -]?token/i);
 });
+
+test('review identifies competing battle fields and the accepted submission',()=>{
+  const rows=submissionEvidenceRows({format:'dwbot-submission-evidence',formatVersion:1,submission:{metadata:{automatic_acceptance_assessment:{
+    reason_code:'same_battle_conflict',conflict:{fields:['damage','private'],submissionIds:['prior-result']}
+  }}}});
+  const review=rows.find(([key])=>key==='Needs review')[1];
+  assert.match(review,/damage.*prior-result/);
+  assert.doesNotMatch(review,/private/);
+});

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -222,4 +223,76 @@ test('receipt recovery survives database reopen and isolates participants and ev
   assert.equal(reopened.readStatus({...key,participantId:'pilot-b'}),null);
   assert.deepEqual(reopened.readStatus(key),{status:'score_received',recordId:'score-1'});
   assert.equal(db.prepare('SELECT count(*) AS n FROM participant_replay_delivery').get().n,1);
+});
+
+test('two SQLite connections converge on the same receipt during retry and policy change', async t => {
+  const root = mkdtempSync(path.join(os.tmpdir(),'dwbot-delivery-race-'));
+  const filename = path.join(root,'delivery.sqlite');
+  const first = new DatabaseSync(filename);
+  first.exec(readFileSync(new URL('../src/persistence/migrations/0070_participant_replay_delivery.sql',import.meta.url),'utf8'));
+  const second = new DatabaseSync(filename);
+  t.after(()=>{second.close(); first.close(); rmSync(root,{recursive:true,force:true});});
+  const repo = createParticipantReplayDeliveryRepository(first);
+  const other = createParticipantReplayDeliveryRepository(second);
+  const request = (submissionId,kills=0) => ({
+    eventId:'event',eventCode:'SYN',participantId:'pilot',gameId:'game',submissionId,
+    readReplayPackage:()=>encodeReplaySubmissionPackage({gameId:'game',scoreMetrics:{kills},arenaId:'42'})
+  });
+  const stored = Promise.withResolvers();
+  const finish = Promise.withResolvers();
+  let forwards = 0;
+  const scoreRelay = {
+    async forwardScore({submissionId}) {
+      forwards++;
+      const receipt = {submissionId,recordId:'score-'+submissionId,status:'score_received',gameId:'game',scoreMetrics:{kills:0}};
+      if (submissionId==='overlapping-request') {
+        stored.resolve(receipt);
+        await finish.promise;
+      }
+      return receipt;
+    },
+    reconcileScore:()=>stored.promise
+  };
+  const accept = createParticipantReplayDelivery({repository:repo,scoreRelay,authorizeEvidence:()=>true});
+  const retry = createParticipantReplayDelivery({repository:other,scoreRelay,authorizeEvidence:()=>true});
+  const original = accept(request('overlapping-request'));
+  const receipt = await stored.promise;
+  assert.equal((await retry(request('overlapping-request',1))).status,409);
+  const recovered = await retry(request('overlapping-request'));
+  finish.resolve();
+  assert.deepEqual(recovered,{status:202,body:{...receipt,duplicate:true}});
+  assert.deepEqual(await original,{status:202,body:receipt});
+  assert.equal(forwards,1);
+  const key = {...request('overlapping-request'),requestSha256:first.prepare('SELECT request_sha256 FROM participant_replay_delivery').get().request_sha256};
+  assert.throws(()=>other.saveReceipt({...key,receipt:{...receipt,recordId:'different'}}));
+  assert.throws(()=>other.saveReceipt({...key,requestSha256:'0'.repeat(64),receipt}));
+  assert.deepEqual(repo.lookup(key).receipt,receipt);
+
+  const late = createParticipantReplayDelivery({repository:other,scoreRelay,authorizeEvidence:async()=>{
+    assert.equal((await accept(request('late-authorization'))).status,202);
+    return false;
+  }});
+  const outcome = await late(request('late-authorization'));
+  assert.equal(outcome.status,202);
+  assert.equal(outcome.body.duplicate,true);
+  assert.equal(forwards,2);
+  const pending = request('pending-reconciliation');
+  const digest = createHash('sha256').update(pending.readReplayPackage()).digest('hex');
+  const pendingKey = {...pending,requestSha256:digest};
+  repo.claim({...pendingKey,createdAt:new Date().toISOString()});
+  const settled = {...receipt,submissionId:pending.submissionId,recordId:'pending-record'};
+  const racing = createParticipantReplayDelivery({repository:other,authorizeEvidence:()=>true,scoreRelay:{
+    forwardScore:()=>assert.fail('Pending reconciliation must not forward a second score'),
+    reconcileScore:()=>{repo.saveReceipt({...pendingKey,receipt:settled});return null;}
+  }});
+  assert.deepEqual(await racing(pending),{status:202,body:{...settled,duplicate:true}});
+  const lost = request('timeout-after-commit');
+  const lateCommit = createParticipantReplayDelivery({repository:repo,authorizeEvidence:()=>true,scoreRelay:{
+    async forwardScore({submissionId}) {
+      other.saveReceipt({...lost,requestSha256:digest,receipt:{...receipt,submissionId,recordId:'timeout-record'}});
+      throw new Error('Synthetic timeout after another connection saved the receipt');
+    }
+  }});
+  assert.equal((await lateCommit(lost)).body.recordId,'timeout-record');
+  assert.equal(first.prepare('SELECT COUNT(*) AS n FROM participant_replay_delivery').get().n,4);
 });

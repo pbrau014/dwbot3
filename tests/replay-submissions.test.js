@@ -6,6 +6,10 @@ import { createRoundCalculationService } from '../src/application/round-calculat
 import { loadBundledShipCatalogs } from '../src/replay/bundled-ship-catalogs.js';
 import { createHash } from 'node:crypto';
 import test from 'node:test';
+import { existsSync } from 'node:fs';
+import { createServer } from 'node:http';
+import { promisify } from 'node:util';
+import { execFile } from 'node:child_process';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import os from 'node:os';
@@ -36,6 +40,66 @@ async function withSetup(fn, { consent = false } = {}) {
   try { await fn({ dataDir, opened }); }
   finally { opened.close(); await fs.rm(dataDir, { recursive: true, force: true }); }
 }
+
+const reviewBrowser=process.env.DWBOT_TEST_BROWSER || [
+  'C:/Program Files/Google/Chrome/Application/chrome.exe',
+  'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
+].find(existsSync);
+
+test('organizer browser confirms one of multiple originals through the local review endpoint',
+  {skip:reviewBrowser?false:'Set DWBOT_TEST_BROWSER to run Chromium'},async()=>withSetup(async({opened,dataDir})=>{
+  const metadata={automatic_acceptance_assessment:{reason_code:'same_battle_conflict',
+    conflict:{fields:['damage'],submissionIds:['first','second']}}};
+  for(const id of ['first','second','incoming']){
+    opened.db.prepare("INSERT INTO submissions(submission_id,event_id,participant_id,idempotency_key,status,received_at,event_metadata_json) VALUES(?,'e1','p1',?,?,?,?)")
+      .run(id,id,id==='incoming'?'review_required':'completed',new Date().toISOString(),JSON.stringify(id==='incoming'?metadata:{}));
+  }
+  const app=await startLocalServer({opened,dataDir,resolveLocalActor:async()=>({identity:'windows:'+os.userInfo().username,role:'administrator'})});
+  const headers={origin:app.origin,'content-type':'application/json'};
+  const calls=[];
+  const proxy=createServer(async(req,res)=>{
+    try{
+      if(req.url==='/'){
+        res.setHeader('Content-Type','text/html');
+        res.end(`<section id="panel"></section><script type="module">
+          import {showReviewedScoreAction} from '/assets/admin-correction-targets.js';
+          const requestJson=async(url,options)=>{const r=await fetch(url,options);if(!r.ok)throw Error();return r.json()};
+          const evidence=await requestJson('/api/submissions/incoming/evidence');
+          showReviewedScoreAction(evidence.submission,document.querySelector('#panel'),{sessionToken:true,requestJson});
+          const select=document.querySelector('select'),button=document.querySelector('button');
+          if(!button.disabled)throw Error();
+          select.value='second';select.dispatchEvent(new Event('change'));
+          window.confirm=()=>false;button.click();
+          window.confirm=()=>true;button.click();
+          if(!select.disabled||!button.disabled)throw Error();
+          document.body.dataset.clicked='yes';
+        </script>`);return;
+      }
+      if(!['/assets/admin-correction-targets.js','/api/submissions/incoming/evidence','/api/submissions/incoming/reviewed-score'].includes(req.url)){
+        res.writeHead(404).end();return;
+      }
+      let body='';
+      for await(const chunk of req)body+=chunk;
+      if(req.method==='POST')calls.push(JSON.parse(body));
+      const response=await fetch(app.origin+req.url,{method:req.method,headers,body:body||undefined});
+      res.writeHead(response.status,{'content-type':response.headers.get('content-type')}).end(await response.text());
+    }catch{res.writeHead(500).end();}
+  });
+  try{
+    const session=await fetch(app.origin+'/api/session',{method:'POST',headers,body:JSON.stringify({launchToken:app.launchToken})});
+    assert.equal(session.status,201);
+    headers['x-dwbot-session-token']=(await session.json()).sessionToken;
+    await new Promise(resolve=>proxy.listen(0,'127.0.0.1',resolve));
+    const {stdout}=await promisify(execFile)(reviewBrowser,['--headless','--disable-background-networking','--disable-extensions',
+      '--no-first-run','--disable-sync','--disable-gpu','--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1',
+      '--user-data-dir='+path.join(dataDir,'review-browser'),'--virtual-time-budget=5000','--dump-dom',
+      'http://127.0.0.1:'+proxy.address().port+'/'],{windowsHide:true,timeout:30000});
+    assert.deepEqual(calls,[{confirmed:true,originalId:'second',reviewedIds:['first','second']}]);
+    assert.match(stdout,/data-clicked="yes"/);
+    assert.match(stdout,/Original retained. Assign the retained submission/);
+    assert.deepEqual(opened.db.prepare("SELECT submission_id FROM submissions WHERE status='completed'").all().map(row=>row.submission_id),['second']);
+  }finally{proxy.close();await app.close();}
+}));
 
 function parserResult(overrides = {}) {
   return {
@@ -235,10 +299,13 @@ test('organizer HTTP import and approval satisfy required log evidence for a fre
       const post = (url, body, type) => fetch(url, { method: 'POST', body,
         headers: { origin: app.origin, 'x-dwbot-session-token': token, 'content-type': type } });
       const importLog = () => post(endpoint + '?' + query, log, 'application/octet-stream');
+      const refresh = (body={confirmed:true})=>post(endpoint.replace('organizer-log-evidence','reviewed-score'),JSON.stringify(body),'application/json');
       const administrator = actor;
       actor = { identity: 'synthetic-participant', role: 'participant' };
+      assert.equal((await refresh()).status,403);
       assert.equal((await importLog()).status, 403);
       actor = administrator;
+      assert.equal((await refresh({confirmed:true,eventId:'spoof'})).status,400);
       assert.equal((await importLog()).status, 415);
       const readerClaim = async arenaId => {
         const response = await deliver('reader-measurement-' + arenaId,{gameId:'log-game',scoreMetrics:{damage:37194},arenaId});
@@ -300,6 +367,8 @@ test('organizer HTTP import and approval satisfy required log evidence for a fre
       elements.find(element=>element.tag==='input').checked=true;
       await elements.find(element=>element.tag==='form').submit({preventDefault(){}});
       assert.equal(saved?.reviewState,'accepted_for_score');
+      assert.equal(saved.refresh.status,'blocked');
+      assert.deepEqual(await (await refresh()).json(),{status:'blocked'});
       assert.equal((await review.review(decisions[0])).reused,true);
       const [assignment] = opened.repositories.eventGames.getRoundEvidence({ eventId: 'e1', roundNumber: 1 }).assignments;
       assert.deepEqual(assignment.evidenceBlockers, []);
@@ -1039,6 +1108,7 @@ test('unavailable raw parser-output storage prevents an otherwise eligible repla
 for (const scenario of [
   {name:'selected occurrence mismatch', selected:'occurrence-other', assessed:'occurrence-match', reason:'selected_game_not_matched'},
   {name:'schedule identity changed since assessment', selected:null, assessed:'occurrence-other', reason:'scheduled_game_changed_before_acceptance'},
+  {name:'same arena conflicting measurement',selected:'occurrence-match',assessed:'occurrence-match',reason:'same_battle_conflict'},
   {name:'matching explicit occurrence', selected:'occurrence-match', assessed:'occurrence-match', reason:null},
   {name:'missing-original', selected:'occurrence-match', assessed:'occurrence-match', fault:'missing-original'},
   {name:'tampered-original', selected:'occurrence-match', assessed:'occurrence-match', fault:'tampered-original'},
@@ -1087,6 +1157,12 @@ for (const scenario of [
         const known=field==='damage';
         candidate.run('occurrence-'+field,runId,field,known?'0':null,known?'0':null,'synthetic.'+field,known?'candidate':'missing',time);
       }
+      if (scenario.reason==='same_battle_conflict') {
+        db.prepare("INSERT INTO submissions(submission_id,event_id,participant_id,idempotency_key,status,received_at,event_metadata_json) VALUES('prior-result','e1','p1','prior-key','completed',?,?)").run(time,JSON.stringify({intake_source:'discord'}));
+        db.prepare("INSERT INTO replay_artifacts(replay_artifact_id,submission_id,storage_key,sha256,media_type,byte_length,original_filename,created_at) VALUES('prior-art','prior-result','prior.wowsreplay',?,'application/x-world-of-warships-replay',10,'prior.wowsreplay',?)").run('7'.repeat(64),time);
+        db.prepare("INSERT INTO replay_parse_runs(replay_run_id,replay_artifact_id,parser_name,parser_version,status,started_at,finished_at,metadata_json) VALUES('prior-run','prior-art','synthetic','1','review_required',?,?,?)").run(time,time,JSON.stringify(metadata));
+        candidate.run('prior-damage','prior-run','damage','99','99','synthetic.damage','candidate',time);
+      }
       if (scenario.fault) {
         const originalPath=path.join(opened.artifactsPath,...originalKey.split('/'));
         const outputPath=path.join(opened.artifactsPath,...output.storageKey.split('/'));
@@ -1114,6 +1190,11 @@ for (const scenario of [
       if(scenario.reason) {
         assert.equal(result.status,'review_required');
         assert.equal(result.acceptanceReasonCode,scenario.reason);
+        if (scenario.reason==='same_battle_conflict') {
+          const saved=JSON.parse(db.prepare('SELECT event_metadata_json FROM submissions WHERE submission_id=?').get(submissionId).event_metadata_json);
+          assert.deepEqual(saved.automatic_acceptance_assessment.conflict,{fields:['damage'],submissionIds:['prior-result']});
+          assert.equal(db.prepare("SELECT status FROM submissions WHERE submission_id='prior-result'").get().status,'completed');
+        }
         const persisted=db.prepare('SELECT status,event_metadata_json FROM submissions WHERE submission_id=?').get(submissionId);
         assert.equal(persisted.status,'review_required');
         assert.equal(JSON.parse(persisted.event_metadata_json).automatic_acceptance_assessment.reason_code,scenario.reason);
@@ -1434,4 +1515,64 @@ test('selected replay game uses captured evidence policy for each intake channel
       assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(),[]);
     });
   }
+});
+
+for (const firstSource of ['participant_viewer','discord']) {
+  test('cross-channel replay reuses one artifact and durable receipt starting with ' + firstSource,async()=>{
+    await withSetup(async ({opened})=>{
+      const items=['personal_score','team_score','detailed_report','credits_xp','replay','python_log']
+        .map(id=>({id,status:id==='replay'?'required':'not_collected'}));
+      const configured={configuration:{rulePackage:{evidenceCollectionPolicy:{scope:'tournament_wide',items}}}};
+      const runtime={...opened,repositories:{...opened.repositories,eventConfigurations:{getLatest:()=>configured}}};
+      const service=createReplaySubmissionService({opened:runtime,parser,consentNoticeVersion:'notice-v1'});
+      const submit=(intakeSource,idempotencyKey,bytes=replayBytes())=>service.submitScoreCollection({
+        eventId:'e1',participantId:'p1',intakeSource,idempotencyKey,replay:{bytes,filename:intakeSource+'.wowsreplay'}
+      });
+      const secondSource=firstSource==='discord'?'participant_viewer':'discord';
+      const key=source=>source==='discord'?'discord:synthetic-interaction':'reader-replay:synthetic-request';
+      const original=await submit(firstSource,key(firstSource));
+      const scope={eventId:'e1',participantId:'p1',gameId:null,intakeSource:secondSource,
+        idempotencyKey:key(secondSource),sha256:createHash('sha256').update(replayBytes()).digest('hex')};
+      opened.db.exec('BEGIN IMMEDIATE');
+      try {
+        for(const changed of [{gameId:'other-game'},{eventId:'other-event'},{participantId:'other-player'}])
+          assert.equal(opened.repositories.submissions.reuseReplay({...scope,...changed}),null);
+      } finally { opened.db.exec('ROLLBACK'); }
+      const recovered=await submit(secondSource,key(secondSource));
+      assert.equal(recovered.submissionId,original.submissionId);
+      assert.equal(recovered.duplicate,true);
+      assert.equal((await submit(secondSource,key(secondSource))).submissionId,original.submissionId);
+      assert.equal(opened.repositories.submissions.findByIdempotencyKey({idempotencyKey:key(secondSource)}).submissionId,original.submissionId);
+      await assert.rejects(submit(secondSource,key(secondSource),replayBytes('changed')),/idempotency/i);
+      for(const table of ['submissions','replay_artifacts']) assert.equal(opened.db.prepare('SELECT COUNT(*) AS n FROM '+table).get().n,1);
+      assert.equal(opened.db.prepare('SELECT COUNT(*) AS n FROM replay_staging_claims').get().n,0);
+      assert.notEqual((await submit(secondSource,key(secondSource)+'-other',replayBytes('changed'))).submissionId,original.submissionId);
+    });
+  });
+}
+
+test('concurrent Discord and Reader uploads on separate connections claim one replay and parser run',async()=>{
+  await withSetup(async ({opened,dataDir})=>{
+    const second=openDatabase({dataDir});
+    try {
+      const eventConfigurations={getLatest:()=>({configuration:{rulePackage:{evidenceCollectionPolicy:{
+        scope:'tournament_wide',items:['personal_score','team_score','detailed_report','credits_xp','replay','python_log'].map(id=>({id,status:'optional'}))
+      }}}})};
+      const service=connection=>createReplaySubmissionService({
+        opened:{...connection,repositories:{...connection.repositories,eventConfigurations}},parser
+      });
+      const request=(intakeSource,idempotencyKey)=>({intakeSource,idempotencyKey,eventId:'e1',participantId:'p1',
+        replay:{bytes:replayBytes(),filename:'same.wowsreplay'}});
+      const inputs=[request('discord','discord:parallel'),request('participant_viewer','reader-replay:parallel')];
+      const results=await Promise.all([opened,second].map((db,i)=>service(db).submitScoreCollection(inputs[i])));
+      assert.equal(results[0].submissionId,results[1].submissionId);
+      assert.equal(results.filter(row=>row.duplicate).length,1);
+      for(const input of inputs) assert.equal(second.repositories.submissions.findByIdempotencyKey(input).submissionId,results[0].submissionId);
+      for(const table of ['submissions','replay_artifacts','replay_parse_runs']) {
+        assert.equal(opened.db.prepare('SELECT COUNT(*) AS n FROM '+table).get().n,1,table);
+      }
+      assert.equal(opened.db.prepare('SELECT COUNT(*) AS n FROM replay_staging_claims').get().n,0);
+      assert.deepEqual(opened.db.prepare('PRAGMA foreign_key_check').all(),[]);
+    } finally {second.close();}
+  });
 });

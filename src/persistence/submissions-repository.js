@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { FIELD_NAMES } from '../domain/field-candidate-parser.js';
 import { createTraceId, getCurrentTraceId } from '../context/trace-context.js';
 import { applyGatewayOutageDeadlineGrace } from '../domain/appeal-window.js';
@@ -155,14 +156,53 @@ export function createSubmissionsRepository(opened) {
     }) : null;
   }
 
+  // Keep the original submission key intact. Additional transport keys are
+  // stored as digests on that same submission, under the intake write lock.
+  const replayKeyPath = key => '$.replay_transport_keys.' + createHash('sha256').update(key).digest('hex');
   function findByIdempotencyKey({ idempotencyKey } = {}) {
-    const row = collectionIdempotencyStatement.get(requiredIdempotencyKey(idempotencyKey));
+    let row = collectionIdempotencyStatement.get(requiredIdempotencyKey(idempotencyKey));
+    if (!row && /^(?:discord|reader-replay|participant-viewer):/.test(idempotencyKey)) {
+      const aliases = db.prepare("SELECT idempotency_key FROM submissions WHERE json_extract(event_metadata_json,?) IN ('discord','participant_viewer') LIMIT 2")
+        .all(replayKeyPath(idempotencyKey));
+      if (aliases.length > 1) throw new Error('Ambiguous replay receipt key.');
+      if (aliases.length) row = collectionIdempotencyStatement.get(aliases[0].idempotency_key);
+    }
     return row ? Object.freeze({
       eventId: row.event_id, participantId: row.participant_id, submissionId: row.submission_id, status: row.status,
       imageSha256: row.image_sha256 ?? null, replaySha256: row.replay_sha256 ?? null,
       receivedAt: row.received_at,
       eventMetadata: JSON.parse(row.event_metadata_json),
     }) : null;
+  }
+
+  function reuseReplay({eventId,participantId,gameId,sha256,intakeSource,idempotencyKey}) {
+    if (!db.isTransaction) throw new Error('Replay reconciliation needs the admission transaction.');
+    if (!['participant_viewer','discord'].includes(intakeSource) ||
+        !/^(?:discord|reader-replay|participant-viewer):/.test(idempotencyKey)) return null;
+    const existing = findByIdempotencyKey({idempotencyKey});
+    if (existing) {
+      if (existing.eventId !== eventId || existing.participantId !== participantId ||
+          existing.replaySha256 !== sha256 || existing.imageSha256 || existing.eventMetadata?.battle_log_sha256 ||
+          (existing.eventMetadata?.occurrence_game_id ?? null) !== gameId)
+        throw new Error('Idempotency key was already used for different submission data.');
+      return existing;
+    }
+    const matches = db.prepare([
+      'SELECT s.submission_id FROM submissions s JOIN replay_artifacts r ON r.submission_id=s.submission_id',
+      "WHERE s.event_id=? AND s.participant_id=? AND r.sha256=? AND r.deletion_state='present'",
+      "AND json_extract(s.event_metadata_json,'$.intake_source') IN ('discord','participant_viewer')",
+      "AND json_extract(s.event_metadata_json,'$.occurrence_game_id') IS ?",
+      "AND json_extract(s.event_metadata_json,'$.source_types')='[\"local_replay\"]'",
+      "AND s.status IN ('received','queued','processing','review_required','completed') LIMIT 2"
+    ].join(' ')).all(eventId,participantId,sha256,gameId);
+    if (!matches.length) return null;
+    if (matches.length !== 1) throw new Error('Multiple matching replays need organizer review.');
+    const [match] = matches;
+    db.prepare('UPDATE submissions SET event_metadata_json=json_set(event_metadata_json,?,?) WHERE submission_id=?')
+      .run(replayKeyPath(idempotencyKey),intakeSource,match.submission_id);
+    const linked = findByIdempotencyKey({idempotencyKey});
+    if (linked?.submissionId !== match.submission_id) throw new Error('Replay receipt association failed.');
+    return linked;
   }
 
   /** @param {NewSubmission} input @returns {{ submissionId: string, status: 'received' }} */
@@ -326,6 +366,6 @@ export function createSubmissionsRepository(opened) {
         replay_sha256: metadata.replay_sha256 ?? null, battle_log_sha256: metadata.battle_log_sha256 ?? null }) });
   }
 
-  return Object.freeze({ getParticipantConsent, getEventMembership, findOriginalByIdempotencyKey, findByIdempotencyKey, createReceived,
+  return Object.freeze({ getParticipantConsent, getEventMembership, findOriginalByIdempotencyKey, findByIdempotencyKey, reuseReplay, createReceived,
     updateStatus, getParticipantStatus, listParticipantSubmissionIds, getLatestParticipantReceipt });
 }
