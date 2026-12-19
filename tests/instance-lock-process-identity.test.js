@@ -6,6 +6,18 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 
+test('delayed owner startup records process start within the installer identity tolerance', async t => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'dwbot-delayed-owner-'));
+  t.after(() => fs.rm(root, {recursive:true, force:true}));
+  const started = Date.now() - process.uptime() * 1000;
+  await new Promise(resolve => setTimeout(resolve, 2300));
+  const lock = locks.acquireInstanceLock(root);
+  try {
+    const record = JSON.parse(await fs.readFile(lock.lockPath, 'utf8'));
+    assert.ok(Math.abs(Date.parse(record.startedAt) - started) <= 2000);
+  } finally { lock.release(); }
+});
+
 test('a reused Windows PID belonging to another application does not keep a stale DWBOT lock active', () => {
   assert.equal(typeof locks.isInstanceProcessRunning, 'function');
   const record = { pid: 19116, startedAt: '2026-11-14T06:13:36.121Z' };

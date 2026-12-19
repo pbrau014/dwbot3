@@ -68,7 +68,8 @@ export function acquireInstanceLock(dataDir, { ownerBuild } = {}) {
   const lockPath = path.join(runDirectory, 'dwbot-instance.json');
   const instanceId = randomUUID();
   const activationSecret = randomBytes(32).toString('hex');
-  const record = JSON.stringify({ pid: process.pid, executablePath: process.execPath, instanceId, activationSecret, ownerBuild, startedAt: new Date().toISOString() });
+  // The installer compares this with the operating system's process start time.
+  const record = JSON.stringify({ pid: process.pid, executablePath: process.execPath, instanceId, activationSecret, ownerBuild, startedAt: new Date(currentProcessStartedAt).toISOString() });
 
   for (let attempt = 0; attempt < 2; attempt += 1) {
     try {
