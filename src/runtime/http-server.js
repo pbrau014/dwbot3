@@ -895,7 +895,8 @@ export async function startLocalServer(options = {}) {
     return savePilotWorkspace({ guildId: w.guildId, ownerUserId: w.ownerDiscordUserId, categoryName: w.categoryName,
       administratorRoleIds: w.roles.filter(r => r.kind === 'administrator').map(r => r.roleId),
       participantRoleIds: w.roles.filter(r => r.kind === 'participant').map(r => r.roleId),
-      includeReplayIntake: Boolean(w.channels['replay-intake']), enableReplayRelay: w.replayRelayEnabled,
+      // Repair missing private intake mappings independently of outbound forwarding.
+      includeReplayIntake: true, enableReplayRelay: w.replayRelayEnabled,
       enableParticipantCommands: w.participantCommandsEnabled }, actor);
   }
   async function savePilotWorkspace(body, actor) {

@@ -903,6 +903,19 @@ test('first-run administrator explicitly enables Discord participant commands an
       channel: { purpose: 'tournament-information', channelId: '72345678901234567', name: 'tournament-information', visibility: 'public' },
     });
     assert.equal(calls.length, 1, 'loading the saved channel must not make another Discord request');
+    // Legacy workspaces can lack the mandatory private intake mapping.
+    opened.db.prepare("DELETE FROM discord_workspace_channels WHERE workspace_id = ? AND purpose = 'replay-intake'")
+      .run('dwspace_' + body.guildId);
+    const repair = await fetch(app.origin + '/api/admin/repair', {
+      method: 'POST', headers: headers(app, sessionToken), body: JSON.stringify({ target: body.guildId }),
+    });
+    assert.equal(repair.status, 200);
+    assert.equal(calls[1].includeReplayIntake, true);
+    assert.equal(calls[1].enableReplayRelay, false);
+    assert.equal(calls[1].enableParticipantCommands, true);
+    const saved = opened.repositories.discordWorkspaces.getForGuild({ guildId: body.guildId });
+    assert.equal(saved.channels['replay-intake'].visibility, 'private');
+    assert.equal(saved.replayRelayEnabled, false);
   }, scopedActor, { provisionDiscordWorkspace });
 });
 
