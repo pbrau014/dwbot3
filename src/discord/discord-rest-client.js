@@ -567,8 +567,8 @@ export function createDiscordRestClient({ botToken, fetchImpl = globalThis.fetch
         ] },
         { name: 'image', description: 'Attach the screenshot from the game.', type: 11, required: true },
         { name: 'private_evidence_acknowledged', description: 'Confirm this image is stored privately for event review, without OCR.', type: 5, required: true },
-        { name: 'game_id', description: 'Scheduled game ID when this event uses per-game evidence rules.', type: 3, required: false, min_length: 1, max_length: 80 },
-        { name: 'submission_id', description: 'Your related result submission when attaching to a scheduled game.', type: 3, required: false, min_length: 1, max_length: 100 },
+        { name: 'game_id', description: 'For per-game evidence, use the ID from /schedule and include submission_id.', type: 3, required: false, min_length: 1, max_length: 80 },
+        { name: 'submission_id', description: 'Required with game_id. Use your matching replay ID from /my-submissions or the Reader receipt.', type: 3, required: false, min_length: 1, max_length: 100 },
       ] };
     const existing = await request('GET', collection);
     const match = Array.isArray(existing) ? existing.find((item) => item?.name === command.name && item?.type === command.type) : null;

@@ -2,6 +2,15 @@
 
 This is a functional-completeness inventory. The original scan started at `07671d60ad1b504b63a6195628eb64bd08b61c04` with existing local edits. B15-specific findings and line references use candidate `42743c3346158981239fcd93b146abab16c87cc2` unless stated otherwise. The two organizer log resolutions were implemented locally on `codex/organizer-log-review`, bringing over the relevant candidate endpoints.
 
+## Current disposition
+
+Use the [master plan](docs/MASTER_PLAN.md#ordered-local-follow-up-and-traceability) for progress and candidate evidence. Historical closeouts below retain their original scope.
+
+- Measurement approval replaces original-file intake even for frozen evidence requirements. Historical log-only rows are informational. Do not restore legacy approvals.
+- Watcher registration, inbound webhook checks, legacy command reconciliation and appeal paging retain their existing implementations. Outbound forwarding stays on hold. Current command coverage and unverified equivalents are in the master plan.
+- Retain the reward helper as a test-only calculation. Its display value cannot enter scoring. Synthetic tools, placeholders, environment settings and dynamic modules have no new actionable defect from this follow-up.
+- Game constants, ship data and workbook fixtures are external prerequisites. Use authorized, exact-build game data (DWBOT_GAME_DATA_ROOT points to the parent of build directories) and the corrected workbook for validation. Do not package unlicensed data or infer that a clean machine has it.
+
 ## Current communication follow-up
 
 The earlier Batch 1 descriptions below are historical. The current Reader keeps python.log local and sends confirmed, allowed measurements only. Neither local prefill nor a retry authorizes sending original logs. Supplemental claims remain subject to organizer review. See [current implementation and remaining gates](docs/architecture/tunnel-communication/implementation.md).
@@ -50,7 +59,7 @@ The local Windows regression run completed with 196 passes, 13 existing skips, a
 
 ## Organizer flows
 
-- **Log import and approval · resolved locally.** The submission evidence view calls the organizer import and approval routes, renders the matched map, mode, time and score value, and requires an approval reason. Approval assigns the result to its game for recalculation.
+- **Log import and approval · resolved locally.** Historical Batch 1 behavior before measurement-only intake. The submission evidence view called the organizer import and approval routes, renders the matched map, mode, time and score value, and requires an approval reason. Approval assigns the result to its game for recalculation.
 - **Frozen log requirements.** The organizer reviews a structured measurement matched to the retained replay and frozen game. Scoring verifies the approved receipt. The original log stays on the participant device.
 - **Appeal pagination resolved locally.** The 100-row limit is per page. The organizer uses the last appeal ID as the next cursor and retains earlier cursors for back navigation. See tests/participant-appeal-cases-repository.test.js.
 
@@ -72,7 +81,7 @@ Compared registered definitions in `src/discord/discord-rest-client.js` with dis
 
 ## Placeholders, empty handlers, and unwired code
 
-- **Unreferenced reward helper.** `src/domain/reward-breakdown.js:34` exports `deriveReceivedForBattleDisplayCandidate`. The filename and export have no active caller in `src`, `scripts`, or `tests`. Verify whether the intended reward display should use it before assigning implementation work.
+- **Unreferenced reward helper.** `src/domain/reward-breakdown.js:34` exports `deriveReceivedForBattleDisplayCandidate`. No runtime caller. tests/local-reconciliation.test.js covers incomplete modifiers, mismatched battles and display-only calculations.
 - **Log review utility updated.** scripts/check-log-only-review.mjs now runs isolated receipt and parser suites.
 - **Synthetic tools.** The earlier fixed Python executable path has been removed from both pilot scripts.
 - **Marker and fixture triage.** No actionable `TODO`, `FIXME`, `XXX`, `NotImplementedError`, or Python `pass` was established in active application handlers. `scripts/run-offline-tests.ps1:30` contains a diagnostic reminder. Browser input placeholders, optional callback defaults, ignored cleanup failures, and synthetic Discord IDs in tests or pilot helpers were present. No production handler was found using a fixture identity. `src/runtime/public-feed-server.js` is an explicit feature hold with test coverage. The runtime feature state also records deliberate holds for replay score extraction and screenshot OCR.

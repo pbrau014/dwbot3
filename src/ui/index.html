@@ -15,7 +15,7 @@
     <a class="brand" href="/" aria-label="DWBOT3 home"><span class="brand-mark">D</span><span><strong>DWBOT3</strong><small>Local tournament control</small></span></a>
     <div class="connection" id="connection-status" role="status" aria-live="polite" aria-atomic="true">Connecting to DWBOT…</div>
   </header>
-  <div class="beta-route-banner" role="note"><strong>DWBOT Beta · Available:</strong> pilot organizer setup, Discord participant actions, event and roster management, evidence review, scoring, appeals, closeout, local backups, publication, signed participant updates, and an optional read-only live viewer gateway. Live access requires explicit route setup and external reachability checks. Features outside this milestone are hidden or marked <strong>Not available in this beta</strong>.</div>
+  <div class="beta-route-banner" role="note"><strong>DWBOT Beta · Available:</strong> pilot organizer setup, Discord and Direct Reader submissions, event and roster management, evidence review, scoring, appeals, closeout, local backups, publication, signed participant updates, and a participant gateway with read-only standings and separate submission controls. Live access requires explicit route setup and external reachability checks. Features outside this milestone are hidden or marked <strong>Not available in this beta</strong>.</div>
   <div id="simulation-mode-banner" class="simulation-mode-banner" role="status" hidden><strong>Simulation mode.</strong> Changes are stored in temporary data. Live Discord connections and external update checks are disabled.</div>
   <main id="main-content" class="shell" tabindex="-1">
     <section id="pilot-setup-view" class="view pilot-page" aria-label="Pilot setup"><p role="status">Opening Pilot setup…</p></section>
@@ -29,7 +29,7 @@
           <div id="setup-questions" class="setup-questions"></div>
           <section id="setup-route-migration" class="status-box setup-route-migration" hidden aria-labelledby="setup-route-migration-title">
             <h3 id="setup-route-migration-title">Review the saved participant update route</h3>
-            <p id="setup-route-migration-detail" class="help">This saved setup includes a retired participant-update choice. DWBOT will use a supported read-only gateway or signed updates for this setup.</p>
+            <p id="setup-route-migration-detail" class="help">This saved setup includes a retired participant-update choice. DWBOT will use a verified participant gateway or signed updates for this setup.</p>
             <div id="setup-route-migration-reader-options">
               <fieldset>
                 <legend>Signed updates to prepare</legend>
@@ -85,6 +85,7 @@
             <div id="participant-gateway-route-controls" class="status-box participant-route-controls" aria-labelledby="participant-gateway-route-title" hidden>
               <h4 id="participant-gateway-route-title">Participant live-view connection</h4>
               <button type="button" class="button secondary" id="review-reader-requests">Reader link and registration requests</button>
+              <p class="help">Requests expire after 30 minutes, even across a restart. Verify the player privately before approving a match. Send the one-use invitation only to that player.</p>
               <p id="reader-request-status" role="status"></p>
               <div id="reader-request-list"></div>
               <p class="help">Choose a route in the questionnaire. Tailscale Funnel avoids router changes and participants need no account; Cloudflare named Tunnel needs an account and an already-owned domain. The selected choice shows ordered setup steps and official links. If you need an account, login, domain, or network change, save the questionnaire, complete that work with the provider or network owner, then return and resume. DWBOT does not create accounts, accept terms, collect provider secrets, or change router settings.</p>
@@ -356,7 +357,7 @@
           </div>
           <form id="publication-form" class="form-stack">
             <h3 id="publication-title" tabindex="-1">Publish tournament updates</h3>
-            <p class="help"><strong>Discord remains the participant communication and submission channel.</strong> The owner’s local SQLite data remains authoritative. Participants use private DWBOT commands and can view approved event information through a verified read-only gateway or signed updates shared in Discord.</p>
+            <p class="help"><strong>Publish through the channels enabled for this event.</strong> Discord uses private commands and approved public updates. Direct uses the enrolled Reader for signed standings and permitted submissions. Hybrid supports both. Offline keeps results on this computer until you reconnect and review pending delivery. The local organizer database remains authoritative.</p>
             <label hidden for="publication-event">Event</label>
             <select hidden id="publication-event" required disabled><option value="">Load events first</option></select>
             <p id="publication-status" class="help" role="status" aria-live="polite">Load the selected event’s destinations to see the current publication setting.</p>

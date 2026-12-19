@@ -21,6 +21,16 @@ test('plaintext backup bundle verifies and restores into a new profile', async (
     const restoredDb=openDatabase({dataDir:restored.targetDataDir});
     try {assert.equal(restoredDb.db.prepare('SELECT value FROM backup_smoke').get().value,'synthetic backup value');}
     finally {restoredDb.close();}
+    // A historical bundle can reference excluded files even if they no longer exist.
+    const keys=['evidence/python.log.1','evidence/python_2.log.bak','evidence/python_3.log'];
+    const bundle=path.join(root,'backups','bundle');
+    for (const storageKey of keys) {
+      const artifacts=[{storageKey,fileName:'artifacts/'+storageKey,byteLength:1,sha256:'0'.repeat(64)}];
+      await fs.writeFile(path.join(bundle,'manifest.json'),JSON.stringify({...manifest,artifactCount:1,artifacts}));
+      await assert.rejects(readDataBackupManifest(bundle),/Legacy backup/);
+    }
+    const legacy=await restoreDataBackupBundle({bundlePath:bundle,targetDataDir:path.join(root,'legacy')});
+    await assert.rejects(fs.access(path.join(legacy.targetDataDir,'artifacts',keys.at(-1))),{code:'ENOENT'});
   } finally {opened.close();await fs.rm(root,{recursive:true,force:true});}
 });
 

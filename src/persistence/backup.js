@@ -33,7 +33,7 @@ function resolveStoragePath(root, storageKey) {
 
 function hash(bytes) { return createHash('sha256').update(bytes).digest('hex'); }
 
-const originalLog = key => /^(?:participant-logs|battle-logs)\/|\.log$/i.test(key);
+const originalLog = key => /^(?:participant-logs|battle-logs)\/|\.log$|(?:^|\/)python(?:_\d+)?\.log\./i.test(key);
 
 function addFileEntry(map, storageKey, sha256, byteLength = null) {
   if (originalLog(storageKey)) return;

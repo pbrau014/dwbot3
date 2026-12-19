@@ -587,6 +587,11 @@ export function createParticipantViewerGateway({ botToken, applicationId, guildI
               'Private screenshot evidence intake is not configured for this DWBOT installation. Contact the Tournament Administrator.' });
           return;
         }
+        if (option('game_id') && !option('submission_id')) {
+          await restClient.editViewerInteractionReply({applicationId, interactionToken:interaction.token,
+            content:'For per-game evidence, include game_id from /schedule and the matching submission_id from /my-submissions or your Reader receipt.'});
+          return;
+        }
         const result = await screenshotEvidenceHandler.handleScreenshotEvidence({
           id: interaction.id, userId, eventCode: option('event_code'), screenshotKind: option('screenshot_kind'),
           gameId: option('game_id') || null, relatedSubmissionId: option('submission_id') || null,
@@ -595,7 +600,7 @@ export function createParticipantViewerGateway({ botToken, applicationId, guildI
         await restClient.editViewerInteractionReply({ applicationId, interactionToken: interaction.token, content: screenshotEvidenceReply(result) });
       } catch (error) {
         await replyAfterCommandFailure(interaction, 'submit-screenshot', error,
-          'DWBOT could not accept this screenshot. Check the selected screen category, privacy acknowledgment, event code, and evidence instructions, then try again or contact the Tournament Administrator privately.');
+          'DWBOT could not accept this screenshot. Check the category, privacy acknowledgment and event code. Per-game evidence requires game_id from /schedule and the matching submission_id from /my-submissions or your Reader receipt. Contact the organizer privately if needed.');
       }
       return;
     }

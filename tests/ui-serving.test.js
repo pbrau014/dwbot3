@@ -87,7 +87,9 @@ test('serves only the packaged local interface and gives it a fragment-scoped la
     assert.match(html, /id="download-signed-viewer-update"/);
     assert.match(html, /id="copy-signed-viewer-update"/);
     assert.match(html, /public tournament-information channel/i);
-    assert.match(html, /Discord remains the participant communication and submission channel/);
+    assert.doesNotMatch(html, /Discord remains the participant communication and submission channel/);
+    assert.match(html,/Direct uses the enrolled Reader.*Hybrid supports both.*Offline keeps results/);
+    assert.match(html,/Requests expire after 30 minutes/);
     assert.doesNotMatch(html, /id="load-discord-information-channel"/);
     assert.match(html, /id="admin-reader-input-previews"/);
     assert.match(html, /id="saved-original-preview"/);

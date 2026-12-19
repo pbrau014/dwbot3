@@ -348,7 +348,7 @@ const QUESTIONNAIRE_BUNDLE_DEFINITIONS = Object.freeze([
   { id: 'registration', title: 'Registration and eligibility', help: 'Choose who can join, how requests are approved, and how teams and participant roles are managed.', intro: 'This section determines who may enter, how eligibility is handled, and how the organizer manages the roster.', screens: ['registration-eligibility'] },
   { id: 'scoring-prizes', title: 'Scoring, metrics, coefficients, and prizes', help: 'Set the tournament score inputs, event-night scoring choices, neutral coefficient starting values, equation pool schedule, and optional side prizes.', intro: 'Choose scoring metrics, required evidence and manual values, coefficient settings, prize pools, and optional awards. Coefficients begin at one and stay neutral until changed.', screens: ['scoring-prizes', 'scoring-side-prizes', 'scoring-coefficients-damage', 'scoring-coefficients-kills', 'scoring-coefficients-race', 'scoring-coefficients-grand', 'scoring-coefficients-classWeights'] },
   { id: 'evidence', title: 'Evidence and appeals', help: 'Choose which files and result screens are required, whether requirements apply tournament-wide or vary by occurrence, and how disputes are handled.', intro: 'Set what participants must submit for each applicable game or night, how missing evidence is handled, and how corrections or appeals reach the organizer.', screens: ['evidence-requirements-screenshots', 'evidence-requirements-files', 'evidence-incidents'] },
-  { id: 'communication', title: 'Discord and participant viewer', help: 'Choose Discord publication and either the signed-update route or optional live read-only gateway.', intro: 'DWBOT shares approved tournament information in Discord. The participant viewer can import signed updates or connect to an owner-configured read-only gateway after the organizer completes external route checks.', screens: ['discord-operations', 'streaming', 'publication', 'viewer-hosting', 'viewer-live-connection', 'viewer-direct-connection', 'viewer-direct-port-forward-steps', 'viewer-tunnel-connection', 'viewer-signed-updates'] },
+  { id: 'communication', title: 'Communication and Participant Reader', help: 'Review publication and Reader delivery settings for your communication mode.', intro: 'Standings are read-only. Participants may submit evidence separately when enabled. Verify the external route before inviting live Readers. Signed updates can also be imported locally.', screens: ['discord-operations', 'streaming', 'publication', 'viewer-hosting', 'viewer-live-connection', 'viewer-direct-connection', 'viewer-direct-port-forward-steps', 'viewer-tunnel-connection', 'viewer-signed-updates'] },
   { id: 'final-review', title: 'Review the proposed tournament', help: 'Review the event-specific rules and generated participant information before approving this draft.', screens: ['final-review'], last: true },
 ]);
 
@@ -645,8 +645,8 @@ export function renderQuestionnaireDerivedArtifacts(container, artifacts, catalo
       appendText(container, 'p', 'Signed update formats: ' + (formats.length ? formats.join(' · ') : 'No format selected.'), 'setup-guidance');
     }
     appendText(container, 'p', manifest.deliveryMethods?.includes('live_gateway')
-      ? 'Verify the read-only gateway before sending private, one-use invitations.'
-      : 'Review each signed update, then share it in the public tournament-information channel.', 'setup-guidance');
+      ? 'Verify the participant gateway before sending private, one-use invitations.'
+      : 'Review each signed update before sharing. Use the public tournament-information channel only when Discord publication is enabled.', 'setup-guidance');
   }
   appendText(container, 'p', reviewState?.status === 'approved_for_prerequisites'
     ? 'Continue with the required setup checks before publishing.'

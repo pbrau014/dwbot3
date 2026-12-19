@@ -965,7 +965,7 @@ test('Discord /submit-screenshot privately routes only the chosen screenshot evi
     } },
     WebSocketImpl: class FakeWebSocket {}, fetchImpl: async () => { throw new Error('not expected'); },
   });
-  await gateway.handleInteractionForDevelopment({ id: '42345678901234567', token: 'synthetic-interaction-token-long-enough', type: 2,
+  const interaction = { id: '42345678901234567', token: 'synthetic-interaction-token-long-enough', type: 2,
     application_id: '12345678901234567', guild_id: '22345678901234567', member: { user: { id: '52345678901234567' } },
     data: { name: 'submit-screenshot', options: [
       { name: 'event_code', value: 'YOLO' }, { name: 'screenshot_kind', value: 'credits_xp' },
@@ -975,7 +975,14 @@ test('Discord /submit-screenshot privately routes only the chosen screenshot evi
       'chosen-image': { id: 'chosen-image', url: 'https://cdn.discordapp.com/attachments/credits.png', filename: 'credits.png', content_type: 'image/png', size: 400 },
       'unselected': { id: 'unselected', url: 'https://cdn.discordapp.com/attachments/other', filename: 'other.png', content_type: 'image/png', size: 200 },
     } } },
-  });
+  };
+  await gateway.handleInteractionForDevelopment(interaction);
+  const incomplete = structuredClone(interaction);
+  incomplete.id='42345678901234568';
+  incomplete.data.options=incomplete.data.options.filter(item=>item.name!=='submission_id');
+  await gateway.handleInteractionForDevelopment(incomplete);
+  assert.equal(uploads.length,1);
+  assert.match(replies.at(-1)[1].content,/game_id from \/schedule.*submission_id from \/my-submissions/);
   assert.deepEqual(uploads[0], { id: '42345678901234567', userId: '52345678901234567', eventCode: 'YOLO',
     screenshotKind: 'credits_xp', gameId: 'game-4', relatedSubmissionId: 'submission-4', privacyAcknowledged: true,
     attachment: { id: 'chosen-image', url: 'https://cdn.discordapp.com/attachments/credits.png', filename: 'credits.png', contentType: 'image/png', size: 400 } });

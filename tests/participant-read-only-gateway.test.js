@@ -303,6 +303,42 @@ test('gateway consumes a one-use external-route check without exposing event dat
 
 
 
+test('pending registration survives restart without granting access, duplicating, or reviving a decision', async t => {
+  const db = new DatabaseSync(':memory:');
+  t.after(()=>db.close());
+  const open = () => fixture({registration:true,sessionStore:createParticipantSessionStore(db)});
+  const actor = {role:'administrator',identity:'owner'};
+  const register = (gateway,name='SyntheticPlayer') => gateway.dispatch({method:'POST',
+    pathname:'/v1/registration-requests',body:{eventCode:'YOLO-1',name,realm:'NA'}});
+  const first = open();
+  assert.equal((await register(first.gateway)).status,202);
+  const [{id}] = first.gateway.listRegistrations(actor);
+  first.gateway.close();
+  const second = open();
+  await register(second.gateway,'syntheticplayer');
+  assert.equal(second.gateway.getStatus().activeSessionCount,0);
+  assert.deepEqual(second.gateway.listRegistrations(actor).map(r=>r.id),[id]);
+  await assert.rejects(second.gateway.decideRegistration({role:'participant'},{id,participantId:null}));
+  await second.gateway.decideRegistration(actor,{id,participantId:null});
+  second.gateway.close();
+  const third = open();
+  assert.deepEqual(third.gateway.listRegistrations(actor),[]);
+  await register(third.gateway);
+  const [pending] = third.gateway.listRegistrations(actor);
+  third.gateway.close();
+  const restarted = open();
+  const invite = await restarted.gateway.decideRegistration(actor,{id:pending.id,participantId:'player-1'});
+  assert.equal(invite.eventCode,'YOLO-1');
+  restarted.gateway.close();
+  assert.deepEqual(open().gateway.listRegistrations(actor),[]);
+  assert.equal(open().gateway.getStatus().invitationCount,0);
+  const final = open();
+  await register(final.gateway);
+  final.advance(30*60_000);
+  assert.deepEqual(final.gateway.listRegistrations(actor),[]);
+  assert.deepEqual(open().gateway.listRegistrations(actor),[]);
+});
+
 test('an enrolled session survives gateway restart and revocation still holds', async () => {
   const db = new DatabaseSync(':memory:');
   try {

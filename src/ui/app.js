@@ -88,7 +88,7 @@ const userFacingError = (code, fallback = 'DWBOT could not complete that action.
   organizer_log_arena_unmatched: 'This log has no matching battle result for the retained replay.',
   organizer_log_policy_unavailable: 'The frozen game does not allow organizer log evidence.',
   organizer_log_metric_unsupported: 'Organizer log scoring supports Damage and Kills for this game.',
-  organizer_log_original_log_unavailable: 'The required original log is missing or no longer matches its receipt.',
+  organizer_log_original_log_unavailable: 'Original log review has retired. Use the Reader to confirm battle measurements.',
   organizer_log_claim_conflict: 'A participant claim differs from the log value. Resolve the conflicting claim before approving this receipt.',
   organizer_log_review_conflict: 'This submission or participant already has a conflicting result for the game. Reload the submission before retrying.',
   setup_credentials_unavailable: 'Windows Credential Manager is unavailable. DWBOT did not show or save a secret.',
@@ -1567,8 +1567,7 @@ byId('review-reader-requests')?.addEventListener('click', async () => {
       for (const c of item.candidates) select.add(new Option(c.displayName + (c.match ? ' (suggested)' : ''),c.participantId));
       if (!item.candidates.some(c => c.displayName.toLowerCase() === item.name.toLowerCase()))
         select.add(new Option('Add new participant for future rounds','@new'));
-      const matches = item.candidates.filter(c => c.match);
-      if (matches.length === 1) select.value = matches[0].participantId;
+      title.textContent += ' — Verify the player privately before selecting. A suggested name and realm do not prove identity.';
       row.append(title,select);
       for (const approve of [true,false]) {
         const button = document.createElement('button');
@@ -3712,15 +3711,15 @@ byId('admin-submission-hold-form').addEventListener('submit', async event => {
 byId('admin-ocr-form').addEventListener('submit', async (event) => {
   event.preventDefault();
   const submissionId = byId('admin-submission-id').value.trim();
-  if (!submissionId || submissionHoldBusy || !adminFormState.confirmDiscard(byId('admin-correction-form')) || !adminFormState.confirmDiscard(byId('admin-submission-hold-form')) || !['log-result-approval','log-assignment-replacement'].every(id => !byId(id) || adminFormState.confirmDiscard(byId(id)))) return;
+  if (!submissionId || submissionHoldBusy || !adminFormState.confirmDiscard(byId('admin-correction-form')) || !adminFormState.confirmDiscard(byId('admin-submission-hold-form'))) return;
   const loadVersion = ++submissionEvidenceLoadVersion;
   renderSubmissionPreservation();
   selectedEvidenceContext.textContent = 'Loading evidence for submission ' + submissionId + '…';
   byId('admin-correction-form').reset();
   byId('admin-correction-panel').hidden = true;
   byId('reviewed-score-action')?.remove();
-  byId('log-result-approval')?.remove(); byId('log-assignment-replacement')?.remove();
   byId('organizer-log-review')?.remove();
+  byId('legacy-log-notice')?.remove();
   releaseAdminInputPreviews();
   statusText('admin-reader-input-preview-status', 'No submission selected.');
   const target = byId('admin-ocr-evidence');
@@ -4032,52 +4031,13 @@ function populateAdminCorrectionTargets(evidence) {
   select.replaceChildren(new Option('Choose a reconciled field', ''));
   for (const target of adminCorrectionTargets(evidence)) select.add(new Option(target.label, target.value));
   panel.hidden = select.options.length < 2 || !sessionToken;
-  byId('log-result-approval')?.remove();
-  byId('log-assignment-replacement')?.remove();
-  const logRecord = evidence.reconciliations?.at(-1);
-  const liveReview = byId('admin-python-log-reconciliation-list');
-  if (logRecord?.method === 'log-only-human-review' && evidence.submission?.status === 'completed') {
-    const form=document.createElement('form');
-    form.id='log-assignment-replacement';
-    form.className='form-stack';
-    const previous=document.createElement('input');
-    previous.required=false;
-    previous.maxLength=80;
-    previous.placeholder='Previous submission ID (leave blank for first assignment)';
-    previous.setAttribute('aria-label','Currently assigned submission ID');
-    const reason=document.createElement('textarea');
-    reason.required=true;
-    reason.maxLength=500;
-    reason.setAttribute('aria-label','Reason for replacing the scoring assignment');
-    const submit=document.createElement('button');
-    submit.type='submit';
-    submit.textContent='Use this approved log for scoring';
-    const status=document.createElement('p');
-    status.setAttribute('role','status');
-    form.append(previous,reason,submit,status);
-    form.addEventListener('submit',async event=>{
-      event.preventDefault();
-      submit.disabled=true;
-      try {
-        await requestJson('/api/reconciled-records/'+encodeURIComponent(logRecord.recordId)+'/replace-log-assignment',{
-          method:'POST',body:JSON.stringify({previousSubmissionId:previous.value.trim()||null,reason:reason.value})});
-        adminFormState.clean(form);status.textContent='Scoring assignment saved and audited. Check round readiness before calculating.';
-      } catch(error){status.textContent=userFacingError(error.message,'The scoring assignment was not saved. Check the submission and administrator access, then retry.');submit.disabled=false;}
-    });
-    liveReview.after(form);
-  }
-  if (logRecord?.method === 'log-only-human-review' && evidence.submission?.status === 'review_required') {
-    const form=document.createElement('form'); form.id='log-result-approval'; form.className='form-stack';
-    const notice=document.createElement('p'); notice.textContent='Approve the log result after checking every required context field and source value. Approval does not assign a game, calculate a score, or publish it.';
-    const reason=document.createElement('textarea'); reason.required=true;reason.maxLength=500;reason.setAttribute('aria-label','Reason for final log result approval');
-    const submit=document.createElement('button');submit.type='submit';submit.textContent='Approve reviewed log result';
-    const status=document.createElement('p');status.setAttribute('role','status');
-    form.append(notice,reason,submit,status);
-    form.addEventListener('submit',async event=>{event.preventDefault();submit.disabled=true;
-      try{await requestJson('/api/reconciled-records/'+encodeURIComponent(logRecord.recordId)+'/approve-log-result',{method:'POST',body:JSON.stringify({reason:reason.value})});adminFormState.clean(form);status.textContent='Log result approved. Reload this submission to assign the reviewed log for scoring.';}
-      catch(error){status.textContent=userFacingError(error.message,'The log result was not approved. Check the required fields and administrator access, then retry.');submit.disabled=false;}
-    });
-    liveReview.after(form);
+  const review = byId('admin-python-log-reconciliation-list');
+  byId('legacy-log-notice')?.remove();
+  if (evidence.reconciliations?.at(-1)?.method === 'log-only-human-review') {
+    const notice = document.createElement('p');
+    notice.id = 'legacy-log-notice';
+    notice.textContent = 'Historical record only. Original log approval and reassignment have retired. For new evidence, use the Reader to submit battle measurements.';
+    review.after(notice);
   }
 }
 

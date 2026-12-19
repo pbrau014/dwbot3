@@ -1,6 +1,87 @@
 # DWBot3 | Completion and release plan
 
-**Current checkpoint — Step 5, local regression and release inputs.** Step 1 passed. Steps 2–4 have local evidence with remaining qualification noted below. All changes since 9f9fb95 are local until separately verified in CI. See build/receipts/verification-receipt-master-142.json for the local checkpoint and exact file inventory.
+**Step 8 reconciliation.** The candidate submitted for #144 is 8fc0b2b. Await owner notification. Later edits are local only. Earlier step statuses describe their original checkpoints (including build/receipts/verification-receipt-master-142.json). This section governs current coverage.
+
+### Ordered local follow-up and traceability
+
+Numbers in parentheses map the 20 conversation findings. Letters identify additional observations. For every change trace input, validation, persistence, review, scoring, delivery and recovery where applicable (7). Preserve historical policies and unrelated edits, keep policy commits separate (9), reserve CI for authorized checkpoints (10), retain the 26.15.0 release exception (16) and accepted substitutes, Tailscale preference, custom HTTPS support and provider holds (2,18).
+
+1. Preserve administrator choices for ties without installing a default metric chain (1).
+2. Retire original-log actions. Check extraction, rotated logs, relay, retries, diagnostics, exports, backup and restore. Permit necessary replays and images (3,4).
+3. Recover pending registrations without weakening organizer approval or confusing suggested names with identity. Check helper consent and restart recovery (5,6,E).
+4. Map all 19 commands, permissions, prerequisites and Direct/Offline equivalents. Separate positive scoring from screenshot rejection and clarify references (12,13,A,B).
+5. Classify 58 metrics by real source, mode, units, availability, boundaries, correction and publication. Distinguish modified workbook copies (17,C).
+6. Classify all questionnaire exceptions and trace settings beyond compilation into their consumers (20).
+7. Align setup, navigation, permissions and recovery text with actual modes (14).
+8. Resolve or explicitly classify every original inventory entry (11).
+9. Maintain one current status with evidence and remaining criteria. Preserve all 95 requirement identifiers and flag unavailable source material (8,15).
+10. Preserve sanitized, reproducible evidence by candidate. Separate installed UI, isolated services, live interactions, simulations, approved substitutes and subsequent recovery from initial failures (19,D,F,G,H).
+
+#### Command and channel coverage (P12.2)
+
+The following is a routing inventory, not a live pass list. Discord requires a configured guild and the listed service. Participant data requires an eligible linked player where applicable. Direct uses the enrolled participant session. Offline operations are local or deferred until approved synchronization. A dash means no exact equivalent established.
+
+| Discord command | Gate or purpose | Direct Reader | Offline organizer |
+|---|---|---|---|
+| /dwbot-health | Admin with database | — | Setup diagnostics |
+| /dwbot-view | Viewer codes | Request approval or private invite | Defer enrollment |
+| /reader-update | Signed updates | Refresh signed view | Export signed update |
+| /my-score | Score status | Score history | Local results |
+| /status | Live status | Current event view | Local event |
+| /receipt | Latest submission | Receipt lookup | Local review |
+| /my-submissions | Submission history | History pages | Submission records |
+| /my-appeals | Appeal history | Appeal messages | Case review |
+| /my-events | Linked events | Event-specific enrollment, no proven combined listing | Event list |
+| /report-values | Participant operations | Manual report | Organizer entry |
+| /correct-result | Participant operations | Review request, exact replacement parity unverified | Audited correction |
+| /support-request | Participant operations | Message or appeal | Local case |
+| /submit-result | Score collection | Battle report | Evidence review |
+| /submit-replay | Ready watcher | Confirmed replay upload | Local intake |
+| /match-status | Ready watcher | Receipt, no guaranteed watcher diagnostics | Watcher status |
+| /submit-screenshot | Private evidence handler | Required image only | Evidence review |
+| /standings | Published standings | Signed rankings | Local standings |
+| /event-status | Event status service | Event snapshot | Event controls |
+| /schedule | Schedule service | Published schedule | Schedule editor |
+
+#### Local disposition and evidence limits
+
+This table supplements the original trace rows. All local changes are based on 8fc0b2b, Windows, Node 26.15.0. Source tests exercise the current checkout. They do not qualify newly built binaries.
+
+| Priority and IDs | Local evidence and disposition | Remaining acceptance boundary |
+|---|---|---|
+| 1 · P3.2 | tournament-policy.js preserves validated organizer rules including an empty list. Explicit historical metric policies remain readable. local-reconciliation.test.js checks both policy inputs. | No new tie mechanism. No rewriting stored results. |
+| 2 · P6.2–6.6, P8.1 | Historical review is informational. Backup excludes log archives as well as original logs. reader-log-privacy and backup-plaintext tests exercise filtering, confirmation and restore. | No exhaustive claim across all diagnostics, retry, export or legacy database copies. |
+| 3 · P5.1, R05 | The SQLite session store retains pending requests for the original 30-minute window. Approval and decline remove them. Names and realms suggest candidates only. The gateway tests cover re-opening, deduplication, expiry and participant denial. | No invitations stored. Native folder denial and regrant were previously exercised on c584fdd. Long-running installed permission recovery remains separate. |
+| 4 · P12.2 | Private screenshot prompts identify the schedule and submission references. Missing submission ID with a game stops before the download handler. See participant-viewer-gateway-score.test.js and channel table. | No new external messages. Require a valid positive screenshot case before claiming that path. |
+| 5 · P3.3, V03 | local-reconciliation.test.js checks 58 IDs against saved policy, typed claims and automatic input. 2 automatic primaries (damage, kills), 17 manual primaries after review, 8 manual non-primary, 3 supplemental, 28 restricted/context. | Per-mode real evidence, units, correction and workbook comparisons remain partial. Preserve unavailable values, never substitute zero. |
+| 6 · V02, P4.1–6 | organizer-option-coverage.test.js covers 296 cases across 104 questions, 237 options and 31 screens. 246 save/reload/compile, 233 show an artifact difference, 90 visible questions reject invalid answers. Check timezone, published pages, public fields and training review flags explicitly. | No universal runtime claim. Of 27 unavailable choices, 11 discovery, 1 prizes, 13 public-view capabilities and 2 router choices. Two streaming choices hidden. Inactive cases include 3 season, 5 advancement, 7 side prizes, 5 Grand coefficients and 1 streaming. |
+| 7 · R04, V04 | Organizer publication and setup text distinguishes private submissions from read-only standings, offline delivery and optional Discord. ui-serving.test.js checks the served HTML. | Browser and installer walkthroughs remain distinct. |
+| 8 · R01 | INCOMPLETE_WORK.md records each category. Reward arithmetic is test-only with no score eligibility. Parser and workbook assets require external provisioning. | Preserve redistribution restrictions and exact-build provenance. |
+| 9 · R01, R15 | 86 requirement rows and 9 explicit historical batch labels. Preserve all previous source IDs. This section supersedes stale planning statuses, not historical results. | A missing original handoff cannot be reconstructed from IDs alone. |
+| 10 · R11, V06 | Use the sanitized record below and local test receipt. | Retest changed packaged surfaces before transferring acceptance to a later installer. |
+
+#### Reproduction record for the local follow-up
+
+Use Windows with normal unsynced temporary storage. A first run under OneDrive was correctly refused. The questionnaire check initially missed the public-view capability filter. It now checks both availability layers. All results below use the corrected checks. Suites overlap.
+
+- Node 26.15.0 primary selection, 527 passed, 10 skipped, zero failed. The skips cover six retired encrypted backups, one superseded review API and three season cases.
+- Additional diagnostics, support bundle, recovery, screenshot and role selection, 25 passed with zero failures.
+- Python 3.15.2 project virtual environment, 27 passed with zero failures. The receipt in build/receipts/verification-receipt-local-reconciliation-8fc0b2b.json holds SHA-256 file hashes. No external tests or packaging in this follow-up.
+
+```powershell
+node --test --test-concurrency=4 --test-reporter=spec tests/local-reconciliation.test.js tests/organizer-option-coverage.test.js tests/*questionnaire*.test.js tests/settings-deadline.test.js tests/*metric*.test.js tests/reader-log-privacy.test.js tests/*scoring*bound*.test.js tests/participant-viewer-gateway-score.test.js tests/participant-viewer-command-registration.test.js tests/discord-rest-client.test.js tests/discord-submissions.test.js tests/participant-read-only-gateway.test.js tests/backup*.test.js tests/evidence-retention*.test.js tests/ui-serving.test.js tests/participant-screenshot-evidence.test.js tests/*fixture*.test.js tests/*organizer-setup*.test.js tests/*communication*.test.js tests/*reader-match*.test.js tests/*pilot-setup*.test.js tests/*watcher*.test.js tests/*discord*intake*.test.js tests/*publication-credential*.test.js tests/*synchronization*.test.js tests/*reconciliation*.test.js tests/*reader*recovery*.test.js
+node --test --test-reporter=spec tests/participant-*diagnostic*.test.js tests/support-bundle.test.js tests/*offline*.test.js tests/*reader*confirmation*.test.js tests/*cross-channel*.test.js tests/*screenshot*.test.js tests/*role-access*.test.js
+python -B -m pytest -q --tb=short -p no:cacheprovider tests/contracts/python tests/python/test_replay_measurement_inventory.py tests/python/test_battle_log_candidates.py
+```
+
+#### Preserved Step 8 evidence for 8fc0b2b
+
+- Installed Windows VM checks used an isolated offline profile. The later mixed event used isolated services, two enrolled captains over Wi-Fi and cellular Funnel, and eight synthetic players. Thirty Reader reports and ten organizer timing inputs covered four nights. Do not infer that every step used a packaged GUI.
+- Excel 14 recalculated separate copies extended from nine rows to ten. All 40 original and 40 corrected scores matched to the microunit. The unmodified workbook was not tested for ten-player capacity. Both Readers matched both signed revisions. Live /my-score returned 19151.253505. /standings matched all ten totals, led by Fixture Blue 1 at 19210.230211.
+- Live /submit-screenshot rejected missing references. One related private attachment reached review and was deliberately rejected as unrelated evidence. It supplied no score. Earlier /receipt, /submit-replay and /match-status evidence remains attached to c584fdd.
+- The initial stale close failed correctly after review changed the source. Refresh, republication, close and archive succeeded, source and publication both at 141 with zero queued. The appeal deadline was simulated. Preserve both the initial failure and recovery.
+- Separate reconnect exercise used a simulated mode change with real database review and Discord delivery. Stale approval failed. Two worker passes sent once to the selected target and zero times to the excluded one. The test did not disconnect a physical cable. Retention, migration and delayed receipts were separate regressions. Lost-response retry returned one receipt but does not establish the cause of the earlier intermittent failure.
+- The owner accepted emulation and an automated operator journey. These do not establish physical Android support or unaided novice usability. Local supporting records are under build/receipts/Step8-8fc0b2b, Step8-8fc0b2b-live and Step8-8fc0b2b-final. Keep raw evidence private. This summary survives without the local directories.
 
 The organizer and participants should be able to run a single evening or four-night tournament across separate computers. Automate routine collection, validation, calculation and publication. Keep participant consent, disputed evidence, policy changes and offline publication under explicit human control.
 
@@ -27,7 +108,7 @@ Use the canonical checkout and active working branch. Inspect git status, all br
 
 ## 2. Reconcile scope and evidence
 
-Cover the organizer, Reader, helper and Discord in the same control inventory. Include /dwbot-health, /my-events, /my-submissions, /my-score, /my-appeals, /schedule, /status, /standings, /submit-result, /submit-replay, /submit-screenshot, /report-values, /correct-result, /reader-update and /support-request. Include /dwbot-view, /match-status and any other registered or conditional commands. Check handlers and advertised availability against configuration. Preserve the option to resume from the latest receipt. Correct related defects within scope, follow each effect upstream and downstream and add regression coverage.
+Cover the organizer, Reader, helper and Discord in the same control inventory. Include /dwbot-health, /my-events, /my-submissions, /my-score, /my-appeals, /schedule, /status, /standings, /submit-result, /submit-replay, /submit-screenshot, /report-values, /correct-result, /reader-update and /support-request. Include /dwbot-view, /match-status, /receipt, /event-status and any other registered or conditional commands. Check handlers and advertised availability against configuration. Preserve the option to resume from the latest receipt. Correct related defects within scope, follow each effect upstream and downstream and add regression coverage.
 
 
 For each control verify the handler, permissions, input, persistence and visible result in empty, loading, offline, error, retry and closed-event states. Preserve valid appeal windows.
@@ -51,7 +132,7 @@ For each control verify the handler, permissions, input, persistence and visible
 | ID | Coverage | Acceptance criterion | Status |
 |---|---|---|---|
 | R01 | Traceability | Map all source items, owner decisions, holds and prior findings to outcomes. Reconcile omissions and conflicts. | 65 source clauses matched · missing original handoff still unverified |
-| R15 | Plan persistence | Include this plan in the next authorized commit. Verify remote contents and recovery of links and evidence index from Git. | Pending Git authorization |
+| R15 | Plan persistence | Include this plan in the next authorized commit. Verify remote contents and recovery of links and evidence index from Git. | Plan tracked at 77e4031. Follow-up edits local. Verify remote recovery separately. |
 | V01 | Feature access | Inventory all intended features by role and entry point. Reach each through its normal UI and verify its result. | Local inventory · live coverage pending |
 | V02 | Option enforcement | Trace every option across 31 questionnaire sections and other settings through validation, save, reload, scope and downstream behavior. | 104 questions and 237 options. 246 of 296 cases saved, reloaded and compiled. 27 unavailable, 2 hidden, 21 outside active paths. 90 reachable questions rejected invalid answers. Runtime coverage partial. |
 
@@ -96,7 +177,7 @@ Test the 48-hour cleanup boundary through Nights 3 and 4, including retained mea
 | P6.1 | Keep processing per battle and after play. Separate MATCH_ENDED from FINAL_RESULTS_AVAILABLE. A battle-end log signal starts waiting. A results-received signal can trigger another check, but confirm results exist in the matched replay before treating them as final. | Bounded replay polling and late result handling passed locally. End signal alone never confirms results. |
 | P6.2 | Match the stable, non-empty replay to the battle. Retry bounded pending reads, handling a client restart, incomplete replay, late results, and rotated logs. Use the same game-mode-independent flow and record field availability by mode. Absence of final results can leave a partial result. | Watcher recovery passed locally. Installed restart and rotated-file monitoring remain to qualify. |
 | P6.3 | Use the December 13, 8:10 p.m. Sibir Clan Battle on Britain as the first real regression case. The replay header contains 14 participants. The matching record is in profile/python_1.log, with arena ID 2092681662513669. Its personal results show 61,718 damage and one ship sunk. The full scoreboard was not verified. | Real personal measurements verified · replay header still historical |
-| P6.4 | Reproduce both Reader failures separately. The current extractor requires the filename python.log. Presenting the rotated bytes in memory under that accepted name still returned no value for damage or kills. Trace the exact result-entry rejection and verify the fix against the known values and against a different arena in the same log. | Passed · both historical failures reproduced and current extractor verified |
+| P6.4 | Reproduce both Reader failures separately. The former extractor required the filename python.log. The local Reader now accepts python.log and numbered python_N.log copies. Presenting the rotated bytes in memory under that accepted name still returned no value for damage or kills. Trace the exact result-entry rejection and verify the fix against the known values and against a different arena in the same log. | Passed · both historical failures reproduced and current extractor verified |
 | P6.5 | Use a working build-compatible replay runtime to verify both teams’ rows. Inventory what is actually available across modes, including Training Room when a real fixture is available. Keep the earlier completed Brawl result as historical evidence. Use real opposing captain submissions to verify merge behavior. A single player's log fallback cannot establish a full scoreboard. | Corrected count for 31 inputs. 29 distinct completed battles (14 Brawl, 4 PvP, 11 Clan), one duplicate and one file without final results. No Training Room or real opposing perspective fixture. |
 | P6.6 | Read the replay and current or rotated logs locally. Keep only needed extracted fields for the planned submission. Label their origin and preserve missing values. Treat a local-only metric as local to that player. Keep OCR outside the extraction and evidence workflow. | Local-only extraction verified · physical client pending |
 
@@ -183,7 +264,7 @@ Test switching devices, clearing storage and moving from browser to helper acros
 
 | ID | Coverage | Acceptance criterion | Status |
 |---|---|---|---|
-| R05 | Participant usability | Observe a first-time participant joining, choosing a match, confirming evidence, checking receipt and recovering without coaching. | Local automated Chrome exercises enrollment to receipt. First-time participant observation pending. |
+| R05 | Participant usability | Observe a first-time participant joining, choosing a match, confirming evidence, checking receipt and recovering without coaching. | Local automated Chrome exercises enrollment to receipt. Owner accepted the automated substitute. No unaided human observation claimed. |
 | R08 | Discord resilience | Simulate rate limits, revoked credentials, lost permissions, deleted channels and reconnect. Verify actionable status, safe retries and single delivery. | Simulated 401, 403, 404, 429, interrupted delivery, receipt-only recovery and reconnect passed. Live authorization remains separate. |
 | V04 | Error recovery | Inventory user-facing errors across all steps. Verify clear corrective action, preserved work and safe retry or escalation for each. | Review |
 
@@ -211,7 +292,7 @@ Use isolated fixtures to verify participant and event boundaries for every expos
 | ID | Acceptance task | Status |
 |---|---|---|
 | P12.1 | Trace settings upstream to downstream, from setup through schedule, Reader requirements, validation, scorer, dispute, closeout, and publication. Verify older saved tournaments and the same scope and permissions on every consumer. | Local setup to scoring tests use frozen rosters, both match formats and typed receipts. Full release artifact verification pending. |
-| P12.2 | Reconcile Discord commands, including submit-replay and match-status. Review which commands to retain or adjust against the same event, match, evidence, and publication rules. Check command registration and live server behavior as a distinct authorized test. | 19 command registrations and handler references matched. Local gateway and readiness regressions exercised. Live registration pending. |
+| P12.2 | Reconcile Discord commands, including submit-replay and match-status. Review which commands to retain or adjust against the same event, match, evidence, and publication rules. Check command registration and live server behavior as a distinct authorized test. | 19 command registrations and handler references matched. Local gateway and readiness regressions exercised. See the channel inventory and Step 8 scope. Complete live registration on the changed build remains unverified. |
 | P12.3 | Start implementation verification with one actual completed match using a local test endpoint and Discord disconnected. Check what prefills, what can be corrected, the exact accepted payload, and that the source files are not included. Verify the workbook outputs and a complete evening closeout. | Passed locally. Ring Brawl, build 13699633. Four anonymous slots, one matching local measurement pair (19882 damage, 0 kills), duplicate retry, simulated +1 correction and evening closeout. Excel matched 8 of 8 stored values. Discord disconnected. |
 | P12.4 | Continue with late results, missing replay, log rotation, missing required metrics, zero, stale assignments, offline retry, receipt recovery, simultaneous corrections, evidence requests, resolving a dispute, overlapping events, and publication. Test representative battle modes and keep existing supported modes working. | Browser and helper lost-response recovery, correction, zero, pending replay, stale decisions and two screenshot scopes covered locally. |
 | P12.5 | Run the off-network Funnel check from a separate participant device and capture actual results. Verify push, reconnect and catch-up, audience isolation, and final publication. Record failures and pending checks accurately. | Review |
@@ -279,8 +360,8 @@ Run the following scenarios separately and link shared evidence. Before live tes
 
 | ID | Coverage | Acceptance criterion | Status |
 |---|---|---|---|
-| R11 | Offline tournament | Finish an entire disconnected tournament, reconnect, review queued items and synchronize only approved changes exactly once. | Planned |
-| V06 | Independent operation | Complete installation through final publication with standard user controls and guides, without developer intervention. | Planned |
+| R11 | Offline tournament | Finish an entire disconnected tournament, reconnect, review queued items and synchronize only approved changes exactly once. | Partial. Separate offline lifecycle and queue test, see evidence below. |
+| V06 | Independent operation | Complete installation through final publication with standard user controls and guides, without developer intervention. | Owner accepted substitute on 8fc0b2b. No independent operator claim. |
 
 ## 9. Release decision
 

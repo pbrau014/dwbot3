@@ -354,9 +354,14 @@ export function createParticipantReadOnlyGateway({ eventsRepository, participant
   }
 
   // Pending requests confer no rights. The organizer sends the invite privately.
-  const registrations = new Map();
+  const requests = sessionStore?.requests;
+  const registrations = requests?.load(clock()) ?? new Map();
+  function removeRequest(id) {
+    requests?.delete(id);
+    registrations.delete(id);
+  }
   function pruneRequests() {
-    for (const [id, entry] of registrations) if (!entry.busy && entry.expiresAt <= clock()) registrations.delete(id);
+    for (const [id, entry] of registrations) if (!entry.busy && entry.expiresAt <= clock()) removeRequest(id);
   }
   function register(body) {
     if (!body || Object.keys(body).sort().join(',') !== 'eventCode,name,realm' ||
@@ -369,8 +374,10 @@ export function createParticipantReadOnlyGateway({ eventsRepository, participant
     if (event && ![...registrations.values()].some(item => item.eventId === event.eventId &&
         item.name.toLowerCase() === body.name.toLowerCase() && item.realm === body.realm)) {
       const id = randomBytes(18).toString('hex');
-      registrations.set(id, {id, eventId:event.eventId, eventCode:event.eventCode, name:body.name,
-        realm:body.realm, expiresAt:clock() + 30 * 60_000});
+      const entry = {id, eventId:event.eventId, eventCode:event.eventCode, name:body.name,
+        realm:body.realm, expiresAt:clock() + 30 * 60_000};
+      requests?.add(entry);
+      registrations.set(id, entry);
     }
     return result(202, {status:'received'});
   }
@@ -391,7 +398,9 @@ export function createParticipantReadOnlyGateway({ eventsRepository, participant
     const request = listRegistrations(actor).find(item => item.id === id);
     const entry = registrations.get(id);
     if (!request || entry.busy) throw new Error('Request unavailable');
-    if (participantId === null) { registrations.delete(id); return {status:'declined'}; }
+    if (participantId === null) { removeRequest(id); return {status:'declined'}; }
+    const current = eventsRepository.findActiveEventByCode({eventCode:entry.eventCode});
+    if (current?.eventId !== entry.eventId) throw new Error('Request unavailable');
     const create = participantId === '@new' && typeof enrollReader === 'function';
     if (!create && !request.candidates.some(item => item.participantId === participantId)) throw new Error('Invalid participant');
     entry.busy = true;
@@ -403,7 +412,7 @@ export function createParticipantReadOnlyGateway({ eventsRepository, participant
           participantId:randomBytes(16).toString('hex'),joinedAt:new Date(clock()).toISOString()});
       }
       const invite = await issueInvite({actor,eventId:entry.eventId,participantId});
-      registrations.delete(id);
+      removeRequest(id);
       return invite;
     } finally { entry.busy = false; }
   }
