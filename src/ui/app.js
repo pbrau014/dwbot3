@@ -819,10 +819,15 @@ function adminGroup(panel, title, ...nodes) {
   const heading = document.createElement('h3'); heading.textContent = title;
   group.append(heading, ...nodes); panel.append(group); return group;
 }
-function adminLink(panel, text) {
+function adminLink(panel, text, target = null) {
   const button = document.createElement('button'); button.type = 'button';
   button.className = 'button secondary'; button.textContent = text;
-  button.addEventListener('click', () => { setAdminPanel(panel); byId('admin-tab-' + panel).focus(); });
+  button.addEventListener('click', () => {
+    setAdminPanel(panel);
+    if (!target) return byId('admin-tab-' + panel).focus();
+    target.focus({ preventScroll: true });
+    target.scrollIntoView({ block: 'center' });
+  });
   return button;
 }
 function adminLoadButton(label, getButton, status) {
@@ -890,6 +895,10 @@ adminGroup(adminEvidencePanel, 'Preservation and advanced corrections',
   byId('admin-submission-hold-form'), byId('admin-correction-panel'));
 byId('admin-ocr-evidence').after(adminLink('evidence', 'Preservation and advanced corrections'));
 const historyButton = byId('download-reader-history');
+const signedUpdatePanel = byId('download-signed-viewer-update').closest('.status-box');
+signedUpdatePanel.tabIndex = -1;
+signedUpdatePanel.before(adminLink('publication', 'Open signed updates in Publication & Archives', signedUpdatePanel));
+adminPublicationPanel.append(signedUpdatePanel);
 const recoveryStatus = document.createElement('p'); recoveryStatus.id = 'admin-reader-recovery-status'; recoveryStatus.setAttribute('role','status');
 adminGroup(adminPublicationPanel, 'Signed update recovery', historyButton, recoveryStatus);
 adminPublicationPanel.append(byId('download-participant-viewer-package').closest('.status-box'),
@@ -4280,15 +4289,40 @@ byId('confirm-offline-delivery')?.addEventListener('click', async () => {
   signedViewerUpdateBusy = true;
   updateSignedViewerUpdateControls();
   try {
-    const response = await fetch('/api/events/' + encodeURIComponent(saved.eventId) + '/participant-viewer-update', {
-      method: 'POST', headers: { 'content-type': 'application/json', 'x-dwbot-session-token': sessionToken },
-      body: JSON.stringify({ confirmDelivery: saved.hash }),
-    });
-    if (!response.ok || !(await response.json()).deliveredAt) throw new Error('Delivery unconfirmed');
-    offlineDownload = null;
-    statusText('signed-viewer-update-status', 'Offline distribution recorded for ' + saved.fileName + '.', 'success');
-  } catch {
-    statusText('signed-viewer-update-status', 'Could not confirm distribution. Check the event and session. If results changed, download and share a fresh full update.', 'error');
+    const token = sessionToken;
+    const current = () => saved === offlineDownload && token === sessionToken && saved.eventId === byId('publication-event').value;
+    // Repeating this exact hash returns the original receipt, even if the first reply was lost.
+    for (let attempt = 0; attempt < 2 && current(); attempt++) {
+      let response, receipt;
+      try {
+        response = await fetch('/api/events/' + encodeURIComponent(saved.eventId) + '/participant-viewer-update', {
+          method: 'POST', headers: { 'content-type': 'application/json', 'x-dwbot-session-token': token },
+          body: JSON.stringify({ confirmDelivery: saved.hash }), signal: AbortSignal.timeout(10000),
+        });
+        if (response.ok) receipt = await response.json();
+      } catch { /* A lost response leaves delivery uncertain. */ }
+      if (!current()) return;
+      if (receipt?.deliveredAt) {
+        offlineDownload = null;
+        statusText('signed-viewer-update-status', 'Offline distribution recorded for ' + saved.fileName + '.', 'success');
+        return;
+      }
+      if (response?.status === 409) {
+        offlineDownload = null;
+        statusText('signed-viewer-update-status', 'This update is no longer current. Download and distribute a fresh full update before confirming.', 'error');
+        return;
+      }
+      if (response && !response.ok && ![408, 500, 502, 503, 504].includes(response.status)) {
+        statusText('signed-viewer-update-status', 'Confirmation rejected (' + response.status + '). Check organizer access and Offline mode.', 'error');
+        return;
+      }
+      if (attempt === 0) {
+        statusText('signed-viewer-update-status', 'Checking the distribution receipt again…');
+        await new Promise(resolve => setTimeout(resolve, 500));
+      } else {
+        statusText('signed-viewer-update-status', 'Distribution unconfirmed (' + (response?.status ?? 'connection interrupted') + '). Retry confirmation with the same file.', 'error');
+      }
+    }
   } finally { signedViewerUpdateBusy = false; updateSignedViewerUpdateControls(); }
 });
 byId('download-reader-history')?.addEventListener('click', async () => {

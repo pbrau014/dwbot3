@@ -8,6 +8,7 @@
   "active_feature_branch": "feature/dwbot3-direct-comms",
   "agent_may_create_human_approval": false,
   "human_approvals": [
+    {"gate":"GATE_3_IMPLEMENTATION_AUTHORIZED","approved_by":"user","approved_at":"2026-12-19T06:00:51.3004925Z","scope":"Record approval and commit offline confirmation recovery and signed update navigation with both test files locally on codex/tunnel-communication-mode at 04c659b. Rebuild locally for VM retest.","note":"No push or workflow."},
     {"gate":"GATE_3_IMPLEMENTATION_AUTHORIZED","approved_by":"user","approved_at":"2026-12-19T05:41:47.8195055Z","scope":"Commit the seven verified offline publication, organizer and lifecycle test changes locally on codex/tunnel-communication-mode at 574f7d3. Rebuild the organizer and continue Step 8 in the Windows VM.","note":"Local only. No pushes or workflows."},
     {"gate":"GATE_3_IMPLEMENTATION_AUTHORIZED","approved_by":"user","approved_at":"2026-12-19T05:28:30.1500692Z","scope":"Record approval and commit the ReplayShark game asset readiness fix, setup guidance and regression locally on codex/tunnel-communication-mode at c584fdd. Rebuild the organizer and continue Step 8.","note":"Local only. No pushes or workflows."},
     {"gate":"GATE_3_IMPLEMENTATION_AUTHORIZED","approved_by":"user","approved_at":"2026-12-19T05:16:52.4571214Z","scope":"Record approval and commit the /receipt fallback and tests locally on codex/tunnel-communication-mode at e817473. Rebuild the organizer and continue Step 8.","note":"Local only. No pushes or workflows."},

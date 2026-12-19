@@ -374,12 +374,12 @@
           </form>
           <section class="status-box">
             <h4>Signed updates for Discord and Offline mode</h4><p class="help">Share the signed update in <code>#tournament-information</code> or distribute the full file offline. Participants import it using their event profile. Offline organizers must confirm distribution before closing, then share and confirm the closed update before archiving.</p>
-            <button type="button" id="confirm-offline-delivery" hidden>Confirm offline distribution</button>
             <label for="signed-update-base">Reader’s saved update sequence (leave blank for a full update)</label>
             <input id="signed-update-base" type="number" min="1" step="1">
             <div class="action-row"><button type="button" id="download-signed-viewer-update" class="button secondary" disabled>Download signed update file</button><button type="button" id="copy-signed-viewer-update" class="button secondary" disabled>Copy compact update text</button><button type="button" id="download-reader-history" class="button secondary" disabled>Download Discord recovery history</button></div>
             <label for="signed-viewer-update-text">Compact signed update text (available only when it fits within the safe message size)</label><textarea id="signed-viewer-update-text" rows="3" readonly aria-describedby="signed-viewer-update-status"></textarea><p id="signed-viewer-update-status" class="help" role="status" aria-live="polite">Select an active event to create a signed update.</p>
-</section>
+            <div class="action-row"><button type="button" class="button primary" id="confirm-offline-delivery" hidden>Confirm offline distribution</button></div>
+          </section>
           <div class="status-box">
             <h3 id="admin-appeal-cases-title" tabindex="-1">Appeals</h3>
             <p class="help">Review appeals submitted with <code>/support-request</code> in Discord. Confirm impartiality before issuing a final ruling, then record any correction through score review.</p>

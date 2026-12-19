@@ -5,6 +5,24 @@ import path from 'node:path';
 import fs from 'node:fs/promises';
 import { openDatabase } from '../src/persistence/database.js';
 import { startLocalServer } from '../src/runtime/http-server.js';
+import {runInNewContext} from 'node:vm';
+
+test('publication shortcut opens the panel before focusing and centering signed updates', async () => {
+  const script = await fs.readFile(new URL('../src/ui/app.js', import.meta.url), 'utf8');
+  const actions = [];
+  const button = { addEventListener(_, fn) { this.click = fn; } };
+  const link = runInNewContext(script.slice(script.indexOf('function adminLink('),
+    script.indexOf('function adminLoadButton(')) + '\nadminLink', {
+    document: { createElement: () => button }, setAdminPanel: name => actions.push(name),
+  });
+  link('publication', 'Signed updates', {
+    focus: options => actions.push(options.preventScroll),
+    scrollIntoView: options => actions.push(options.block),
+  }).click();
+  assert.deepEqual(actions, ['publication', true, 'center']);
+  assert.match(script, /signedUpdatePanel\.tabIndex = -1/);
+  assert.match(script, /Open signed updates in Publication & Archives', signedUpdatePanel/);
+});
 
 test('serves only the packaged local interface and gives it a fragment-scoped launch token', async () => {
   const dataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'dwbot-ui-'));
@@ -110,6 +128,9 @@ test('serves only the packaged local interface and gives it a fragment-scoped la
     assert.match(script, /Package downloaded with the public event profile and verification key\. Share it through your approved tournament channel\./);
     assert.match(script, /participant-viewer-update/);
     assert.match(script, /signed-viewer-update-status/);
+    assert.match(script, /signedUpdatePanel\.before\(adminLink\('publication',/);
+    assert.match(script, /adminPublicationPanel\.append\(signedUpdatePanel\)/);
+    assert.match(html, /id="signed-viewer-update-status"[^<]*<\/p>\s*<div class="action-row"><button[^>]*id="confirm-offline-delivery" hidden>/);
     assert.doesNotMatch(script, /load-discord-information-channel/);
     assert.doesNotMatch(script, /api\/setup\/discord-information-channel/);
     assert.doesNotMatch(script, /Selected #tournament-information for this event/);

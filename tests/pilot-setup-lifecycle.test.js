@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import {runInNewContext} from 'node:vm';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -285,6 +286,38 @@ test('four-night Pilot preserves selected workbook inputs from settings through 
   } finally {opened.close();await fs.rm(dir,{recursive:true,force:true});}
 });
 
+async function exerciseConfirmation(saved, fetch, onWait = () => {}) {
+  const script = await fs.readFile(new URL('../src/ui/app.js', import.meta.url), 'utf8');
+  const start = script.indexOf("byId('confirm-offline-delivery')?.addEventListener");
+  const end = script.indexOf("byId('download-reader-history')?.addEventListener", start);
+  assert.ok(start >= 0 && end > start);
+  let click;
+  const field = {value:saved.eventId, addEventListener:(_,fn)=>{click=fn;}};
+  const context = {
+    offlineDownload:saved, signedViewerUpdateBusy:false, byId:()=>field, sessionToken:'synthetic',
+    window:{confirm:()=>true}, fetch, AbortSignal, updateSignedViewerUpdateControls(){},
+    statusText:(_,text)=>{context.message=text;}, setTimeout:resolve=>{onWait(field);resolve();},
+  };
+  runInNewContext(script.slice(start,end),context);
+  await click();
+  assert.equal(context.signedViewerUpdateBusy,false);
+  return context;
+}
+
+test('offline confirmation bounds retries and stops on rejection or event change',async()=>{
+  const saved={eventId:'sample',hash:'a'.repeat(64),fileName:'sample.json'};
+  for(const status of [403,409,503]){
+    let calls=0;
+    const result=await exerciseConfirmation(saved,async()=>{calls++;return new Response(null,{status});});
+    assert.equal(calls,status===503?2:1);
+    assert.equal(result.offlineDownload,status===409?null:saved);
+    assert.match(result.message,status===409?/no longer current/:new RegExp(String(status)));
+  }
+  let calls=0;
+  await exerciseConfirmation(saved,async()=>{calls++;throw new TypeError('offline');},field=>{field.value='other';});
+  assert.equal(calls,1);
+});
+
 test('offline final standings require confirmed full distribution before close and archive',async t=>{
   const dir=await fs.mkdtemp(path.join(os.tmpdir(),'synthetic-single-page-'));
   const opened=openDatabase({dataDir:dir});
@@ -345,9 +378,21 @@ test('offline final standings require confirmed full distribution before close a
       const confirm=confirmDelivery=>post(route,{confirmDelivery});
       assert.equal((await confirm('0'.repeat(64))).status,409);
       assert.equal((await (await transition('closed')).json()).error,'participant_hub_not_current');
-      const response=await confirm(first.sha256);
-      assert.equal(response.status,200);
-      const receipt=await response.json();
+      let receipt, calls=0;
+      const recovered=await exerciseConfirmation({eventId,hash:first.sha256,fileName:first.fileName},async(url,options)=>{
+        assert.equal(url,'/api/'+route);
+        assert.deepEqual(JSON.parse(options.body),{confirmDelivery:first.sha256});
+        const response=await confirm(first.sha256);
+        if(++calls===1){
+          receipt=await response.json();
+          throw new TypeError('response lost after commit');
+        }
+        return response;
+      });
+      assert.equal(calls,2);
+      assert.equal(recovered.offlineDownload,null);
+      assert.match(recovered.message,/distribution recorded/);
+      assert.equal(opened.db.prepare("SELECT COUNT(*) AS n FROM admin_audit_events WHERE action='participant.viewer_update.delivered' AND target_id=?").get(eventId).n,1);
       assert.ok(receipt.deliveredAt);
       assert.deepEqual(await (await confirm(first.sha256)).json(),receipt);
       const closed=await (await transition('closed')).json();
