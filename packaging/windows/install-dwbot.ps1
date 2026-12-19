@@ -61,6 +61,16 @@ function Rotate-ApplicationLauncherLog([string]$path){
     }
   }
 }
+# The launcher detaches before a slow organizer has written its instance lock.
+function Test-LauncherChild([string]$OutputText, [string]$RuntimePath) {
+  if ($OutputText -notmatch '(?m)^DWBOT_CHILD=([1-9][0-9]{0,9}):([0-9]{1,19})\r?$') { return $false }
+  try {
+    $child=Get-Process -Id ([int]$Matches[1]) -ErrorAction Stop
+    return ($child.StartTime.ToUniversalTime().Ticks -eq [long]$Matches[2] -and
+      [IO.Path]::GetFullPath($child.Path).Equals([IO.Path]::GetFullPath($RuntimePath),[StringComparison]::OrdinalIgnoreCase) -and
+      -not $child.HasExited)
+  } catch { return $false }
+}
 function Test-InstalledOwnerProcess {
   try {
     $lockPath=Join-Path $dataRoot 'run\dwbot-instance.json'
@@ -284,7 +294,7 @@ try {
           $launcherOutput=Get-Content -LiteralPath $startupStdoutLog -Raw -ErrorAction SilentlyContinue
           if($launcherOutput -match '(?m)^DWBOT is already running\. Requested that it reopen the owner interface in your default browser\.\s*$'){
             Write-Host 'DWBOT_FIRST_LAUNCH=ALREADY_RUNNING'
-          } elseif(Test-InstalledOwnerProcess){
+          } elseif((Test-InstalledOwnerProcess) -or (Test-LauncherChild $launcherOutput (Join-Path $InstallRoot 'node\node.exe'))){
             Write-Host 'DWBOT_FIRST_LAUNCH=PROCESS_RUNNING'
           } elseif([DateTime]::UtcNow -lt $startupDeadline){
             continue
@@ -294,10 +304,11 @@ try {
           }
           break
         }
-      } while([DateTime]::UtcNow -lt $startupDeadline)
-      if(-not $firstLaunchProcess.HasExited){
-        Write-Host ('DWBOT_FIRST_LAUNCH=PROCESS_RUNNING; startup output: '+$startupStdoutLog+'; '+$startupStderrLog)
-      }
+        if([DateTime]::UtcNow -ge $startupDeadline){
+          Write-Host ('DWBOT_FIRST_LAUNCH=PROCESS_RUNNING; startup output: '+$startupStdoutLog+'; '+$startupStderrLog)
+          break
+        }
+      } while($true)
     } catch {
       Write-Warning ('DWBOT was installed, but its first launch could not be started. Open DWBOT from the Start menu or Desktop shortcut. Details: '+$_.Exception.Message)
       Write-Host 'DWBOT_FIRST_LAUNCH=START_FAILED'

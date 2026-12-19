@@ -129,6 +129,7 @@ test('stages a hash-manifested Windows app without held OCR assets and excludes 
     assert.equal(paths.has('LICENSE'), true);
     assert.equal(paths.has('PRIVACY.md'), true);
     assert.equal(paths.has('RELEASE_NOTES.md'), true);
+    assert.ok(launchScript.includes("DWBOT_CHILD=' + $process.Id + ':' + $process.StartTime.ToUniversalTime().Ticks"));
     assert.equal(paths.has('launch-dwbot.ps1'), true);
     assert.equal(paths.has('scripts/launch-location.ps1'), true);
     assert.match(launchScript, /Test-DwbotTemporaryLaunchPath/);

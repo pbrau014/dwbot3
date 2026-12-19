@@ -747,3 +747,19 @@ test('Windows uninstaller preserves the install when process identity is missing
   await assert.rejects(stat(installRoot), { code: 'ENOENT' });
   await assert.rejects(stat(dataRoot), { code: 'ENOENT' });
 });
+
+test('detached launch before lock creation requires a live child with matching path and start time', {skip: process.platform !== 'win32'}, async () => {
+  const source = await readFile(path.join(projectRoot, 'packaging/windows/install-dwbot.ps1'), 'utf8');
+  const helper = source.slice(source.indexOf('function Test-LauncherChild'), source.indexOf('function Test-InstalledOwnerProcess'));
+  const check = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', helper + `
+    $ErrorActionPreference='Stop'
+    $owner=Get-Process -Id $PID
+    $marker='DWBOT_CHILD='+$PID+':'+$owner.StartTime.ToUniversalTime().Ticks
+    if (!(Test-LauncherChild ($marker+[Environment]::NewLine) $owner.Path)) {exit 1}
+    if (Test-LauncherChild $marker ($owner.Path+'.other')) {exit 2}
+    if (Test-LauncherChild ('DWBOT_CHILD='+$PID+':1') $owner.Path) {exit 3}
+    if (Test-LauncherChild 'DWBOT_CHILD=0:1' $owner.Path) {exit 4}
+    if (Test-LauncherChild '' $owner.Path) {exit 5}
+  `], {encoding: 'utf8', timeout: 15000});
+  assert.equal(check.status, 0, check.stderr || check.stdout);
+});

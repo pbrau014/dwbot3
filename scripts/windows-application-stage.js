@@ -267,6 +267,9 @@ export async function stageWindowsApplication({ projectRoot, runtimeRoot, output
       "  [void][System.Windows.Forms.MessageBox]::Show(('DWBOT could not open. If another copy is running, use its Stop DWBOT shortcut or close its console, then reopen this copy. For other startup problems, check ' + (Join-Path $logRoot 'startup.log')), 'DWBOT could not start', [System.Windows.Forms.MessageBoxButtons]::OK, [System.Windows.Forms.MessageBoxIcon]::Error)",
       '  exit $process.ExitCode',
       '}',
+      'if (-not $process.HasExited) {',
+      "  Write-Output ('DWBOT_CHILD=' + $process.Id + ':' + $process.StartTime.ToUniversalTime().Ticks)",
+      '}',
       '$process.Dispose()',
       '',
     ].join('\r\n');
