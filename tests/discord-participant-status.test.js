@@ -312,6 +312,13 @@ test('Discord /receipt returns only the latest member receipt fields and rejects
     fileHashes: [{ label: 'Replay', sha256: 'a'.repeat(64) }, { label: 'Battle log', sha256: 'b'.repeat(64) }],
   });
   assert.equal(JSON.stringify(service.getMyLatestSubmissionReceipt({ discordUserId: '12345678901234567' })).includes('private'), false);
+  receipt.traceId = null;
+  const legacy = service.getMyLatestSubmissionReceipt({ discordUserId: '12345678901234567' });
+  assert.equal(legacy.submissionId, 'submission-1');
+  assert.equal(legacy.traceId, null);
+  assert.equal(legacy.fileHashes.length, 2);
+  receipt.traceId = '';
+  assert.equal(service.getMyLatestSubmissionReceipt({ discordUserId: '12345678901234567' }), null);
   receipt.traceId = 'invalid trace id';
   assert.equal(service.getMyLatestSubmissionReceipt({ discordUserId: '12345678901234567' }), null);
   receipt.traceId = 'trace_receipt_1';

@@ -77,7 +77,9 @@ export function createDiscordParticipantStatusService({ eventsRepository, submis
   function getMyLatestSubmissionReceipt({ discordUserId } = {}) {
     if (!DISCORD_USER_ID.test(discordUserId || '') || typeof submissionsRepository.getLatestParticipantReceipt !== 'function') return null;
     const receipt = submissionsRepository.getLatestParticipantReceipt({ discordUserId });
-    if (!receipt || !IDENTIFIER.test(receipt.submissionId || '') || !TRACE_ID.test(receipt.traceId || '') || !EVENT_CODE.test(receipt.eventCode || '') ||
+    if (!receipt || !IDENTIFIER.test(receipt.submissionId || '') ||
+        (receipt.traceId !== null && (typeof receipt.traceId !== 'string' || !TRACE_ID.test(receipt.traceId))) ||
+        !EVENT_CODE.test(receipt.eventCode || '') ||
         !validOptionalUtc(receipt.receivedAt) || receipt.receivedAt === null) return null;
     const metadata = receipt.eventMetadata;
     if (!metadata || typeof metadata !== 'object' || Array.isArray(metadata)) return null;

@@ -1033,13 +1033,14 @@ test('Discord /status acknowledges first and privately returns the approved curr
 
 test('Discord /receipt acknowledges first and returns only the caller receipt and hashes', async () => {
   const calls = [];
+  let traceId = 'submission-reference';
   const gateway = createParticipantViewerGateway({
     botToken: 'synthetic-discord-token-that-is-long-enough-for-local-tests', applicationId: '12345678901234567', guildId: '22345678901234567',
     opened: { repositories: { events: {} } },
     restClient: { deferViewerInteraction: async () => calls.push('defer'), editViewerInteractionReply: async (input) => calls.push(input) },
     participantStatusService: { getMySubmissionStatus() {}, getMyLatestSubmissionReceipt: async (input) => {
       calls.push(input);
-      return { eventCode: 'YOLO', traceId: 'submission-reference', receivedAt: '2026-11-10T12:00:00.000Z',
+      return { eventCode: 'YOLO', traceId, submissionId: 'legacy-7', receivedAt: '2026-11-10T12:00:00.000Z',
         fileHashes: [{ label: 'Replay', sha256: 'a'.repeat(64) }] };
     } },
     WebSocketImpl: class FakeWebSocket {}, fetchImpl: async () => { throw new Error('not expected'); },
@@ -1052,6 +1053,13 @@ test('Discord /receipt acknowledges first and returns only the caller receipt an
   assert.match(calls[2].content, /submission-reference/);
   assert.match(calls[2].content, /Replay SHA-256: a{64}/);
   assert.doesNotMatch(calls[2].content, /C:\\|@everyone|@here/);
+  traceId = null;
+  await gateway.handleInteractionForDevelopment({ id: '52345678901234567', token: 'synthetic-interaction-token-long-enough', type: 2,
+    application_id: '12345678901234567', guild_id: '22345678901234567', member: { user: { id: '42345678901234567' } },
+    data: { name: 'receipt' } });
+  assert.equal(calls[3], 'defer');
+  assert.match(calls[5].content, /Submission reference: legacy-7/);
+  assert.doesNotMatch(calls[5].content, /trace reference|null|undefined/);
 });
 
 test('Discord participant command and fallback reply failures are logged without sensitive error text', async () => {

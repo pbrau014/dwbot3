@@ -84,7 +84,9 @@ function participantScoreReply(status) {
 function participantReceiptReply(receipt) {
   if (!receipt) return 'DWBOT could not find a submission linked to your Discord account. Check that you are on the event roster and contact the Tournament Administrator if needed.';
   const lines = [`Latest submission receipt · ${safeDiscordLabel(receipt.eventCode, 40)}`,
-    `Receipt / trace reference: ${safeDiscordLabel(receipt.traceId, 100)}.`,
+    receipt.traceId === null
+      ? `Submission reference: ${safeDiscordLabel(receipt.submissionId, 100)}.`
+      : `Receipt / trace reference: ${safeDiscordLabel(receipt.traceId, 100)}.`,
     `Received: ${safeDiscordLabel(receipt.receivedAt, 28)} UTC.`];
   for (const item of receipt.fileHashes.slice(0, 3)) lines.push(`${safeDiscordLabel(item.label, 24)} SHA-256: ${safeDiscordLabel(item.sha256, 64)}.`);
   if (receipt.fileHashes.length === 0) lines.push('This submission has no file checksum available.');
