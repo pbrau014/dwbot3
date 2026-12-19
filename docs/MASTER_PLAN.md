@@ -189,6 +189,14 @@ Test switching devices, clearing storage and moving from browser to helper acros
 
 ## 5. Release inputs and regression — B13
 
+The owner reserved all further GitHub workflows for the end of the plan. Keep interim fixes and verification local. At the final checkpoint, verify the reviewed commit on both platforms before approving release.
+
+[Workflow #143](https://github.com/pbrau014/dwbot3/actions/runs/50434608687) failed on 54318fc. Windows diagnostics passed. Windows Node had 1,969 passes, one failure and 41 skips. Ubuntu Node had 1,943 passes, one failure and 67 skips. Both Python jobs had 49 passes, one failure and 16 passing subtests.
+
+Both Node jobs selected the wrong open draft when two tournaments shared a timestamp. The deterministic regression in tests/reader-match-reports.test.js reproduced the failure with reverse-sorted IDs. The local fix uses insertion order for equal timestamps. Both Python jobs rejected the approval timestamp field. The local correction preserves the timestamp and uses the existing schema. Run the project Python tests after editing approval records and before the final push.
+
+Local release input checks matched both archive pins against the staging manifest, all four wheel records, and the parser requirements hash. The 52 Node lock entries include integrity values and the root dependency declarations match. Keep restricted game data external. Distribution rights and independent audits remain open.
+
 Run focused Node and project-local Python regressions followed by the full applicable Node and pytest suites. Cover synthetic multi-battle data, malformed inputs, permission boundaries, simultaneous channels and one-night and four-night simulations. Test Windows, macOS, Linux and zero-install browser behavior, including line endings and path handling. Identify unavailable environments explicitly. Verify plain-language diagnostics for connectivity, queue depth and recovery.
 
 

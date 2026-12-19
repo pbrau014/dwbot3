@@ -31,6 +31,17 @@ test('the Reader and organizer share a closed measurement schema for the 19 sele
     assert.equal(matchRequest({...body,...extra}),null);
 });
 
+test('equal timestamps select the later open tournament even when its ID sorts first',async t=>{
+  const {opened}=await matchEvent(t);
+  const insert=opened.db.prepare(`INSERT INTO organizer_setup_drafts
+    (setup_draft_id,registry_version,answers_json,status,revision,created_by,updated_by,created_at,updated_at)
+    SELECT ?,registry_version,answers_json,'in_progress',1,created_by,updated_by,created_at,updated_at
+    FROM organizer_setup_drafts ORDER BY rowid LIMIT 1`);
+  insert.run('zz-first');
+  insert.run('aa-second');
+  assert.equal(opened.repositories.organizerSetupDrafts.getLatestOpenDraft().draftId,'aa-second');
+});
+
 test('two overlapping tournaments share a roster identity but isolate assignments, sessions, receipts and retries',async t=>{
   const first=await matchEvent(t);
   const other=await first.overlap();

@@ -69,7 +69,7 @@ export function createOrganizerSetupDraftsRepository({ db, adminAudit } = {}) {
     throw new Error('An open DWBOT organizer setup/audit persistence context is required.');
   }
   const byId = db.prepare('SELECT * FROM organizer_setup_drafts WHERE setup_draft_id = ?');
-  const latestOpen = db.prepare("SELECT * FROM organizer_setup_drafts WHERE status IN ('in_progress', 'complete_for_host_review') ORDER BY updated_at DESC, setup_draft_id DESC LIMIT 1");
+  const latestOpen = db.prepare("SELECT * FROM organizer_setup_drafts WHERE status IN ('in_progress', 'complete_for_host_review') ORDER BY updated_at DESC, rowid DESC LIMIT 1");
   const latestReview = db.prepare('SELECT * FROM organizer_setup_reviews WHERE setup_draft_id = ? ORDER BY draft_revision DESC, reviewed_at DESC, review_id DESC LIMIT 1');
   const reviewAtRevision = db.prepare('SELECT review_id FROM organizer_setup_reviews WHERE setup_draft_id = ? AND draft_revision = ?');
   const currentDraftState = db.prepare('SELECT revision, status, registry_version FROM organizer_setup_drafts WHERE setup_draft_id = ?');
