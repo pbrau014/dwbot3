@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { clearAllParticipantDrafts, clearParticipantDraft, loadParticipantDraft, saveParticipantDraft } from '../src/participant-viewer/session-recovery.js';
-import { buildReplayUpload, clearPendingEvidence, decodeReplayUploadPackage, loadPendingEvidence, loadPendingEvidenceQueue, markPendingEvidenceQueued, purgeLegacyPendingLogs, savePendingEvidence } from '../src/participant-viewer/evidence-recovery.js';
+import { buildReplayUpload, clearPendingEvidence, decodeReplayUploadPackage, loadPendingEvidence, loadPendingEvidenceQueue, markPendingEvidenceQueued, savePendingEvidence } from '../src/participant-viewer/evidence-recovery.js';
 import { decodeReplaySubmissionPackage } from '../src/domain/replay-submission-package.js';
 import { startParticipantViewer } from '../src/participant-viewer/server.js';
 
@@ -240,14 +240,14 @@ test('evidence outbox upgrades a legacy single-item record without dropping its 
   assert.deepEqual(records.get('EVENT_1').queue.map((item) => item.submissionId), [submissionId]);
 });
 
-test('loading an older saved full-log upload removes it instead of holding or retrying it', async () => {
+test('an older log-only upload stays untouched and is never retried', async () => {
   const { factory, records } = memoryIndexedDB();
   const log = new File(['old private log'], 'python.log');
   const submissionId = 'synthetic-legacy-log-0001';
   records.set('EVENT_1', { eventCode: 'EVENT_1', savedAt: 1000, replay: null, log,
     logSourcePath: 'profile/python.log', submissionId, gameId: null, queued: true });
   assert.equal(await loadPendingEvidence('EVENT_1', { indexedDBImpl: factory, now: () => 2000 }), null);
-  assert.equal(records.has('EVENT_1'), false);
+  assert.equal(records.get('EVENT_1').log,log);
   assert.equal(await markPendingEvidenceQueued('EVENT_1', submissionId, { indexedDBImpl: factory }), false);
   assert.equal(log.size, 15);
 });
@@ -294,7 +294,7 @@ test('blocked IndexedDB opens time out and close a connection that opens later',
   assert.equal(stats.closedConnections, 1);
 });
 
-test('legacy full-log queue entries are removed while separate replay-only uploads survive', async () => {
+test('legacy full-log queue entries are isolated without mutation while separate replay-only uploads survive', async () => {
   const { factory, records } = memoryIndexedDB();
   const savedAt = 1000;
   const replayEntry = { savedAt, submissionId: 'synthetic-log-purge-replay-0001', replay: new File(['replay'], 'battle.wowsreplay'), gameId: 'game', queued: true };
@@ -302,13 +302,13 @@ test('legacy full-log queue entries are removed while separate replay-only uploa
   const logOnlyEntry = { savedAt, submissionId: 'synthetic-log-purge-logonly-0003', log: new File(['secret full log'], 'python.log') };
   records.set('EVENT_1', { eventCode: 'EVENT_1', queue: [mixedEntry, replayEntry] });
   records.set('EVENT_2', { eventCode: 'EVENT_2', queue: [logOnlyEntry] });
-  assert.equal(await purgeLegacyPendingLogs({ indexedDBImpl: factory, now: () => 2000 }), 2);
-  assert.deepEqual(records.get('EVENT_1').queue.map((entry) => entry.submissionId), [replayEntry.submissionId]);
-  assert.equal(records.get('EVENT_1').queue.some((entry) => entry.log), false);
-  assert.equal(records.has('EVENT_2'), false);
-  assert.equal(await mixedEntry.log.text(), 'secret full log'); // Removing the saved record does not mutate the File object.
-  assert.deepEqual((await loadPendingEvidenceQueue('EVENT_1', { indexedDBImpl: factory, now: () => 2000 }))
-    .map((entry) => entry.submissionId), [replayEntry.submissionId]);
+  const options={indexedDBImpl:factory,now:()=>2000};
+  assert.deepEqual((await loadPendingEvidenceQueue('EVENT_1',options)).map(item=>item.submissionId),[replayEntry.submissionId]);
+  assert.deepEqual(await loadPendingEvidenceQueue('EVENT_2',options),[]);
+  assert.equal(await clearPendingEvidence('EVENT_1',options),true);
+  assert.deepEqual(await loadPendingEvidenceQueue('EVENT_1',options),[]);
+  assert.deepEqual(records.get('EVENT_1').queue,[mixedEntry,replayEntry]);
+  assert.deepEqual(records.get('EVENT_2').queue,[logOnlyEntry]);
 });
 
 test('IndexedDB evidence capacity is five FIFO submissions independently for each event', async () => {

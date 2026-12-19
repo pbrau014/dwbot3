@@ -1,7 +1,7 @@
 import {execFileSync} from 'node:child_process';
 import {DatabaseSync} from 'node:sqlite';
-import {createHash} from 'node:crypto';
-import {copyFile,mkdir,readdir,readFile} from 'node:fs/promises';
+import {applyHistoricalSchema} from './helpers/historical-schema.js';
+import {copyFile,mkdir,readFile} from 'node:fs/promises';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdtemp, rm, writeFile} from 'node:fs/promises';
@@ -80,6 +80,14 @@ for(const mode of ['tunnel','offline']) test(mode+' disables Discord credentials
     assert.equal((await req('discord-workspace')).status,409);
     if(mode==='offline')assert.equal((await req('participant-gateway/verify-route',{})).status,409);
     assert.equal((await req('pilot')).status,200);
+    assert.ok([401,403].includes((await fetch(app.origin+'/api/setup/pilot/rulebooks/pilot')).status));
+    assert.equal((await req('pilot/rulebooks/unknown')).status,404);
+    assert.equal((await req('pilot/rulebooks/season',{})).status,405);
+    const pilotText=await (await req('pilot/rulebooks/pilot')).json();
+    const seasonText=await (await req('pilot/rulebooks/season')).json();
+    assert.equal(pilotText.title,'Pilot Event');
+    assert.equal(seasonText.title,'Full Season');
+    assert.notDeepEqual(pilotText.paragraphs,seasonText.paragraphs);
     const readiness=await (await req('application-readiness')).json();
     const checks=readiness.checks.filter(item=>item.id.startsWith('discord-'));
     assert.equal(checks.length,3);
@@ -179,7 +187,7 @@ test('all sixteen restarts preserve roster, submissions and conversation and rej
   } finally {opened.close();}
 });
 
-test('pilot starts without provisioning a guild or publishing to Discord',async t=>{
+for(const metric of ['kills','spotting_damage']) test('pilot starts with '+metric+' without provisioning a guild or publishing to Discord',async t=>{
   const {dataDir}=await fixture(t);
   const opened=openDatabase({dataDir});
   const actor={identity:'test-admin',role:'administrator'};
@@ -192,14 +200,55 @@ test('pilot starts without provisioning a guild or publishing to Discord',async 
     const unexpected=()=>assert.fail('Discord call');
     const pilot=createPilotSetupService({opened,setup,readiness,discordEnabled:false,now,
       applicationReadiness:{getStatus:async()=>({ready:true})},checkAccess:unexpected,provisionWorkspace:unexpected});
-    const {draft,revision}=await pilot.get(actor);
+    const initial=await pilot.get(actor);
+    const {draft,revision}=initial;
+    assert.equal(draft.rulebook,'pilot');
+    assert.equal(pilot.readRulebook('unknown'),null);
+    await assert.rejects(pilot.save(actor,{revision,draft:{...draft,rulebook:'unknown'}}),/pilot_invalid_draft/);
+    draft.rulebook='season';
     assert.equal(draft.discord.server,'');
     assert.equal(draft.publish,false);
-    Object.assign(draft,{name:'Local tournament',reader:false,metric:'kills'});
-    const saved=await pilot.save(actor,{revision,draft});
+    assert.equal(initial.discordEnabled,false);
+    const storedDraft=()=>JSON.parse(opened.db.prepare('SELECT draft_json FROM pilot_setup ORDER BY id DESC LIMIT 1').get().draft_json);
+    const previous=storedDraft();
+    draft.extra.no_show_restart_faults='';
+    const incomplete=await pilot.save(actor,{revision,draft});
+    assert.ok(incomplete.issues.some(issue=>issue.field==='no_show_restart_faults'));
+    assert.equal(incomplete.draft.extra.no_show_restart_faults,'');
+    assert.equal(storedDraft().publish,previous.publish);
+    draft.extra.no_show_restart_faults='Contact the organizer about restart requests.';
+    const readerReview=await pilot.save(actor,{revision:incomplete.revision,draft});
+    assert.deepEqual(readerReview.issues,[]);
+    assert.equal(readerReview.artifacts.rulePackage.evidenceCollectionPolicy.pairedReplayLogUploadSupported,false);
+    assert.equal(readerReview.artifacts.rulePackage.evidenceCollectionPolicy.independentReplayLogUploadSupported,false);
+    assert.equal(storedDraft().extra.signed_update_publish_location.choiceId,previous.extra.signed_update_publish_location.choiceId);
+    Object.assign(draft,{name:'Local tournament',reader:false,metric});
+    if (metric==='spotting_damage') {
+      draft.perGameEvidence=true;
+      draft.gameEvidence={python_log:'optional'};
+      draft.requiredMetrics=['fires'];
+      draft.pool=1200;
+      for (const invalid of [['fires','fires'],['unknown'],['capture_points']]) {
+        await assert.rejects(pilot.save(actor,{revision:readerReview.revision,draft:{...draft,requiredMetrics:invalid}}),/pilot_invalid_draft/);
+      }
+    }
+    const saved=await pilot.save(actor,{revision:readerReview.revision,draft});
     assert.deepEqual(saved.issues,[]);
     const result=await pilot.start(actor,{revision:saved.revision,reviewKey:saved.reviewKey});
     assert.equal(result.event.status,'active');
+    assert.equal(result.event.game.metric,metric);
+    assert.equal(result.event.rulebook,'season');
+    assert.equal(result.event.rulebookSha256,pilot.readRulebook('season').sourceSha256);
+    assert.equal((await pilot.get(actor)).event.rulebook,'season');
+    const {answers}=JSON.parse(opened.db.prepare('SELECT accepted_json FROM pilot_setup ORDER BY id DESC LIMIT 1').get().accepted_json);
+    if (metric==='spotting_damage') {
+      assert.equal(answers.score_damage_pool,1200);
+      assert.equal(answers.metric_collection_policy.defaults.fires,'required');
+      assert.equal(answers.metric_collection_policy.defaults.damage,'optional');
+      assert.equal(storedDraft().metricSettings.spotting_damage.pool,1200);
+    }
+    assert.doesNotMatch(answers.evidence_policy,/in Discord/);
+    assert.doesNotMatch(answers.viewer_hosting_details||'',/Discord provides/);
     assert.equal(opened.db.prepare('SELECT count(*) n FROM discord_publications').get().n,0);
   } finally {opened.close();}
 });
@@ -291,23 +340,13 @@ test('upgrade detects a legacy publication and saved tunnel once, then preserves
   }finally{await app?.close();opened.close();}
 });
 
-for(const source of ['0107','0109'])test(source+' to 0110 preserves populated data through backup, restart and restore',async t=>{
+for(const source of ['0107','0109','0110','0111'])test(source+' to 0112 preserves populated data through backup, restart and restore',async t=>{
   const {dataDir}=await fixture(t);
   await mkdir(join(dataDir,'db'));
   const prior=new DatabaseSync(join(dataDir,'db','dwbot.sqlite3'));
-  const directory=new URL('../src/persistence/migrations/',import.meta.url);
   const at=new Date().toISOString();
   try{
-    prior.exec('PRAGMA foreign_keys=ON');
-    for(const name of (await readdir(directory)).sort()){
-      if(!/^\d{4}_.*\.sql$/.test(name)||name.slice(0,4)>source)continue;
-      const sql=(await readFile(new URL(name,directory),'utf8')).replace(/^\uFEFF/,'');
-      prior.exec('BEGIN IMMEDIATE');
-      prior.exec(sql);
-      prior.prepare('INSERT INTO schema_migrations(migration_id,checksum,applied_at,migration_tool_version) VALUES(?,?,?,?)')
-        .run(name.slice(0,4),createHash('sha256').update(sql).digest('hex'),at,'0.1.0');
-      prior.exec('COMMIT');
-    }
+    await applyHistoricalSchema(prior,source,at);
     prior.prepare("INSERT INTO participants(participant_id,discord_user_id,display_name,created_at,updated_at) VALUES('legacy','pilot:legacy:1','Synthetic prior',?,?)").run(at,at);
     prior.prepare("INSERT INTO scoring_rule_sets(rule_set_id,version,source_authority_ref,source_sha256,status) VALUES('rules','test','fixture',?,'draft')").run('a'.repeat(64));
     prior.prepare("INSERT INTO events(event_id,event_code,name,format,timezone,status,rules_version,scoring_rule_set_id,created_at,updated_at) VALUES('e','SYN','Synthetic','pilot','UTC','active','test','rules',?,?)").run(at,at);
@@ -364,7 +403,7 @@ for(const source of ['0107','0109'])test(source+' to 0110 preserves populated da
   try{
     assert.ok(!restarted.migrationBackupPath);
     verifyRows(restarted.db);
-    assert.equal(restarted.db.prepare('SELECT COUNT(*) n FROM schema_migrations').get().n,110);
+    assert.equal(restarted.db.prepare('SELECT COUNT(*) n FROM schema_migrations').get().n,112);
     assert.equal(restarted.db.prepare("SELECT COUNT(*) n FROM participants WHERE participant_id='legacy'").get().n,1);
     assert.equal(await readFile(join(dataDir,'communication-mode.json'),'utf8'),mode);
   }finally{restarted.close();}

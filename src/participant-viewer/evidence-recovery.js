@@ -160,27 +160,29 @@ function evidenceQueue(record) {
   return record?.submissionId ? [record] : [];
 }
 
-export async function purgeLegacyPendingLogs({ indexedDBImpl = globalThis.indexedDB, now = Date.now, openTimeoutMs = OPEN_TIMEOUT_MS } = {}) {
-  if (!validOpenTimeout(openTimeoutMs) || typeof now !== 'function') throw new Error('browser_storage_unavailable');
-  let removed = 0;
-  return withStore(indexedDBImpl, 'readwrite', (store) => ({
-    request: store.openCursor(),
-    mapResult(cursor) {
-      if (!cursor) return removed;
-      const source = evidenceQueue(cursor.value);
-      const queue = source.filter((item) => {
-        if (!item?.log) return true;
-        removed += 1;
-        return false;
-      });
-      if (queue.length !== source.length) {
-        if (queue.length) cursor.update({ eventCode: cursor.value.eventCode, queue });
-        else cursor.delete();
-      }
-      cursor.continue();
-      return removed;
-    },
-  }), openTimeoutMs);
+// Old IndexedDB rows may contain both a replay and a retired log. Leave the
+// original row alone. A separate replay-only key also remembers an empty queue,
+// so clearing a recovered submission cannot re-import it on the next launch.
+async function withEventQueue(eventCode,indexedDBImpl,action,timeoutMs) {
+  const legacy=await withStore(indexedDBImpl,'readonly',store=>({
+    request:store.get(eventCode),
+    mapResult(record){
+      const source=evidenceQueue(record);
+      return source.some(item=>item?.log)?source.filter(item=>item && !item.log && item.replay):null;
+    }
+  }),timeoutMs);
+  if(legacy===null)return withStore(indexedDBImpl,'readwrite',action,timeoutMs);
+  const key='replays:'+eventCode;
+  return withStore(indexedDBImpl,'readwrite',store=>{
+    const scoped={
+      get:()=>store.get(key),
+      put:({queue})=>store.put({eventCode:key,queue}),
+      delete:()=>store.put({eventCode:key,queue:[]}),
+    };
+    const operation=action(scoped,{objectStore:()=>scoped});
+    if(!operation?.mapResult)return operation;
+    return {request:operation.request,mapResult:record=>operation.mapResult(record??{eventCode,queue:legacy})};
+  },timeoutMs);
 }
 
 function evidenceBytes(record) {
@@ -199,7 +201,7 @@ function validPendingRecord(record, now) {
 export async function loadPendingEvidenceQueue(eventCode, { indexedDBImpl = globalThis.indexedDB, now = Date.now, openTimeoutMs = OPEN_TIMEOUT_MS, diskOrder = [] } = {}) {
   if (typeof eventCode !== 'string' || !EVENT_CODE.test(eventCode) || !validOpenTimeout(openTimeoutMs)) return [];
   try {
-    return await withStore(indexedDBImpl, 'readwrite', (store, transaction) => ({
+    return await withEventQueue(eventCode,indexedDBImpl, (store, transaction) => ({
       request: store.get(eventCode),
       mapResult(record) {
         if (!record) return [];
@@ -231,7 +233,7 @@ export async function savePendingEvidence(eventCode, { replay = null, log = null
       !['profile/python.log', 'python.log'].includes(logSourcePath) || !/^[A-Za-z0-9_-]{16,100}$/.test(submissionId || '') || typeof queued !== 'boolean' ||
       (gameId !== null && (typeof gameId !== 'string' || !/^[A-Za-z0-9_-]{1,100}$/.test(gameId))) || !validOpenTimeout(openTimeoutMs)) return false;
   try {
-    return await withStore(indexedDBImpl, 'readwrite', (store) => ({
+    return await withEventQueue(eventCode,indexedDBImpl, (store) => ({
       request: store.get(eventCode),
       mapResult(existing) {
         const queue = evidenceQueue(existing);
@@ -258,7 +260,7 @@ export async function markPendingEvidenceQueued(eventCode, submissionId, { queue
   if (retryNotBefore !== undefined && (!Number.isSafeInteger(retryNotBefore) || retryNotBefore < 0)) return false;
   if (typeof eventCode !== 'string' || !EVENT_CODE.test(eventCode) || !/^[A-Za-z0-9_-]{16,100}$/.test(submissionId || '') || typeof queued !== 'boolean' || !validOpenTimeout(openTimeoutMs)) return false;
   try {
-    return await withStore(indexedDBImpl, 'readwrite', (store, transaction) => ({
+    return await withEventQueue(eventCode,indexedDBImpl, (store, transaction) => ({
       request: store.get(eventCode),
       mapResult(record) {
         const queue = evidenceQueue(record);
@@ -285,7 +287,7 @@ export async function clearPendingEvidence(eventCode, { indexedDBImpl = globalTh
   if (typeof eventCode !== 'string' || !EVENT_CODE.test(eventCode) || !validOpenTimeout(openTimeoutMs)) return false;
   if (submissionId !== null && !/^[A-Za-z0-9_-]{16,100}$/.test(submissionId)) return false;
   try {
-    return await withStore(indexedDBImpl, 'readwrite', (store) => {
+    return await withEventQueue(eventCode,indexedDBImpl, (store) => {
       if (submissionId === null) return store.delete(eventCode);
       return { request: store.get(eventCode), mapResult(record) {
         const queue = evidenceQueue(record);

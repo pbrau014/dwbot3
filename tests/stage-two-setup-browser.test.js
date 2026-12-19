@@ -8,6 +8,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import test from 'node:test';
+import { QUESTIONNAIRE_CATALOG } from '../src/setup/tournament-questionnaire.js';
 
 const browser = process.env.DWBOT_TEST_BROWSER || [
   'C:/Program Files/Google/Chrome/Application/chrome.exe',
@@ -25,6 +26,10 @@ test('Chromium exercises first setup, returning bypass and repair of a failed pr
       if (pathname === '/') {
         res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
         res.end(page());
+        return;
+      }
+      if (pathname === '/catalog') {
+        res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(QUESTIONNAIRE_CATALOG));
         return;
       }
       if (!/^\/src\/(?:[a-z0-9-]+\/)*[a-z0-9-]+\.js$/i.test(pathname)) {
@@ -48,7 +53,7 @@ test('Chromium exercises first setup, returning bypass and repair of a failed pr
       '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1',
       '--user-data-dir=' + profile, '--virtual-time-budget=5000', '--dump-dom', 'http://127.0.0.1:' + server.address().port,
     ], { timeout: 30_000, windowsHide: true });
-    assert.match(stdout, /data-synthetic-result="passed"/, stdout.slice(-1800));
+    assert.match(stdout, /data-synthetic-result="passed"/, stdout.match(/<output[^>]*>[\s\S]*?<\/output>/)?.[0] || stdout.slice(-1800));
   } finally {
     try {
       await new Promise(resolve => server.close(resolve));
@@ -62,6 +67,9 @@ function page() {
   return `<!doctype html><meta charset="utf-8"><main></main><output></output>
 <script type="module">
 import { mountPilotSetup } from '/src/ui/pilot-setup.js';
+import { createPilotSetup } from '/src/domain/pilot-setup.js';
+import { createPilotStarterAnswers } from '/src/domain/pilot-starter-defaults.js';
+import { createFourNightSchedule, FOUR_NIGHT_BETA_FORMAT, SINGLE_NIGHT_PILOT_FORMAT } from '/src/domain/four-night-beta.js';
 const root = document.querySelector('main');
 const output = document.querySelector('output');
 const check = (condition, label) => { if (!condition) throw new Error(label); };
@@ -114,6 +122,64 @@ try {
   button(next).click();
   await tick();
   check(root.querySelector('h1').textContent === 'One-night or four-night tournament?', 'recovery should return to selection');
+  const catalog = await (await fetch('/catalog')).json();
+  for(const [format,file] of [[SINGLE_NIGHT_PILOT_FORMAT,'single-night'],[FOUR_NIGHT_BETA_FORMAT,'four-night']]) {
+    const { mountOrganizer } = await import('/src/ui/'+file+'-organizer.js');
+    const draft = createPilotSetup(new Date().toISOString(),null,null,null,'UTC');
+    draft.format=format;
+    draft.extra.no_show_restart_faults='';
+    if (format===FOUR_NIGHT_BETA_FORMAT) draft.nights=createFourNightSchedule(draft);
+    const state={catalog,draft,discordEnabled:false,controls:createPilotStarterAnswers(),issues:[],applicationReady:true,backup:'ready',participants:[]};
+    await mountOrganizer({root,initialState:state,request:async path=>{
+      if(path.startsWith('/api/setup/pilot/rulebooks/')) return {paragraphs:['Selected '+path.split('/').pop()]};
+      throw Error('unexpected autosave');
+    }});
+    check(root.querySelector('#pilot-no_show_restart_faults')?.value==='' && draft.extra.no_show_restart_faults==='',file+' inserted an answer');
+    check(!root.querySelector('#pilot-publish') && !root.querySelector('#pilot-signed_update_publish_location'),file+' offered inactive Discord');
+    button('Edit communication').click();
+    check(document.activeElement.id==='pilot-reader',file+' communication navigation missed the Reader');
+    const reference=root.querySelector('#pilot-rulebook');
+    const preview=reference.parentElement.parentElement.querySelector('details');
+    preview.open=true;
+    await tick();
+    check(preview.textContent.includes('Selected pilot'),'pilot text absent');
+    const scoring=draft.metric;
+    reference.value='season';
+    reference.dispatchEvent(new Event('change'));
+    await tick();
+    check(preview.textContent.includes('Selected season') && !preview.textContent.includes('Selected pilot'),'stale rulebook text');
+    check(draft.rulebook==='season' && draft.metric===scoring,'document changed scoring');
+    if(format===SINGLE_NIGHT_PILOT_FORMAT) {
+      const select=id=>{
+        const field=root.querySelector('#pilot-metric');
+        check(field.options.length===19,'scoring choices must match the eligible catalog');
+        field.value=id;
+        field.dispatchEvent(new Event('change'));
+      };
+      select('spotting_damage');
+      check(root.querySelector('#pilot-required-spotting_damage').disabled && !root.querySelector('#pilot-required-damage').checked,'primary selection left Damage required');
+      root.querySelector('#pilot-required-fires').click();
+      const pool=root.querySelector('#pilot-pool');
+      pool.value='1234';
+      pool.dispatchEvent(new Event('input'));
+      select('kills');
+      select('spotting_damage');
+      check(draft.pool===1234 && draft.requiredMetrics.includes('fires'),'switching metrics lost a saved coefficient or required statistic');
+    } else {
+      for(const [key,value] of [['night-2-map','New Dawn'],['night-2-mode','Domination'],['night-2-kills-metric','base_xp'],
+          ['night-4-damage-metric','spotting_damage'],['night-4-kills-metric','fires']]){
+        const input=root.querySelector('#pilot-'+key);
+        check(input && [...input.options].some(o=>o.value===value),'missing choice '+key);
+        input.value=value;
+        input.dispatchEvent(new Event('change'));
+      }
+      check(!root.querySelector('#pilot-night-3-damage-metric'),'race should use the time equation');
+      check(root.querySelector('#pilot-night-4-required-fires').disabled,'scoring inputs cannot be unchecked');
+      check(!root.querySelector('#pilot-night-4-required-damage').checked,'replaced damage was still required');
+      check(draft.nights[1].map==='New Dawn' && draft.nights[1].mode==='Domination' && !draft.nights[0].map,'night selection leaked');
+      check(draft.nights[3].formulaInputs.kills==='fires' && draft.nights[3].formulaInputs.damage==='spotting_damage','lost Grand inputs');
+    }
+  }
   output.dataset.syntheticResult = 'passed';
 } catch (error) {
   output.dataset.syntheticResult = 'failed';

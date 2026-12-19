@@ -32,6 +32,7 @@
   </div>
   <p id="status" role="status">Use the link supplied by your organizer. Keep this tab open during the event.</p>
   <section id="connected" hidden>
+    <section id="reader-match" aria-label="My match report" hidden></section>
     <h2>Standings</h2><ul id="results"></ul>
     <details id="messages" hidden><summary>Tournament chat, private support and appeals</summary>
       <button id="read-messages" type="button">Refresh messages and case status</button>
@@ -61,6 +62,7 @@
     </form>
     <form id="measurement" hidden>
       <h2>Submit a battle measurement</h2>
+      <p>Choose a file from the game’s profile folder for local measurements. Completed replays are in replays. The installed Reader can open both folders in File Explorer.</p>
       <p>Your log stays on this device. Check the value before sending it with your game and battle reference.</p>
       <label>Game<select id="game"></select></label>
       <label>Battle ID<input id="arena" inputmode="numeric" pattern="[0-9]{1,40}" required></label>

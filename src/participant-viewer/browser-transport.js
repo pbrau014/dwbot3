@@ -1,4 +1,6 @@
 import {bindReaderValues} from './reader-values.js';
+import {bindReaderMatch} from './reader-match.js';
+import {requestedEvidenceAvailable} from './match-request.js';
 const decode = text => Uint8Array.from(atob(text.replaceAll('-', '+').replaceAll('_', '/')), c => c.charCodeAt(0));
 
 export async function verifyBrowserUpdate(envelope, key, eventCode, previous) {
@@ -16,6 +18,26 @@ async function start() {
   const el = id => document.getElementById(id);
   const report = text => { el('status').textContent = text; };
   let session, previous, key;
+  const matchReports=bindReaderMatch({
+    root:el('reader-match'),
+    request:(current,data)=>{
+      if(current!==session || current.eventCode!==data.eventCode)throw Error('session_changed');
+      return call('/v1/match-reports','POST',data,current.token);
+    },
+    loadParser:()=>import('/reader-log.js'),
+    openRequests:()=>{el('messages').open=true;void loadMessages();el('messages').scrollIntoView({block:'center'});},
+    openEvidence:match=>{
+      const index=categories.findIndex(c=>c.id==='replay'&&(!c.gameId||c.gameId===match.gameId));
+      if(index<0){report('The replay checklist is unavailable. Refresh the event or contact the organizer.');return;}
+      el('kind').value=String(index);resetFile();el('attachment').focus();
+    },
+    openCorrection:submissionId=>{
+      if(el('correction').inert || (el('correct-value').value && !window.confirm('Discard your unsent correction?')))return;
+      el('correction').reset();resetCorrection();
+      el('correct-record').value=submissionId;
+      el('correction').parentElement.open=true;el('correct-field').focus();
+    }
+  });
   let draft, games = [], generation = 0;
   const watchButton=el('watch-log');
   let watch;
@@ -57,6 +79,7 @@ async function start() {
         if(!values||controller.signal.aborted||!session?.replayUploadAvailable)return;
         const arenaId=id||values.arenaId;
         el('arena').value=arenaId;
+        matchReports.applyMeasurements(game.gameId,arenaId,values);
         draft={eventCode:session.eventCode,gameId:game.gameId,arenaId,metric,value:values[metric],submissionId:crypto.randomUUID()};
         el('preview').textContent='Battle '+arenaId+' · '+Object.entries(values).filter(([key])=>Object.hasOwn(measurementLabels,key))
           .map(([key,value])=>measurementLabels[key]+' '+value).join(' · ')+'. Review before sending. Only '+measurementLabels[metric]+' will be sent.';
@@ -152,6 +175,29 @@ async function start() {
       el('discord-chat').hidden=!result.discordChat;
       el('older-messages').hidden=!before;
       if(!cursor)el('message-list').replaceChildren();
+      for(const row of result.requests||[]){
+        const item=document.createElement('li'),choose=document.createElement('button');
+        choose.type='button';
+        choose.textContent='Prepare '+labels[row.kind]+' · Round '+row.round+' · Game '+row.game+(row.field?' · '+row.field:'');
+        choose.onclick=async()=>{
+          if(session!==current)return;
+          let latest;
+          try{latest=await call('/v1/messages','POST',{eventCode:current.eventCode},current.token);}
+          catch{el('message-status').textContent='Reconnect to verify the request before choosing a file.';return;}
+          if(session!==current || !choose.isConnected || sending)return;
+          if(!requestedEvidenceAvailable(row,latest)){
+            item.remove();el('message-status').textContent='This request has changed or is complete. Refresh messages.';return;
+          }
+          const index=categories.findIndex(c=>c.id===row.kind && c.gameId===row.gameId);
+          if(index<0){el('message-status').textContent='Refresh the event to load the required screenshot category.';return;}
+          if(el('attachment').files?.length&&!window.confirm('Clear the current file selection and prepare this request?'))return;
+          el('kind').value=String(index);
+          resetFile();el('related').value=row.submissionId;pendingProof=row;
+          el('file-status').textContent='Choose the requested screenshot, review it and confirm before sending.';
+          el('attachment').focus();
+        };
+        item.append(choose);el('message-list').append(item);
+      }
       for(const node of [...result.appeals,...result.messages].map(row=>{
         const item=document.createElement('li');
         item.textContent=row.status?'Appeal '+row.id+' · '+row.reference+' · '+row.status+(row.decision?' · '+row.decision:''):
@@ -183,12 +229,13 @@ async function start() {
     }catch{if(session===current)el('message-status').textContent='Delivery unconfirmed. Retry without changing the message.';}
     finally{compose.inert=false;}
   };
-  let categories = [], uploadId, sending = false;
+  let categories = [], uploadId, pendingProof, sending = false;
   const replayRecords = new Map();
   const labels = {replay:'Complete replay',personal_score:'Personal score',team_score:'Team score',
     detailed_report:'Detailed report',credits_xp:'Credits and XP'};
   const selected = () => categories[Number(el('kind').value)];
   function resetFile() {
+    pendingProof=null;
     el('attachment').value = '';
     el('attachment').accept = selected()?.id === 'replay' ? '.wowsreplay' : 'image/png,image/jpeg';
     el('confirm').checked = false;
@@ -226,6 +273,16 @@ async function start() {
     try {
       const replay = choice.id === 'replay';
       const related = el('related').value.trim();
+      if(pendingProof){
+        const proof=pendingProof;
+        const latest=await call('/v1/messages','POST',{eventCode:current.eventCode},current.token);
+        if(session!==current || proof!==pendingProof || selected()!==choice)return;
+        if(!requestedEvidenceAvailable(proof,latest) || proof.submissionId!==related ||
+          proof.kind!==choice.id || proof.gameId!==choice.gameId){
+          resetFile();el('file-status').textContent='This request has changed or is complete. No file was sent.';
+          void loadMessages();return;
+        }
+      }
       if (!replay && choice.gameId && !related) {
         el('file-status').textContent = 'Submit the matching game replay first.'; return;
       }
@@ -278,6 +335,7 @@ async function start() {
           receipt.status !== 'review_required' || receipt.uploadId !== id)) throw Error('Invalid receipt');
       if (replay) { clearManual(); el('record').value = receipt.recordId; }
       if (replay) replayRecords.set(choice.gameId,receipt.recordId);
+      if(pendingProof)void loadMessages();
       resetFile();
       el('file-status').textContent = 'Received for organizer review · '+(replay ? receipt.recordId : id);
     } catch (error) {
@@ -390,6 +448,7 @@ async function start() {
       }
       const policy = snapshot.view?.evidenceRequirements;
       offerEvidence(policy);
+      void matchReports.sync(current.replayUploadAvailable||closed?current:null);
       el('receipt').hidden = !current.replayUploadAvailable;
       el('correction').parentElement.hidden = !current.replayUploadAvailable;
       const eligible = (policy?.scoreGames || policy?.occurrences || []).filter(game =>
@@ -459,6 +518,7 @@ async function start() {
     failures = 0;
     categories = [];
     session = previous = null;
+    matchReports.reset();
     messageRetry=null;compose.reset();el('audience').onchange();
     el('discord-chat').hidden=true;before=undefined;pageRequest++;el('older-messages').hidden=true;
     el('message-list').replaceChildren();el('message-status').textContent='';

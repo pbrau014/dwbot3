@@ -93,12 +93,26 @@ function requiredManualMetricsForSubmission(opened, eventId, participantId, subm
     ...(opened.repositories.participantManualRewardClaims?.listForSubmission({ eventId, participantId, submissionId }) || []),
     ...(opened.repositories.participantManualMetricClaims?.listForSubmission({ eventId, participantId, submissionId }) || []),
   ];
-  const pendingClaims = new Set(claims.filter((claim) => claim.reviewState === null || claim.reviewState === 'pending_review').map((claim) => claim.metricCode));
+  // Once a participant has supplied a value, only a rejection calls for a replacement.
+  const submittedClaims = new Set(claims.filter((claim) => claim.reviewState === null ||
+    claim.reviewState === 'pending_review' || claim.reviewState === 'accepted_for_score').map((claim) => claim.metricCode));
+  // The browser and installed Reader may have already supplied the required
+  // fields. Never borrow a report from another participant, game or event.
+  const confirmed = opened.db?.prepare?.(`SELECT r.measurements_json FROM reader_match_reports r
+    JOIN submissions s USING(submission_id,event_id,participant_id)
+    JOIN submission_game_assignments a USING(submission_id,game_id)
+    WHERE r.event_id=? AND r.participant_id=? AND r.submission_id=? AND s.status='completed'`)
+    .get(eventId, participantId, submissionId);
+  if (confirmed) {
+    for (const item of JSON.parse(confirmed.measurements_json)) {
+      if (Number.isSafeInteger(item?.value) && item.value >= 0) submittedClaims.add(item.id);
+    }
+  }
   const acceptedSupplementalClaims = new Set(claims.filter((claim) => claim.reviewState === 'accepted_supplemental').map((claim) => claim.metricCode));
-  const requiredSet = new Set(required.filter((metric) => !pendingClaims.has(metric)));
+  const requiredSet = new Set(required.filter((metric) => !submittedClaims.has(metric)));
   const currentFields = new Map(fields.map((field) => [field?.fieldName, field]));
   for (const metric of policy.requiredMetrics) {
-    if (pendingClaims.has(metric) || acceptedSupplementalClaims.has(metric)) continue;
+    if (submittedClaims.has(metric) || acceptedSupplementalClaims.has(metric)) continue;
     if (CORE_FALLBACK_METRICS.includes(metric)) {
       const field = currentFields.get(metric);
       if (field && ['populated','human_reviewed'].includes(field.reviewState) && field.value !== null && field.value !== undefined) continue;

@@ -14,9 +14,9 @@ function number(value, label, positive = false) {
 export function scoreDWBOTEvent({ kind, metricCode = kind, players, settings, singleGamePilot = false, gamesPerPlayer } = {}) {
   if (!['damage', 'kills', 'race', 'grand'].includes(kind) || !Array.isArray(players) || !players.length || !settings) throw new Error('A complete scoring cohort and profile are required.');
   if (kind === 'damage' && !isSupportedPrimaryMetric(metricCode)) throw new Error('Unsupported standard scoring metric.');
-  if (kind === 'kills' && metricCode !== 'kills') throw new Error('Kills formula requires the Kills metric.');
+  if (kind === 'kills' && !isSupportedPrimaryMetric(metricCode)) throw new Error('Unsupported Kills scoring metric.');
   if ((kind === 'race' || kind === 'grand') && metricCode !== kind) throw new Error('Special scoring formulas do not accept a substituted metric.');
-  const inputField = kind === 'damage' ? metricCode : kind === 'kills' ? 'kills' : 'race_elapsed_seconds';
+  const inputField = kind === 'damage' || kind === 'kills' ? metricCode : 'race_elapsed_seconds';
   const normalizedPlayers = players.map(player => ({
     ...player,
     games: Array.isArray(player.games) ? player.games.map(game => {

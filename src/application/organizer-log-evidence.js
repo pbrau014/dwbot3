@@ -3,6 +3,7 @@ import path from 'node:path';
 import { FIELD_NAMES } from '../domain/field-candidate-parser.js';
 import { readGameOpeningSnapshot } from '../persistence/game-opening-snapshot.js';
 import { readFrozenAdmissionPolicy } from '../persistence/frozen-admission-policy.js';
+import { pendingMeasurementPolicy } from '../persistence/measurement-policy.js';
 import { evaluateReplayEventGameMatch } from '../replay/replay-event-match.js';
 import { inspectRequiredReplay } from '../persistence/physical-evidence-integrity.js';
 
@@ -43,8 +44,17 @@ function readerValue(db, {eventId, participantId, gameId, metric, arenaUniqueId,
       AND json_extract(s.event_metadata_json,'$.reader_opening.snapshot_sha256')=?
       AND json_extract(s.event_metadata_json,'$.reader_opening.configuration_sha256')=?
     LIMIT 2`).all(eventId,participantId,metric,gameId,arenaUniqueId,openingSha256,configurationSha256);
-  if (rows.length > 1) fail('organizer_log_claim_conflict');
-  return rows.length ? JSON.parse(rows[0].value_json) : null;
+  const values=new Set(rows.map(row=>JSON.parse(row.value_json)));
+  const report=db.prepare(`SELECT measurements_json FROM reader_match_reports WHERE event_id=?
+    AND participant_id=? AND game_id=? AND arena_id=? AND opening_sha256=?`)
+    .get(eventId,participantId,gameId,arenaUniqueId,openingSha256);
+  if (report) {
+    const sample=JSON.parse(report.measurements_json).find(item=>item.id===metric);
+    if (sample?.source==='local_measurement') values.add(sample.value);
+    else if (sample?.source==='participant_correction') values.add(sample.original);
+  }
+  if (values.size > 1) fail('organizer_log_claim_conflict');
+  return values.size ? values.values().next().value : null;
 }
 
 async function prepareOrganizerLogImport({
@@ -197,6 +207,7 @@ function verifyReceiptScope({ db, artifactsPath, evidence }) {
   }
   const logStatus = policy.items.find(item => item.id === 'python_log')?.status;
   if (!['optional','required'].includes(logStatus)) fail('organizer_log_policy_unavailable');
+  if (logStatus==='required' && pendingMeasurementPolicy(db,eventId,gameId)) fail('measurement_policy_approval_required');
 }
 
 /** Explicit owner approval creates the scoped, reviewed score input in one transaction. */

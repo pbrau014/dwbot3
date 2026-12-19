@@ -58,11 +58,17 @@ export function createTournamentPublicationWorker({ opened, projectionService, f
         durableReceipt: true, recoverReceipt: job.interrupted }));
       outcome={status:'sent',messageId:result.messageId,sha256:prepared.sha256};
     } catch (error) {
-      // Any terminal response after a mutation attempt may hide an earlier
-      // successful attempt. Retry only via the read-only reconciliation path.
-      const status = deliveryStarted ? 'retry' : error.retryable === false ? 'failed' : error.status === 409 || error.code === 'stale_projection_version' ? 'stale' : 'retry';
-      const errorCode = (deliveryStarted || job.interrupted) ? 'discord_publication_reconciliation_unavailable' : error.code || 'discord_unavailable';
-      outcome={status,errorCode};
+      // A rejected read during recovery cannot clear an earlier attempt.
+      // Uncertain mutations still permit observation only, even across restart.
+      const rejected=deliveryStarted && !job.interrupted && error.deliveryRejected===true;
+      const uncertain=(deliveryStarted && !rejected) || job.interrupted;
+      const status = deliveryStarted && !rejected ? 'retry' : error.retryable === false ? 'failed' :
+        error.status === 409 || error.code === 'stale_projection_version' ? 'stale' : 'retry';
+      const reason=({401:'discord_credential_rejected',403:'discord_permission_denied',
+        404:'discord_destination_missing',429:'discord_rate_limited'})[error.status];
+      const errorCode=reason || (uncertain?'discord_publication_reconciliation_unavailable':
+        error.code==='stale_projection_version'?error.code:'discord_unavailable');
+      outcome={status,errorCode,rejected,retryAfterMs:error.retryAfterMs};
     }
     repository.finishDiscordPublication({outboxId:job.outboxId,claimToken:job.claimToken,...outcome,now:utc(clock())});
     return true;

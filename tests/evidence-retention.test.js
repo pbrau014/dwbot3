@@ -23,6 +23,14 @@ test('replay expiry observes both selected retention and the 48-hour governing f
   assert.equal(selected.expiryAt, '2026-11-09T12:00:00.000Z');
 });
 
+test('new screenshot retention uses the measurement policy and honors active disputes',()=>{
+  const policy={status:'host_selected_draft_policy_not_enforced',automaticDeletionEnabled:false,
+    appealWindow:{choiceId:'48_hours'},participantPythonLog:null,participantLogScoreRetention:{choiceId:'48_hours_after_resolution'}};
+  const input={evidenceType:'participant_screenshot',policy,finalResolutionAt:'2026-11-01T12:00:00.000Z'};
+  assert.equal(calculateEvidenceExpiry(input).expiryAt,'2026-11-03T12:00:00.000Z');
+  assert.equal(calculateEvidenceExpiry({...input,openHolds:['dispute']}).expiryAt,null);
+});
+
 test('python.log retention starts after final appeal and dispute resolution', () => {
   const result = calculateEvidenceExpiry({ evidenceType: 'participant_python_log', policy: policy('48_hours_minimum', '7_days_after_resolution'),
     finalResolutionAt: '2026-11-05T12:00:00.000Z' });

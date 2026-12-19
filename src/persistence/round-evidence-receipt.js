@@ -11,6 +11,7 @@ export function computeRoundAssignmentSha256(row) {
       row.fields,row.scoreMetricClaims,row.scoreInputs,row.replayMetadata?.ship??null,
       row.required_fields_json??null,row.evidenceStatuses,
       ...(row.organizerLogEvidence ? [row.organizerLogEvidence] : []),
+      ...(row.readerReport ? [row.readerReport] : []),
     ]),'utf8').digest('hex');
   } catch { return null; }
 }

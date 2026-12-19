@@ -1,9 +1,10 @@
-import { createFourNightSchedule } from '../domain/four-night-beta.js';
-import { EVIDENCE, EXTRA_QUESTIONS, KNOWN_MAPS, MODES, READER_QUESTIONS,
+import { createFourNightSchedule, nightMetricInputs, workbookSlots } from '../domain/four-night-beta.js';
+import { describeSettingsDeadline } from '../domain/settings-deadline.js';
+import { EVIDENCE, EXTRA_QUESTIONS, KNOWN_MAPS, MODES, READER_QUESTIONS, PILOT_SCORE_METRICS, pilotMetricLabel, pilotNightLabel,
   pilotDetailDefault, utcFromLocal, getPilotIssues, localDateTime, pilotOptionAvailable, resolveFourNightSetup, starterRoster } from '../domain/pilot-setup.js';
 import { readOrganizerPanelState, writeOrganizerPanelState } from './organizer-panel-state.js';
 import { createPilotRuntimeNotice } from './pilot-setup.js';
-import { createPilotProgress, paintPilotProgress, mountWorkflowTabs } from './pilot-setup.js';
+import { createPilotProgress, paintPilotProgress, mountWorkflowTabs, organizerRulebook } from './pilot-setup.js';
 
 const captions = {schedule:'Schedule and games',teams:'Teams and registration',battle:'Battle rules and Training Room',
   scoring:'Scoring',evidence:'Evidence and appeals',discord:'Tournament communication',review:'Review and start'};
@@ -183,16 +184,14 @@ export async function mountOrganizer({ root, request, openAdministration, initia
   }
   function extra(parent,key) {
     if(READER_QUESTIONS.has(key)&&!draft.reader || key==='lineup_visibility'&&!draft.training || key==='ban_categories'&&!draft.bans) return;
+    if(key==='signed_update_publish_location' && state.discordEnabled===false) return;
     const q=state.catalog.screens.flatMap(s=>s.questions).find(q=>q.id===key);
     if(!q)return;
     const defaults=createPilotSetupDefaults();
-    let raw=Object.hasOwn(draft.extra,key)?draft.extra[key]:defaults[key];
+    const raw=Object.hasOwn(draft.extra,key)?draft.extra[key]:defaults[key];
     if(q.answerType==='text') {
       if(q.description)node('p',q.description,parent).className='help';
-      const missingRequiredAnswer=q.required&&(typeof raw!=='string'||!raw.trim());
-      if(missingRequiredAnswer) { raw='text'; draft.extra[key]=raw; }
       control(parent,key,q.prompt||labels[key]||'Details',raw??'',v=>{draft.extra[key]=v;mark();},{type:'textarea',maxLength:q.maxLength||1500,required:q.required});
-      if(missingRequiredAnswer) mark();
       return;
     }
     const group=node('fieldset','',parent);group.id='pilot-'+key;node('legend',labels[key],group);
@@ -238,6 +237,8 @@ export async function mountOrganizer({ root, request, openAdministration, initia
   function gameSummary() {return 'Game 1 · '+draft.map+' · '+draft.mode+' · '+draft.teamSize+'v'+draft.teamSize+' · '+draft.duration+' min · '+(draft.metric==='kills'?'Kills':'Damage');}
   function renderEvent(parent,event) {
     node('h1',event.name,parent);
+    if(event.settingsDeadline) node('p','Tournament settings '+(event.settingsDeadline.locked?'locked ':'lock ')+localTime(event.settingsDeadline.locksAt,event.timezone),parent);
+    if(event.rulebook) organizerRulebook(parent,{request,id:event.rulebook,expectedHash:event.rulebookSha256});
     node('p',event.status==='active'?'Tournament active':'Tournament '+event.status,parent);
     const administrationStatus=node('p','',parent);administrationStatus.setAttribute('role','status');
     const administration=button(parent,'Open tournament administration',async()=>{
@@ -248,6 +249,10 @@ export async function mountOrganizer({ root, request, openAdministration, initia
       finally { administration.disabled=false; }
     });
     administration.className='button primary';
+    if(event.status==='active' || event.status==='paused')button(parent,'Review Activity and finish evenings',async()=>{
+      try {await openAdministration(event.eventId,event.name,'activity');}
+      catch {administrationStatus.textContent='Activity could not open. Reload the saved tournament and try again.';}
+    });
     if(createNext) {
       const saved=node('details','',parent);node('summary','Set up another tournament',saved);
       const status=node('p','',saved);status.setAttribute('role','status');
@@ -258,17 +263,21 @@ export async function mountOrganizer({ root, request, openAdministration, initia
       });
     }
     const delivery=event.delivery || {};
-    node('p',delivery.discord?'Discord update '+delivery.discord.version+' · '+delivery.discord.state:'Discord publication pending',parent);
-    node('p',delivery.signed?'Signed update '+delivery.signed.version+' exported · '+localTime(delivery.signed.exportedAt,event.timezone):'Signed export pending',parent);
-    node('p','Each participant can confirm import in their reader.',parent);
+    if (state.discordEnabled!==false && draft.publish)
+      node('p',delivery.discord?'Discord update '+delivery.discord.version+' · '+delivery.discord.state:'Discord publication pending',parent);
+    if (draft.reader) {
+      node('p',delivery.signed?'Signed update '+delivery.signed.version+' exported · '+localTime(delivery.signed.exportedAt,event.timezone):'Signed export pending',parent);
+      node('p','Each participant can confirm import in their reader.',parent);
+    }
     const game=event.game;
     if(event.nights) {
       const next=event.nights.find(n=>n.status==='planned');
       const open=event.nights.find(n=>n.status==='open');
-      if(open || next)node('h2',(open?'Reporting open':'Next match')+' · Night '+(open||next).round+' · '+(open||next).metric,parent);
+      if(open || next)node('h2',(open?'Reporting open':'Next match')+' · Night '+(open||next).round+' · '+((open||next).scoreLabel||(open||next).metric),parent);
       for(const night of event.nights) {
-        const section=detail(parent,'run-night-'+night.round,'Night '+night.round+' · '+night.metric+' · '+night.status);
+        const section=detail(parent,'run-night-'+night.round,'Night '+night.round+' · '+(night.scoreLabel||night.metric)+' · '+night.status);
         node('p',localTime(night.startsAt,event.timezone)+(night.room?' · '+night.room:''),section);
+        if(night.locksAt) node('p','Evening settings '+(night.locked?'locked ':'lock ')+localTime(night.locksAt,event.timezone),section);
         const action=(label,url,body)=>{
           const control=button(section,label,async()=>{
             control.disabled=true;
@@ -277,16 +286,24 @@ export async function mountOrganizer({ root, request, openAdministration, initia
               state=await request('/api/setup/pilot');
               draft=state.draft;
               render();
-            } catch {
-              node('p','Check the game status and outstanding reviews in Administration.',section);
+            } catch(error) {
+              node('p',error.message==='settings_locked'?'Evening settings have locked. You can still submit results and corrections.':
+                error.message==='settings_changed'?'The schedule changed. Reload the saved schedule before editing.':
+                'Check the game status and outstanding reviews in Administration.',section);
               control.disabled=false;
             }
           });
         };
         if(event.status==='active') {
-          if(night.status==='planned' || night.status==='void' && !event.nights.some(n=>n.round===night.round && n.gameId!==night.gameId && n.status!=='void')) {
+          if(night.status==='planned'&&!night.locked || night.status==='void' && !event.nights.some(n=>n.round===night.round && n.gameId!==night.gameId && n.status!=='void')) {
             const time=control(section,null,'New start · '+event.timezone,localDateTime(night.startsAt,event.timezone),null,{type:'datetime-local'});
-            action(night.status==='void'?'Schedule replacement':'Postpone match','/api/games/'+night.gameId+'/schedule',()=>({operation:night.status==='void'?'replace':'postpone',startsAt:utcFromLocal(time.value,event.timezone)}));
+            const proposed=node('p','',section);
+            proposed.setAttribute('role','status');
+            const preview=()=>{proposed.textContent=night.status==='void'?'A replacement keeps the original evidence and scoring settings.':
+              describeSettingsDeadline(utcFromLocal(time.value,event.timezone),event.timezone);};
+            time.addEventListener('input',preview);
+            preview();
+            action(night.status==='void'?'Schedule replacement':'Postpone match','/api/games/'+night.gameId+'/schedule',()=>({operation:night.status==='void'?'replace':'postpone',startsAt:utcFromLocal(time.value,event.timezone),expectedStartsAt:night.startsAt}));
           }
           if(['planned','open','closed'].includes(night.status)) {
             const corrections=detail(section,'change-'+night.gameId,'Match corrections');
@@ -341,7 +358,7 @@ export async function mountOrganizer({ root, request, openAdministration, initia
     const summaryValues={schedule:draft.date+' '+draft.time,teams:'Blue '+draft.teamSize+' · Gold '+draft.teamSize+' · '+draft.roster.filter(p=>p.sample).length+' sample slots',
       battle:draft.training?(draft.room||'Training Room'):'Standard game setup',scoring:'Damage · Kills · Race · Grand YOLO',
       evidence:({required:'Local log required',optional:'Local log optional',not_collected:'Local log not collected'})[draft.evidence.python_log],
-      discord:(draft.applicationDefaults?.workspaceGuildId?'Default workspace '+draft.applicationDefaults.workspaceGuildId:'Application workspace')+
+      discord:(state.discordEnabled===false?'Participant updates':draft.applicationDefaults?.workspaceGuildId?'Default workspace '+draft.applicationDefaults.workspaceGuildId:'Application workspace')+
         (state.applicationReady?' · Ready':' · Needs attention')};
     for(const [id,value] of Object.entries(summaryValues)) {
       const s=root.querySelector('[data-section="'+id+'"] > summary');
@@ -374,17 +391,21 @@ export async function mountOrganizer({ root, request, openAdministration, initia
     const newTime=root.querySelector('#pilot-new-time');
     if(newTime) newTime.hidden=!locally.some(i=>i.field==='time');
     const timeHelp=root.querySelector('#pilot-time-help');
-    if(timeHelp)timeHelp.textContent=locally.find(i=>i.field==='time')?.label||'';
+    if(timeHelp)timeHelp.textContent=locally.find(i=>i.field==='time')?.label||'Tournament · '+describeSettingsDeadline(schedule.nights[0]?.startsAt,draft.timezone,currentTime);
+    for(const night of schedule.nights) {
+      const label=root.querySelector('#pilot-lock-night-'+night.roundNumber);
+      if(label) label.textContent=describeSettingsDeadline(night.startsAt,draft.timezone,currentTime);
+    }
     const preview=root.querySelector('#pilot-review-summary');
     if(preview)preview.textContent=draft.name+' · '+draft.date+' '+draft.time+' '+draft.timezone+' · '+gameSummary()+
       (!dirty&&!saving&&state.gameStart?' · Match at '+localTime(state.gameStart,draft.timezone):'');
     const reviewNights=root.querySelector('#pilot-review-nights');
     if(reviewNights) {
       reviewNights.replaceChildren();
-      const labels=['Damage','Kills','Race','Grand YOLO'];
       for(const night of schedule.nights) {
         const time=night.startsAt?localTime(night.startsAt,draft.timezone):'Choose a start time';
-        node('li','Night '+night.roundNumber+' · '+labels[night.roundNumber-1]+' · '+time+
+        node('li','Night '+night.roundNumber+' · '+pilotNightLabel(night)+' · '+time+' · '+night.map+' · '+night.mode+
+          (night.requiredMetrics?.length?' · Additional statistics '+night.requiredMetrics.map(pilotMetricLabel).join(', '):'')+
           (night.scoreKind==='grand'?' · Fixed Grand YOLO formula':' · Pool '+night.pool)+' · Required evidence: '+Object.entries(night.evidence).filter(([,v])=>v==='required').map(([k])=>EVIDENCE.find(([id])=>id===k)?.[1]||k).join(', ')+(draft.training?' · '+night.room+' · '+night.roomInstructions:''),reviewNights);
       }
       node('li','Total calculation pools: '+schedule.nights.filter(n=>n.scoreKind!=='grand').reduce((total,n)=>total+n.pool,0)+'. Side prizes are separate.',reviewNights);
@@ -481,6 +502,7 @@ export async function mountOrganizer({ root, request, openAdministration, initia
       const nights=createFourNightSchedule(draft,draft.nights);
       for(const [index,night] of nights.entries()) {
         const section=detail(form,'night-'+night.roundNumber,'Night '+night.roundNumber+' · '+nightLabels[index]);
+        node('p','',section).id='pilot-lock-night-'+night.roundNumber;
         const edit=(key,value)=>{
           const overrides=structuredClone(draft.nights ?? [{},{},{},{}]);
           overrides[index][key]=value;
@@ -488,6 +510,36 @@ export async function mountOrganizer({ root, request, openAdministration, initia
           mark();
         };
         const coefficientPanel=detail(form,'coefficients-'+night.roundNumber,'Night '+night.roundNumber+' · '+nightLabels[index]+' scoring');
+        for(const [key,label,choices] of [['map','Map',KNOWN_MAPS],['mode','Battle mode',MODES]]) {
+          control(section,'night-'+night.roundNumber+'-'+key,label,night[key]??'',value=>edit(key,value||undefined),
+            {options:[['','Use tournament selection'],...choices]});
+        }
+        const options=PILOT_SCORE_METRICS.map(({id})=>[id,pilotMetricLabel(id)]);
+        const inputs=nightMetricInputs(night);
+        const requiredControls=new Map();
+        const showScoredMetrics=()=>{
+          const automatic=new Set(Object.values(inputs));
+          for(const [id,box] of requiredControls){
+            box.disabled=automatic.has(id);
+            box.checked=box.disabled || !!draft.nights?.[index]?.requiredMetrics?.includes(id);
+          }
+        };
+        for(const slot of workbookSlots(night.scoreKind)){
+          control(coefficientPanel,'night-'+night.roundNumber+'-'+slot+'-metric','Statistic for the '+pilotMetricLabel(slot)+' equation',inputs[slot],value=>{
+            inputs[slot]=value;
+            edit('formulaInputs',{...inputs});
+            showScoredMetrics();
+          },{options,required:true});
+        }
+        const required=node('details','',coefficientPanel);
+        node('summary','Required statistics',required);
+        node('p','Scored statistics are required. Choose any additional values to collect for this evening.',required);
+        for(const [id,label] of options)requiredControls.set(id,control(required,'night-'+night.roundNumber+'-required-'+id,label,false,selected=>{
+          const ids=new Set(draft.nights?.[index]?.requiredMetrics||[]);
+          if(selected)ids.add(id);else ids.delete(id);
+          edit('requiredMetrics',[...ids]);
+        },{type:'checkbox'}));
+        showScoredMetrics();
         const titles={multiplier:'Award multiplier',tierPower:'Tier adjustment',tierWeight:'Tier weight',damageWeight:'Damage weight',killsWeight:'Kills weight',timeWeight:'Time weight'};
         for(const [key,value] of Object.entries(night.coefficients)) {
           control(coefficientPanel,'night-'+night.roundNumber+'-'+key,titles[key],value,newValue=>{
@@ -561,9 +613,13 @@ export async function mountOrganizer({ root, request, openAdministration, initia
       backup.id='pilot-backup';
     }
     const discord=detail(form,'discord');
-    if(draft.applicationDefaults?.workspaceGuildId) node('p','Default Discord workspace: '+draft.applicationDefaults.workspaceGuildId+'. New tournaments inherit this saved server; publication settings below remain tournament-specific.',discord).className='help';
-    field(discord,'publish','Enable Discord publication',{type:'checkbox',structural:true});
-    if(draft.publish)node('p','Preview and send approved updates in Administration.',discord);
+    if(state.discordEnabled===false) {
+      node('p','Discord is disabled in the active communication mode. The organizer controls when to share updates.',discord).className='help';
+    } else {
+      if(draft.applicationDefaults?.workspaceGuildId) node('p','Default Discord workspace: '+draft.applicationDefaults.workspaceGuildId+'. New tournaments inherit this saved server; publication settings below remain tournament-specific.',discord).className='help';
+      field(discord,'publish','Enable Discord publication',{type:'checkbox',structural:true});
+      if(draft.publish)node('p','Preview and send approved updates in Administration.',discord);
+    }
     field(discord,'reader','Include signed participant viewer',{type:'checkbox',structural:true});
     EXTRA_QUESTIONS.discord.forEach(k=>extra(discord,k));
     if(draft.legacy) {
@@ -580,12 +636,13 @@ export async function mountOrganizer({ root, request, openAdministration, initia
     const review=node('section','',form);review.id='pilot-review';review.tabIndex=-1;review.dataset.workflowPhase='review';node('h2','Review and start',review);
     const preview=node('p','',review);preview.id='pilot-review-summary';
     node('ol','',review).id='pilot-review-nights';
-    node('p','Default Discord workspace: '+(draft.applicationDefaults?.workspaceGuildId||'configured in application settings')+'.',review);
+    if(state.discordEnabled!==false) node('p','Default Discord workspace: '+(draft.applicationDefaults?.workspaceGuildId||'configured in application settings')+'.',review);
     node('p','Starting accepts these settings and opens tournament operations after setup checks pass.',review);
     const rules=state.generalRuleSet;
+    organizerRulebook(review,{request,id:draft.rulebook,change:state.accepted?null:value=>{draft.rulebook=value;mark();}});
     if (rules) node('p','General Tournament Rule Set · '+rules.title+' '+rules.version,review);
     if(draft.training)node('p',draft.room+' · '+draft.roomInstructions,review);
-    for(const [label,target] of [['Edit schedule','map'],['Edit roster','roster'],['Edit communication','publish']])button(review,label,()=>openField(target));
+    for(const [label,target] of [['Edit schedule','map'],['Edit roster','roster'],['Edit communication',state.discordEnabled===false?'reader':'publish']])button(review,label,()=>openField(target));
     if(state.canRevise) button(review,'Revise setup',async()=>{
       if(busy)return;
       busy=true;render();
@@ -596,7 +653,8 @@ export async function mountOrganizer({ root, request, openAdministration, initia
       finally {busy=false;render();}
     });
     const editions=node('div','',review);editions.id='pilot-rules';
-    if(state.accepted&&state.workspaceReady) node('p','Discord workspace saved. Tournament activation pending.',review);
+    if(state.accepted&&state.discordEnabled===false) node('p','Setup accepted. Tournament activation pending.',review);
+    else if(state.accepted&&state.workspaceReady) node('p','Discord workspace saved. Tournament activation pending.',review);
     else if(state.accepted) node('p','Setup accepted. Discord workspace setup is pending.',review);
     const result=node('p',startError,review);result.setAttribute('role','status');
     if(foreignRevision)button(review,'Load saved review',reloadSavedReview);

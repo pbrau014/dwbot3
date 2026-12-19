@@ -245,6 +245,8 @@ function setReadOnlyGatewayMode(enabled) {
   }
 }
 import {bindReaderValues} from './reader-values.js';
+import {bindReaderMatch} from './reader-match.js';
+import {requestedEvidenceAvailable} from './match-request.js';
 const directValues=bindReaderValues({
   el:id=>document.getElementById('direct-'+id),
   getSession:()=>directSession,
@@ -253,10 +255,41 @@ const directValues=bindReaderValues({
   loadParser:()=>import('./log-score-extract.js')
 });
 let directSession=null;
+const matchReports=bindReaderMatch({
+  root:document.getElementById('reader-match'),
+  request:(current,data)=>{
+    if(current!==directSession || current.eventCode!==data.eventCode)throw Error('session_changed');
+    return api('/api/reader-match-reports',{method:'POST',body:JSON.stringify(data),signal:AbortSignal.timeout(20000)});
+  },
+  loadParser:()=>import('./log-score-extract.js'),
+  openRequests:()=>{
+    document.getElementById('reader-tab-support').click();
+    directInbox.open=true;
+    document.getElementById('direct-refresh').click();
+  },
+  openEvidence:match=>{
+    const choice=document.getElementById('evidence-occurrence');
+    if([...choice.options].some(o=>o.value===match.gameId)){
+      choice.value=match.gameId;choice.dispatchEvent(new Event('change'));
+    }
+    replayFileInput.focus();replayFileInput.scrollIntoView({block:'center'});
+  },
+  openCorrection:submissionId=>{
+    const form=document.getElementById('direct-correction');
+    if(form.inert || (document.getElementById('direct-correct-value').value&&!window.confirm('Discard your unsent correction?')))return;
+    document.getElementById('reader-tab-support')?.click();
+    directInbox.open=true;
+    form.reset();directValues.resetCorrection();
+    document.getElementById('direct-correct-record').value=submissionId;
+    form.parentElement.open=true;
+    document.getElementById('direct-correct-field').focus();
+  }
+});
 const directInbox=document.querySelector('#direct-inbox');
 let inboxGeneration=0, inboxEvent='', inboxCursor, inboxRetry;
 function syncInbox(code){
   if(!directInbox||code===inboxEvent)return;
+  matchReports.reset();
   directValues.reset();directSession=null;
   inboxEvent=code; inboxGeneration++; inboxCursor=inboxRetry=undefined;
   directInbox.hidden=!code;
@@ -320,6 +353,37 @@ if(directInbox){
       if(generation!==inboxGeneration||request!==page)return;
       const rows=[...data.appeals,...data.messages];
       if(!before)list.replaceChildren();
+      for(const row of data.requests||[]){
+        const li=document.createElement('li'),choose=document.createElement('button');
+        choose.type='button';
+        choose.textContent='Prepare '+row.kind.replaceAll('_',' ')+' · Round '+row.round+' · Game '+row.game+(row.field?' · '+row.field:'');
+        choose.onclick=async()=>{
+          if(generation!==inboxGeneration || inboxEvent!==currentEvent || screenshotUploadInProgress)return;
+          let latest;
+          try{latest=await send({});}
+          catch{notice.textContent='Reconnect to verify the request before choosing a file.';return;}
+          if(generation!==inboxGeneration || inboxEvent!==currentEvent || screenshotUploadInProgress || !choose.isConnected)return;
+          if(!requestedEvidenceAvailable(row,latest)){
+            li.remove();notice.textContent='This request has changed or is complete. Refresh messages.';return;
+          }
+          const items=evidenceItemsForOccurrence(currentEvidencePolicy,row.gameId||'tournament_wide');
+          if(!items?.some(item=>item.id===row.kind && item.status==='required')){
+            notice.textContent='Refresh the event to load the required screenshot category.';return;
+          }
+          if(screenshotEvidenceFile.files?.length&&!window.confirm('Clear the current file selection and prepare this request?'))return;
+          evidenceOccurrence.value=row.gameId||'tournament_wide';
+          evidenceOccurrence.dispatchEvent(new Event('change'));
+          screenshotEvidenceKind.value=row.kind;screenshotEvidenceFile.value='';
+          screenshotEvidenceAck.checked=false;screenshotUploadId=null;
+          replayRecordIds.set(currentEvent+':'+row.gameId,row.submissionId);
+          requestedScreenshot={row,refresh:()=>load(),eventCode:currentEvent,generation};
+          screenshotEvidenceStatus.textContent='Choose the requested screenshot for submission '+row.submissionId+' and review it before sending.';
+          document.getElementById('reader-tab-submissions')?.click();
+          for(let parent=screenshotEvidenceForm.parentElement;parent;parent=parent.parentElement)if(parent.tagName==='DETAILS')parent.open=true;
+          screenshotEvidenceFile.focus();
+        };
+        li.append(choose);list.append(li);
+      }
       for(const row of rows){
         const li=document.createElement('li');
         li.textContent=row.status?'Appeal '+row.id+' · '+row.reference+' · '+row.status+(row.decision?' · '+row.decision:''):
@@ -328,7 +392,7 @@ if(directInbox){
       }
       document.querySelector('#direct-public').hidden=!data.discordChat;
       inboxCursor=data.before; older.hidden=!inboxCursor;
-      notice.textContent=rows.length?'Messages refreshed.':'No messages yet.';
+      notice.textContent=rows.length||data.requests?.length?'Messages refreshed.':'No messages yet.';
     }catch{if(generation===inboxGeneration&&request===page)notice.textContent='Messages unavailable. Check your connection and refresh.';}
   }
   document.querySelector('#direct-refresh').onclick=()=>load();
@@ -367,6 +431,7 @@ function updateGatewaySessionControls(sessionActive) {
     directSession=writable?{eventCode:currentEvent,replayUploadAvailable:true}:null;
   }
   document.getElementById('direct-values').hidden=!directSession;
+  void matchReports.sync(directSession);
   const directConnected = protocolV1State === 'CONNECTED';
   const canConnect = liveGatewayAvailable && Boolean(eventProfileSelect?.value) && !sessionActive && !directConnected;
   if (connectFeedButton) connectFeedButton.hidden = !canConnect;
@@ -693,6 +758,17 @@ const firstScoreGame = document.querySelector('#first-log-score-game');
 const firstScoreSend = document.querySelector('#first-log-score-send');
 const scoreSendLabel = firstScoreSend.textContent;
 const firstScoreStatus = document.querySelector('#first-log-score-status');
+const openGameFiles=document.querySelector('#open-game-files');
+openGameFiles?.addEventListener('click',async()=>{
+  const help=document.querySelector('#game-file-guidance');
+  openGameFiles.disabled=true;
+  try{
+    const {replays,profile}=await api('/api/open-game-file-locations',{method:'POST',body:JSON.stringify({confirmed:true})});
+    help.textContent=replays&&profile?'Opened the replays and profile folders. Choose a file below to review it.':
+      (replays?'Opened replays. ':profile?'Opened profile. ':'')+'Use Choose File below to browse to the missing folder in your game installation.';
+  }catch{help.textContent='Use Choose File to select a finished replay in replays or a local log in profile.';}
+  finally{openGameFiles.disabled=false;}
+});
 let firstScoreDraft = null;
 let firstScoreBusy = false;
 function localScoreFileError(error, { manualEntry = false } = {}) {
@@ -711,16 +787,19 @@ function localScoreFileError(error, { manualEntry = false } = {}) {
   }
 }
 const watchBattle=document.querySelector('#watch-battle-log');
+const includeRotated=document.querySelector('#include-rotated');
 let battleWatch, watchedGame;
 function stopBattleWatch(){
   battleWatch?.abort();
   battleWatch=null; watchedGame=null;
+  if(includeRotated)includeRotated.disabled=false;
   if(watchBattle)watchBattle.textContent='Watch a folder for this battle';
 }
 if(watchBattle && typeof window.showDirectoryPicker!=='function'){
   document.querySelector('#watch-battle-help').textContent='This browser does not support folder monitoring. Enter the battle ID, select the local file and choose Find score.';
 }
 if(watchBattle && typeof window.showDirectoryPicker==='function'){
+  document.querySelector('#include-rotated-label').hidden=false;
   watchBattle.hidden=false;
   window.addEventListener('pagehide',stopBattleWatch);
   watchBattle.onclick=async()=>{
@@ -740,13 +819,15 @@ if(watchBattle && typeof window.showDirectoryPicker==='function'){
     try{
       const directory=await window.showDirectoryPicker({mode:'read'});
       if(watch.signal.aborted)return;
-      firstScoreStatus.textContent='Checking python.log locally every 10 seconds. Nothing will be sent automatically.';
-      const values=await waitForBattleMeasurement(directory,arenaId,metric,watch.signal,undefined,true);
+      if(includeRotated)includeRotated.disabled=true;
+      firstScoreStatus.textContent='Waiting for final results. Checking selected logs locally every 10 seconds. Nothing will be sent automatically.';
+      const values=await waitForBattleMeasurement(directory,arenaId,metric,watch.signal,undefined,true,{includeRotated:includeRotated?.checked===true});
       if(!values||watch.signal.aborted||generation!==participantSessionGeneration||eventCode!==currentEvent||
         !renderedSnapshot?.sessionActive||!replayUploadAvailable||arena.value.trim()!==arenaId||gameId!==firstScoreGame.value||
         availableScoreGames().find(game=>game.gameId===gameId)?.logScoreMetric!==metric)return;
       const battle=arenaId||values.arenaId;
       arena.value=battle;
+      matchReports.applyMeasurements(gameId,battle,values);
       firstScoreDraft={eventCode,gameId,arenaId:battle,values:{[metric]:values[metric]},id:crypto.randomUUID()};
       firstScoreSend.disabled=false;
       const preview=Object.entries(values).filter(([key])=>Object.hasOwn(measurementLabels,key))
@@ -1034,6 +1115,7 @@ let participantRewardRequestId = null;
 let participantRewardRetryEnvelope = null;
 let participantStatusEnabled = false;
 let screenshotUploadId = null;
+let requestedScreenshot = null;
 let screenshotUploadInProgress = false;
 let replayUploadInProgress = false;
 
@@ -1245,7 +1327,14 @@ function render(snapshot, lastRefreshedAt, stale, source = null, staleReason = n
   const metrics = new Set((policy?.scoreGames || policy?.occurrences || []).map(game => game.logScoreMetric));
   const names = ['damage', 'kills'].filter(metric => metrics.has(metric)).map(metric => metric === 'damage' ? 'damage dealt' : 'ships destroyed');
   scoringGuide.textContent = (names.length ? 'For the games identified in this update, the organizer collects ' + names.join(' and ') + '. ' : '') +
-    'Check the published event rules for which games count, how points are added and how ties are settled. The standings show the results your organizer has published. If a result looks wrong, keep its receipt and contact your tournament administrator in Discord.';
+    'Check the event rules for which games count and how points are added. If a result looks wrong, keep its receipt and contact the organizer.';
+  const roundLabels=new Map();
+  for(const entry of snapshot.schedule||[]){
+    const match=/^(?:Night|Round) (\d+) · (?:Game \d+ · )?(.+)$/.exec(entry.title||'');
+    if(match && !/^Game \d+$/.test(match[2]) && entry.status!=='cancelled')roundLabels.set(Number(match[1]),match[2]);
+  }
+  if(roundLabels.size && snapshot.standings.some(row=>row.roundScores?.length))
+    scoringGuide.textContent+=' '+[...roundLabels].map(([round,label])=>'Round '+round+' · '+label).join(' / ');
   document.querySelector('#data-as-of').textContent = `Data as of ${safeDate(snapshot.dataAsOf)}`;
   document.querySelector('#last-refresh').textContent = `Last refreshed ${safeDate(lastRefreshedAt)}`;
   const standingCount = document.querySelector('#standing-count');
@@ -1385,7 +1474,7 @@ function updateScreenshotCategoryOptions(){
   const items=currentEvidencePolicy.scope==='tournament_wide'?currentEvidencePolicy.items:(occurrence?.items||[]);
   const byId=new Map(items.map(item=>[item.id,item]));
   for(const option of screenshotEvidenceKind.options){const item=byId.get(option.value);option.disabled=!item||item.status!=='required';option.textContent=({personal_score:'Personal Score',team_score:'Team Score (Base XP)',detailed_report:'Detailed Report',credits_xp:'Credits and XP (Credits, Ship XP, Free XP)'})[option.value]+(item?' — '+({required:'Required',optional:'Optional',not_collected:'Not collected'})[item.status]:' — unavailable');}
-  const screenshotAllowed=items.some(item=>['personal_score','team_score','detailed_report','credits_xp'].includes(item.id)&&['required','optional'].includes(item.status));
+  const screenshotAllowed=items.some(item=>['personal_score','team_score','detailed_report','credits_xp'].includes(item.id)&&item.status==='required');
   screenshotEvidenceSend.disabled=screenshotUploadInProgress||!screenshotAllowed||(currentEvidencePolicy.scope==='per_occurrence_override'&&!occurrence);
 }
 async function loadParticipantChatCapabilities() {
@@ -2405,9 +2494,11 @@ chooseReplayButton.addEventListener('click', async () => {
     updateEvidencePolicyPresentation();
   }
 });
-screenshotEvidenceFile.addEventListener('change', () => { screenshotUploadId = null; });
-screenshotEvidenceKind.addEventListener('change', () => { screenshotUploadId = null; });
+screenshotEvidenceFile.addEventListener('change', () => { screenshotUploadId = null; screenshotEvidenceAck.checked=false; });
+screenshotEvidenceKind.addEventListener('change', () => { requestedScreenshot=null;screenshotUploadId = null; screenshotEvidenceAck.checked=false; });
 evidenceOccurrence.addEventListener('change', () => {
+  requestedScreenshot=null;
+  screenshotEvidenceAck.checked=false;
   if (currentEvidencePolicy?.scope === 'per_occurrence_override') changeReaderGame(evidenceOccurrence.value);
   else screenshotUploadId = null;
   updateEvidencePolicyPresentation();
@@ -2425,7 +2516,7 @@ screenshotEvidenceForm.addEventListener('submit', async (event) => {
   }
   if (screenshotUploadInProgress) return;
   const related = replayRecordIds.get(currentEvent + ':' + gameId);
-  if (related && !window.confirm('Link this screenshot to replay submission ' + related + '?')) return;
+  if (related && !window.confirm('Link this screenshot to submission ' + related + '?')) return;
   if (gameId && !related) { screenshotEvidenceStatus.textContent='Send the matching replay for this game first.'; return; }
   screenshotUploadInProgress = true;
   const submittedEvent = currentEvent;
@@ -2437,6 +2528,19 @@ screenshotEvidenceForm.addEventListener('submit', async (event) => {
   screenshotEvidenceSend.disabled = true;
   screenshotEvidenceStatus.textContent = 'Validating and sending the original screenshot to the private tournament intake…';
   try {
+    if(requestedScreenshot){
+      const request=requestedScreenshot;
+      const latest=await api('/api/reader-messages',{method:'POST',body:JSON.stringify({eventCode:submittedEvent})});
+      if(request!==requestedScreenshot || currentEvent!==submittedEvent)return;
+      if(request.eventCode!==submittedEvent || request.generation!==inboxGeneration ||
+        request.row.submissionId!==related || request.row.gameId!==gameId || request.row.kind!==kind ||
+        !requestedEvidenceAvailable(request.row,latest)){
+        requestedScreenshot=null;screenshotEvidenceFile.value='';screenshotEvidenceAck.checked=false;screenshotUploadId=null;
+        screenshotEvidenceStatus.textContent='This request has changed or is complete. No file was sent.';
+        if(request.generation===inboxGeneration)void request.refresh();
+        return;
+      }
+    }
     screenshotUploadId ||= crypto.randomUUID();
     const uploadId = screenshotUploadId;
     const response = await fetch('/api/screenshot-evidence', { method: 'POST', cache: 'no-store', body: file,
@@ -2449,6 +2553,8 @@ screenshotEvidenceForm.addEventListener('submit', async (event) => {
     if (body.status !== 'review_required' || body.uploadId !== uploadId || !/^[a-f0-9]{64}$/.test(body.sha256 || '')) throw new Error('screenshot_upload_receipt_invalid');
     if (currentEvent === submittedEvent && currentEvidencePolicy?.scope === submittedPolicy && screenshotUploadId === uploadId) {
       screenshotEvidenceStatus.textContent = `${file.name} was sent to the private intake as ${kind.replaceAll('_', ' ')} evidence. It will be stored on the event owner’s computer for administrator review.`;
+      if(requestedScreenshot)void requestedScreenshot.refresh();
+      requestedScreenshot=null;
       screenshotEvidenceFile.value = ''; screenshotEvidenceAck.checked = false; screenshotUploadId = null;
     }
   } catch (error) {

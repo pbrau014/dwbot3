@@ -46,6 +46,19 @@ export function createRoundScoringProfileService({eventGamesRepository,eventConf
     let normalized;
     try { normalized=validateEventScoringCoefficientProfile(current.scoreKind,settings,classWeights); }
     catch { return Object.freeze({ready:false,blockers:[{code:'invalid_scoring_coefficient_values'}]}); }
+    const evidence=eventGamesRepository.getRoundEvidence({eventId,roundNumber});
+    const scheduled=evidence.games.filter(game=>game.status!=='void');
+    if(scheduled.length && scheduled.every(game=>game.status==='planned' && game.event_configuration_id===current.configurationId &&
+        game.score_kind===current.scoreKind) && evidence.assignments?.length===0) {
+      // Nothing has been played yet. Bind the preview to the actual schedule and
+      // prior coefficients, so rescheduling or opening play invalidates the form.
+      const previewToken=createHash('sha256').update(JSON.stringify({current,normalized,
+        schedule:scheduled.map(game=>[game.game_id,game.starts_at,game.ends_at,game.primary_metric])})).digest('hex');
+      return Object.freeze({ready:true,authoritative:false,preplay:true,eventId,roundNumber,scoringNightKey:current.scoringNightKey,
+        scoreKind:current.scoreKind,configurationId:current.configurationId,expectedVersion:current.profileVersion,
+        priorSettings:current.settings,priorClassWeights:current.classWeights,settings:normalized.settings,
+        classWeights:normalized.classWeights,priorInputsHash:null,proposedInputsHash:null,previewToken,impact:Object.freeze([])});
+    }
     const before=previewService.previewConfirmed({eventId,roundNumber,actor,allowPoolConfigurationPreview:true});
     const after=previewService.preview({eventId,roundNumber,actor,classWeights:normalized.classWeights,settings:normalized.settings});
     const priorBlockers=before.ready?[]:(before.blockers||[]).filter(item=>!String(item.code||'').includes('pool'));

@@ -59,7 +59,7 @@ async function packageHasLegacyRawLog(filename, byteLength) {
         12 + headerLength + header.replayLength + header.battleLogLength !== byteLength) {
       throw outboxError('replay_outbox_corrupt', 503);
     }
-    return header.battleLogLength > 0;
+    return header.battleLogLength > 0 || header.battleLogFilename != null || header.battleLogSourcePath != null || header.battleLogLastModified != null;
   } finally { await handle.close(); }
 }
 
@@ -90,6 +90,31 @@ export function createParticipantReplayDiskOutbox({ directory, maxEntries = DEFA
     }
   }
 
+  // Inspect framing only. A retired package cannot be delivered, replaced or
+  // deleted as a side effect of replay recovery.
+  async function ensureReplayOnly(filename,length) {
+    if(await packageHasLegacyRawLog(filename,length))throw outboxError('raw_battle_log_disallowed',409);
+  }
+  async function usableReplay(manifest) {
+    const key=stem(manifest.eventCode,manifest.submissionId);
+    try {
+      const legacy=await packageHasLegacyRawLog(packagePath(key),manifest.byteLength);
+      if(legacy!==null)return !legacy;
+    } catch(error) {
+      if(error?.message!=='replay_outbox_corrupt')throw error;
+    }
+    // Cancel the unusable claim only. Unknown bytes are never deleted here.
+    await writeFileAtomically(manifestPath(key),JSON.stringify({...manifest,state:'cancelled'}));
+    return false;
+  }
+  async function cleanupKnownReplay(filename) {
+    try {
+      const {size}=await fs.lstat(filename);
+      if(await packageHasLegacyRawLog(filename,size)===false)await fs.rm(filename,{force:true});
+    } catch(error) {
+      if(error?.code!=='ENOENT' && error?.message!=='replay_outbox_corrupt')throw error;
+    }
+  }
   async function pendingUsage(eventCode) {
     let names;
     try { names = await fs.readdir(directory); }
@@ -107,15 +132,20 @@ export function createParticipantReplayDiskOutbox({ directory, maxEntries = DEFA
         throw outboxError('replay_outbox_corrupt', 503);
       }
       if (manifest.state === 'pending') {
+        const filename=packagePath(stem(manifest.eventCode,manifest.submissionId));
+        if(!await usableReplay(manifest)) {
+          pendingPackages.add(path.basename(filename));
+          continue;
+        }
         bytes += manifest.byteLength;
         if (manifest.eventCode === eventCode) {
           entries++;
           latestCreatedAt = Math.max(latestCreatedAt, Date.parse(manifest.createdAt));
         }
         pendingPackages.add(`${stem(manifest.eventCode, manifest.submissionId)}.dwbevid`);
-      } else await fs.rm(packagePath(stem(manifest.eventCode, manifest.submissionId)), { force: true });
+      } else await cleanupKnownReplay(packagePath(stem(manifest.eventCode, manifest.submissionId)));
     }
-    for (const name of names) if (name.endsWith('.dwbevid') && !pendingPackages.has(name)) await fs.rm(path.join(directory, name), { force: true });
+    for (const name of names) if (name.endsWith('.dwbevid') && !pendingPackages.has(name)) await cleanupKnownReplay(path.join(directory, name));
     return { entries, bytes, latestCreatedAt };
   }
 
@@ -146,6 +176,7 @@ export function createParticipantReplayDiskOutbox({ directory, maxEntries = DEFA
       const existing = await readManifest(eventCode, submissionId);
       if (existing) {
         if (existing.sha256 !== sha256 || existing.byteLength !== payload.byteLength) throw outboxError('submission_id_conflict', 409);
+        await ensureReplayOnly(packagePath(key),existing.byteLength);
         if (existing.state === 'confirmed') {
           await fs.rm(packagePath(key), { force: true });
           return { state: 'confirmed', receipt: existing.receipt };
@@ -171,6 +202,7 @@ export function createParticipantReplayDiskOutbox({ directory, maxEntries = DEFA
       const createdAt = new Date(Math.max(currentTime, usage.latestCreatedAt + 1)).toISOString();
       const manifest = { version: 1, eventCode, submissionId, sha256, byteLength: payload.byteLength, state: 'pending', createdAt };
       let orphan;
+      await ensureReplayOnly(packagePath(key),payload.byteLength);
       try { orphan = await fs.readFile(packagePath(key)); } catch (error) { if (error?.code !== 'ENOENT') throw outboxError('replay_outbox_unavailable', 503); }
       if (orphan) {
         if (createHash('sha256').update(orphan).digest('hex') !== sha256) await writeFileAtomically(packagePath(key), payload);
@@ -188,6 +220,7 @@ export function createParticipantReplayDiskOutbox({ directory, maxEntries = DEFA
       const key = stem(eventCode, submissionId);
       const manifest = await readManifest(eventCode, submissionId);
       if (!manifest || manifest.state !== 'pending' || manifest.sha256 !== sha256) throw outboxError('replay_outbox_claim_missing', 409);
+      await ensureReplayOnly(packagePath(key),manifest.byteLength);
       const confirmed = { ...manifest, state: 'confirmed', receipt };
       await writeFileAtomically(manifestPath(key), JSON.stringify(confirmed));
       await fs.rm(packagePath(key), { force: true });
@@ -202,6 +235,7 @@ export function createParticipantReplayDiskOutbox({ directory, maxEntries = DEFA
       const key = stem(eventCode, submissionId);
       const manifest = await readManifest(eventCode, submissionId);
       if (!manifest || manifest.state !== 'pending' || manifest.sha256 !== sha256) throw outboxError('replay_outbox_claim_missing', 409);
+      await ensureReplayOnly(packagePath(key),manifest.byteLength);
       // Match the occurrence and score-only package before recording a terminal outcome.
       const bytes = await fs.readFile(packagePath(key));
       if (bytes.byteLength !== manifest.byteLength || createHash('sha256').update(bytes).digest('hex') !== sha256) throw outboxError('replay_outbox_corrupt', 503);
@@ -220,7 +254,6 @@ export function createParticipantReplayDiskOutbox({ directory, maxEntries = DEFA
       const manifest = await readManifest(eventCode, submissionId);
       if (!manifest || manifest.state !== 'pending') return null;
       if (await packageHasLegacyRawLog(packagePath(stem(eventCode, submissionId)), manifest.byteLength)) {
-        await discardLegacyPackage(manifest);
         throw outboxError('raw_battle_log_disallowed', 409);
       }
       const bytes = await fs.readFile(packagePath(stem(eventCode, submissionId)));
@@ -231,46 +264,6 @@ export function createParticipantReplayDiskOutbox({ directory, maxEntries = DEFA
     });
   }
 
-  async function discardLegacyPackage(manifest) {
-    const key = stem(manifest.eventCode, manifest.submissionId);
-    await writeFileAtomically(manifestPath(key), JSON.stringify({ ...manifest, state: 'cancelled' }));
-    await fs.rm(packagePath(key), { force: true });
-  }
-
-  async function purgeLegacyRawLogs() {
-    return exclusive(async () => {
-      let names;
-      try { names = await fs.readdir(directory); }
-      catch (error) { if (error?.code === 'ENOENT') return 0; throw outboxError('replay_outbox_unavailable', 503); }
-      let removed = 0;
-      for (const name of names) {
-        if (!name.endsWith('.json')) continue;
-        let manifest;
-        try { manifest = JSON.parse(await fs.readFile(path.join(directory, name), 'utf8')); }
-        catch { throw outboxError('replay_outbox_corrupt', 503); }
-        if (!validManifest(manifest, manifest?.eventCode, manifest?.submissionId) || name !== `${stem(manifest.eventCode, manifest.submissionId)}.json`) {
-          throw outboxError('replay_outbox_corrupt', 503);
-        }
-        if (manifest.state !== 'pending') {
-          await fs.rm(packagePath(stem(manifest.eventCode, manifest.submissionId)), { force: true });
-          continue;
-        }
-        let containsLog;
-        try { containsLog = await packageHasLegacyRawLog(packagePath(stem(manifest.eventCode, manifest.submissionId)), manifest.byteLength); }
-        catch (error) {
-          if (error?.message !== 'replay_outbox_corrupt') throw error;
-          await discardLegacyPackage(manifest);
-          removed += 1;
-          continue;
-        }
-        if (containsLog !== false) {
-          await discardLegacyPackage(manifest);
-          removed += 1;
-        }
-      }
-      return removed;
-    });
-  }
 
   async function listPending({ eventCode }) {
     return exclusive(async () => {
@@ -287,21 +280,8 @@ export function createParticipantReplayDiskOutbox({ directory, maxEntries = DEFA
         if (!validManifest(manifest, manifest?.eventCode, manifest?.submissionId) || name !== `${stem(manifest.eventCode, manifest.submissionId)}.json`) {
           throw outboxError('replay_outbox_corrupt', 503);
         }
-        if (manifest.state !== 'pending') {
-          await fs.rm(packagePath(stem(manifest.eventCode, manifest.submissionId)), { force: true });
-          continue;
-        }
-        let containsLog;
-        try { containsLog = await packageHasLegacyRawLog(packagePath(stem(manifest.eventCode, manifest.submissionId)), manifest.byteLength); }
-        catch (error) {
-          if (error?.message !== 'replay_outbox_corrupt') throw error;
-          await discardLegacyPackage(manifest);
-          continue;
-        }
-        if (containsLog !== false) {
-          await discardLegacyPackage(manifest);
-          continue;
-        }
+        if (manifest.eventCode!==eventCode || manifest.state!=='pending') continue;
+        if(!await usableReplay(manifest))continue;
         if (manifest.eventCode === eventCode) {
           pending.push({ eventCode, submissionId: manifest.submissionId, sha256: manifest.sha256, byteLength: manifest.byteLength, createdAt: manifest.createdAt });
         }
@@ -314,6 +294,7 @@ export function createParticipantReplayDiskOutbox({ directory, maxEntries = DEFA
     return exclusive(async () => {
       if (!EVENT_CODE.test(eventCode || '') || !SUBMISSION_ID.test(submissionId || '')) throw outboxError('invalid_submission_id', 400);
       const manifest = await readManifest(eventCode, submissionId);
+      if(manifest?.state==='pending' && await packageHasLegacyRawLog(packagePath(stem(eventCode,submissionId)),manifest.byteLength))return null;
       return manifest ? { state: manifest.state, sha256: manifest.sha256, byteLength: manifest.byteLength, receipt: manifest.receipt || null, ...(manifest.state === 'rejected' ? { rejection: manifest.rejection } : {}) } : null;
     });
   }
@@ -327,11 +308,12 @@ export function createParticipantReplayDiskOutbox({ directory, maxEntries = DEFA
       if (manifest.state === 'confirmed') return { state: 'confirmed', receipt: manifest.receipt };
       if (manifest.state === 'cancelled') return { state: 'cancelled' };
       if (manifest.state === 'rejected') return { state: 'rejected' };
+      await ensureReplayOnly(packagePath(key),manifest.byteLength);
       await writeFileAtomically(manifestPath(key), JSON.stringify({ ...manifest, state: 'cancelled' }));
       await fs.rm(packagePath(key), { force: true });
       return { state: 'cancelled' };
     });
   }
 
-  return Object.freeze({ enqueue, saveReceipt, saveRejection, readPackage, listPending, lookup, clearPending, purgeLegacyRawLogs });
+  return Object.freeze({ enqueue, saveReceipt, saveRejection, readPackage, listPending, lookup, clearPending });
 }

@@ -331,6 +331,7 @@ import {startParticipantViewer} from '../src/participant-viewer/server.js';
 import {createCorrectionService} from '../src/application/corrections.js';
 import {createReaderMetricOperations,createParticipantDiscordOperationsService} from '../src/application/participant-tournament-chat.js';
 
+import { createTournamentActivity } from '../src/application/tournament-activity.js';
 test('four-night organizer preserves accepted dates and scores all four nights from reviewed inputs', async () => {
   const dataDir = await mkdtemp(path.join(os.tmpdir(), 'dwbot-stage-two-four-night-'));
   let opened;
@@ -430,6 +431,20 @@ test('four-night organizer preserves accepted dates and scores all four nights f
     assert.equal(returning.draft.timezone, 'America/Chicago');
     assert.equal(opened.db.prepare('SELECT accepted_json FROM pilot_setup').get().accepted_json, row.accepted_json);
     assert.deepEqual(repositories.eventGames.list({ eventId: row.event_id }), games);
+    const eventId=row.event_id;
+    const instant=new Date(Date.parse(games.at(-1).ends_at)+60000).toISOString();
+    const activity=createTournamentActivity({opened,now:()=>new Date(instant),connections:()=>({
+      readerEnabled:true,reader:'ready',discordEnabled:true,discord:'connected'})});
+    const readActivity=()=>activity.execute({actor,eventId});
+    const changeActivity=body=>activity.execute({actor,eventId,body:{confirmed:true,...body}});
+    await assert.rejects(activity.execute({eventId,actor:{role:'participant'}}),{code:'not_authorized'});
+    const initialActivity=await readActivity();
+    assert.equal(initialActivity.nights.length,4);
+    assert.equal(initialActivity.nights[0].canFinish,false);
+    assert.equal(initialActivity.final.canPublish,false);
+    assert.equal(initialActivity.roster.length,10);
+    assert.equal(initialActivity.reader,'ready');
+    await assert.rejects(changeActivity({action:'publish',revision:initialActivity.final.revision}),{code:'publication_changed'});
     for (const game of games) {
       const roundNumber = game.round_number;
       if (roundNumber > 1) repositories.eventGames.transition({ gameId: game.game_id, nextStatus: 'open', actor,
@@ -461,7 +476,10 @@ test('four-night organizer preserves accepted dates and scores all four nights f
         .calculate({ eventId: row.event_id, roundNumber, actor });
       assert.equal(result.stored, true, JSON.stringify(result.blockers));
       assert.equal(result.results.length, roster.length);
-      assert.equal(standings().length,10);
+      assert.equal(standings().length,roundNumber===4?0:10);
+      const afterScores=await readActivity();
+      assert.equal(afterScores.final.standings.length,10);
+      assert.equal(afterScores.final.canPublish,false);
       if(roundNumber<=2){
         const before=standings().map(player=>player.scoreTotalMicrounits);
         const index=roundNumber-1;
@@ -487,8 +505,29 @@ test('four-night organizer preserves accepted dates and scores all four nights f
         assert.equal((await review.refreshReviewed({submissionId,actor})).status,'current');
         assert.notDeepEqual(standings().map(player=>player.scoreTotalMicrounits),before);
       }
+      const reviewed=(await readActivity()).nights[roundNumber-1];
+      assert.equal(reviewed.canFinish,true,JSON.stringify(reviewed.summaries));
+      if(roundNumber<3)await assert.rejects(changeActivity({action:'finish',night:reviewed.night,
+        revision:afterScores.nights[roundNumber-1].revision}),{code:'evening_changed'});
+      const finish={action:'finish',night:reviewed.night,revision:reviewed.revision};
+      assert.equal((await changeActivity(finish)).saved,true);
+      await assert.rejects(changeActivity(finish),{code:'evening_changed'});
     }
+    assert.equal(standings().length,0);
+    const reviewedFinal=await readActivity();
+    assert.equal(reviewedFinal.final.canPublish,true);
+    repositories.publicationOutbox.configureDiscordPublication({publicationId:'pub_synthetic_final',eventId,
+      channelId:'44444444444444444',enabled:true,now:instant});
+    await assert.rejects(changeActivity({action:'publish',revision:reviewedFinal.final.revision}),{code:'publication_changed'});
+    repositories.publicationOutbox.configureDiscordPublication({publicationId:'private-operations',eventId,
+      channelId:'33333333333333333',purpose:'admin_operations',visibility:'administrator',enqueueInitial:false,now:instant});
+    const publish={action:'publish',revision:(await readActivity()).final.revision};
+    const publicationAttempts=await Promise.allSettled([changeActivity(publish),changeActivity(publish)]);
+    assert.deepEqual(publicationAttempts.map(a=>a.status).sort(),['fulfilled','rejected']);
+    assert.ok(publicationAttempts.find(a=>a.status==='fulfilled').value.delivery.discordJobs>0);
+    assert.equal(opened.db.prepare("SELECT count(*) n FROM discord_publication_outbox WHERE publication_id='private-operations'").get().n,0);
     const final=standings();
+    assert.equal(final.length,10);
     const latest=opened.db.prepare(`SELECT score_total_microunits AS value FROM score_results
       WHERE event_id=? AND participant_id=? AND round_number=? ORDER BY calculated_at DESC LIMIT 1`);
     const totals=new Map(roster.map(({participantId})=>[participantId,games.reduce((sum,game)=>
@@ -498,11 +537,7 @@ test('four-night organizer preserves accepted dates and scores all four nights f
     assert.deepEqual(final.map(p=>p.scoreTotalMicrounits),[...totals.values()].sort((a,b)=>b-a));
     assert.equal(opened.db.prepare('SELECT COUNT(*) n FROM human_corrections').get().n,2);
     assert.equal(opened.db.prepare('SELECT COUNT(*) n FROM submission_game_assignments').get().n,40);
-    const eventId=row.event_id;
-    const instant=new Date(Date.parse(games.at(-1).ends_at)+60000).toISOString();
     const projection=createPublicTournamentProjectionService({repository:repositories.publicTournamentProjection,clock:()=>new Date(instant)});
-    repositories.publicationOutbox.configureDiscordPublication({publicationId:'pub_synthetic_final',eventId,
-      channelId:'44444444444444444',enabled:true,now:instant});
     const {due}=opened.db.prepare("SELECT MAX(next_attempt_at) AS due FROM discord_publication_outbox WHERE event_id=? AND state='queued'").get(eventId);
     const posts=[];
     const publication=createTournamentPublicationWorker({opened,projectionService:projection,clock:()=>new Date([instant,due].filter(Boolean).sort().at(-1)),
@@ -557,6 +592,33 @@ test('four-night organizer preserves accepted dates and scores all four nights f
     const invite=await gateway.issueInvite({actor,eventId,participantId:roster[0].participantId});
     const {token}=gateway.exchangeViewerCode({eventCode,code:invite.code,browser:true});
     const refresh=()=>gateway.readSnapshot({eventCode,authorization:'Bearer '+token});
+    await refresh();
+    assert.ok(messages.currentPublication(eventId,projection));
+    const correctedAt=new Date(Date.parse(instant)+3000);
+    const revise=createCorrectionService({opened,reconciliationMethod:'record-specific',now:()=>correctedAt.toISOString(),
+      authorizeLocalAdministrator:async candidate=>candidate===actor});
+    await revise.applyCorrection({actor,recordId:'reviewed-2-3',fieldName:'kills',correctedValue:1,reason:'Correct the second-night total after publication'});
+    assert.equal(standings().length,0,'do not expose a provisional final revision');
+    assert.throws(close,/final standings/);
+    const revised=createRoundCalculationService({opened,now:()=>new Date(+correctedAt+1000)});
+    assert.equal((await revised.refreshReviewed({submissionId:'reviewed-2-3',actor})).status,'recalculated');
+    const pendingRevision=await readActivity();
+    assert.equal(pendingRevision.final.canPublish,false);
+    assert.equal(pendingRevision.nights[1].canFinish,true);
+    assert.equal(pendingRevision.nights.filter(n=>n.closed).length,3);
+    assert.equal(projection.buildPreview({eventId}).standings.length,0);
+    await changeActivity({action:'finish',night:pendingRevision.nights[1].night,revision:pendingRevision.nights[1].revision});
+    const preview=await readActivity();
+    assert.equal(preview.final.canPublish,true);
+    await assert.rejects(changeActivity(publish),{code:'publication_changed'});
+    await changeActivity({action:'publish',revision:preview.final.revision});
+    assert.notDeepEqual(standings().map(p=>p.scoreTotalMicrounits),final.map(p=>p.scoreTotalMicrounits));
+    await publication.publishPending();
+    assert.ok(posts.length>posted);
+    const correctedSnapshot=projection.buildPreview({eventId});
+    assert.deepEqual(discordView.getStandings({discordUserId:'22345678901234568',eventCode}).standings,
+      correctedSnapshot.standings.map(({rank,displayName,team,scoreTotalMicrounits})=>({rank,displayName,team,scoreTotalMicrounits})));
+    assert.equal(messages.currentPublication(eventId,projection),null);
     await refresh();
     assert.ok(messages.currentPublication(eventId,projection));
     opened.db.prepare("UPDATE reader_result_posts SET snapshot_sha256=? WHERE event_id=?").run('a'.repeat(64),eventId);

@@ -39,43 +39,70 @@ const discoverBattle=Symbol('local battle discovery');
 
 // Session-only folder access. Never enumerate entries or send file data.
 export async function waitForBattleMeasurement(directory,arenaId,metric,signal,
-  pause=()=>new Promise(resolve=>setTimeout(resolve,10000)),preview=false) {
-  if(!['damage','kills'].includes(metric)||typeof arenaId!=='string'||!/^\d{0,40}$/.test(arenaId))
-    throw new Error('Invalid battle selection');
+  pause=()=>new Promise(resolve=>setTimeout(resolve,10000)),preview=false,
+  {includeRotated=false,maxChecks=180}={}) {
+  if(!['damage','kills'].includes(metric)||typeof arenaId!=='string'||!/^\d{0,40}$/.test(arenaId)||
+     !Number.isSafeInteger(maxChecks)||maxChecks<1||maxChecks>360)throw new Error('Invalid battle selection');
+  const names=includeRotated?['python.log',...Array.from({length:5},(_,i)=>'python_'+(i+1)+'.log')]:['python.log'];
+  const armedAt=Date.now();
   let baseline;
-  while(!signal.aborted){
-    try{
-      const handle=await directory.getFileHandle('python.log');
+  for(let attempt=0;attempt<maxChecks&&!signal.aborted;attempt++){
+    const candidates=new Map();
+    let readable=false,interrupted=false;
+    for(const name of names){
       if(signal.aborted)return null;
-      const file=await handle.getFile();
-      if(signal.aborted)return null;
-      if(file.name!=='python.log')throw new Error('Unexpected log file');
-      if(arenaId===''){
-        const seen=file.size?await scanMeasurements(file,discoverBattle,[metric]):new Map();
+      try {
+        const handle=await directory.getFileHandle(name);
         if(signal.aborted)return null;
-        baseline??=new Set(seen.keys());
-        const fresh=[...seen.keys()].filter(id=>!baseline.has(id));
-        if(fresh.length>1)throw new Error('Multiple new battles. Enter the battle ID.');
-        if(fresh.length===1){
-          const id=fresh[0],value=seen.get(id);
+        const file=await handle.getFile();
+        if(signal.aborted)return null;
+        if(file.name!==name)throw new Error('Unexpected log file');
+        if(!arenaId && name!=='python.log' && file.lastModified<armedAt)continue;
+        readable=true;
+        if(!file.size)continue;
+        if(!arenaId){
+          for(const [id,value] of await scanMeasurements(file,discoverBattle,[metric])){
+            if(baseline?.has(id))continue;
+            const prior=candidates.get(id);
+            candidates.set(id,{file,value:prior && prior.value!==value?null:value});
+          }
+        }else{
+          const values=preview?await extractBattleMeasurements(file,arenaId):await extractScoreFromLog(file,metric,arenaId);
+          if(!values || !Object.hasOwn(values,metric))continue;
+          const prior=candidates.get(arenaId)?.values;
+          if(prior && Object.keys(values).some(key=>Object.hasOwn(prior,key) && values[key]!==prior[key]))
+            throw new Error('Conflicting battle results.');
+          candidates.set(arenaId,{values:{...prior,...values}});
+        }
+      }catch(error){
+        if(signal.aborted)return null;
+        if(error.name==='NotReadableError')interrupted=true;
+        else if(error.name!=='NotFoundError')throw error;
+      }
+    }
+    if(signal.aborted)return null;
+    if(!interrupted && readable){
+      if(arenaId && candidates.has(arenaId)){
+        const {values}=candidates.get(arenaId);
+        return preview?values:{[metric]:values[metric]};
+      }
+      if(!arenaId){
+        if(!baseline)baseline=new Set(candidates.keys());
+        else if(candidates.size>1)throw new Error('Multiple new battles. Enter the battle ID.');
+        else if(candidates.size===1){
+          const [[id,{file,value}]]=candidates;
           if(value===null)throw new Error('Conflicting battle results.');
           const scores=preview?await extractBattleMeasurements(file,id):{[metric]:value};
           if(signal.aborted)return null;
           if(scores?.[metric]!==value)throw new Error('Battle changed during preview');
           return {arenaId:id,...scores};
         }
-      }else if(file.size){
-        const values=preview?await extractBattleMeasurements(file,arenaId):await extractScoreFromLog(file,metric,arenaId);
-        if(signal.aborted)return null;
-        if(values && Object.hasOwn(values,metric))return preview?values:{[metric]:values[metric]};
       }
-    }catch(error){
-      if(signal.aborted)return null;
-      if(!['NotFoundError','NotReadableError'].includes(error.name))throw error;
     }
-    if(!signal.aborted)await pause();
+    if(!signal.aborted && attempt+1<maxChecks)await pause();
   }
-  return null;
+  if(signal.aborted)return null;
+  throw new Error('Monitoring timed out');
 }
 
 export async function extractBattleMeasurements(file, arenaId) {

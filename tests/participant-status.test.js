@@ -6,7 +6,7 @@ import path from 'node:path';
 import { openDatabase } from '../src/persistence/database.js';
 import { createParticipantDiscordOperationsService } from '../src/application/participant-tournament-chat.js';
 import { createParticipantOperationRelayStore, validateParticipantOperationEnvelope, validateParticipantOperationResult } from '../src/feed/participant-operation-relay.js';
-import { METRIC_CATALOG, createMetricCollectionPolicy, getDefaultMetricPolicyAnswers } from '../src/scoring/metric-catalog.js';
+import { METRIC_CATALOG, createMetricCollectionPolicy, getDefaultMetricPolicyAnswers, scoreMeasurementLabel, SINGLE_METRIC_PRIMARY_IDS } from '../src/scoring/metric-catalog.js';
 
 const now = '2026-11-09T16:30:00.000Z';
 const fields = [
@@ -248,6 +248,28 @@ test('missing Damage/Kills fallback prompts follow only the active host metric p
   });
 });
 
+test('a required primary claimed as zero stops prompting after scoring approval and returns after rejection',async()=>{
+  await withFixture(async({opened})=>{
+    const metricCollectionPolicy=createMetricCollectionPolicy({defaultPrimaryMetric:'fires',
+      defaults:{...getDefaultMetricPolicyAnswers(),damage:'optional',fires:'required'}});
+    const rulePackage={scoreFieldPolicy:{schemaVersion:2,requiredCoreFields:['result']},
+      manualMetricPolicy:{schemaVersion:1,items:[{id:'ship_xp',status:'optional'}]},metricCollectionPolicy};
+    for (const [reviewState,required] of [['pending_review',[]],['accepted_for_score',[]],['rejected',['fires']]]) {
+      const service=createParticipantDiscordOperationsService({
+        opened:{...opened,repositories:{...opened.repositories,eventConfigurations:{getLatest:()=>({configuration:{rulePackage}})},
+          participantManualMetricClaims:{listForSubmission:({eventId,participantId,submissionId})=>{
+            assert.deepEqual([eventId,participantId,submissionId],['event','p1','submission_1']);
+            return [{metricCode:'fires',value:0,reviewState}];
+          }}}},
+        guildId:'22345678901234569',clock:()=>new Date(now),
+        discordClient:{async publishMessage(){throw Error('unexpected send');}},
+      });
+      const status=await service.dispatch(request());
+      assert.deepEqual(status.result.requiredManualMetrics,required,reviewState);
+    }
+  });
+});
+
 test('participant reward submission is rejected when the host marked Ship XP not collected', async () => {
   await withFixture(async ({ opened }) => {
     const service = createParticipantDiscordOperationsService({
@@ -414,6 +436,15 @@ test('relay retains and returns only the bounded participant status projection f
     score: { status: 'current', totalMicrounits: 2500000, calculatedAt: '2026-11-09T16:31:00.000Z' }, requiredManualMetrics: [], allowedManualMetrics: ['credits', 'ship_xp', 'freeXp', 'base_xp'],
     activeScoring: { scoringNightKey: '2026-11-09', formulaFamily: 'single_metric', metricCode: 'damage', metricLabel: 'Damage caused to ships', formulaVersion: 'dwbot-three-family-neutral-coefficients-2026-11-12.v2' } };
   store.complete({ requestId: queued.requestId, status: 'completed', result: safe });
+  for (const damage of SINGLE_METRIC_PRIMARY_IDS) {
+    for (const kills of SINGLE_METRIC_PRIMARY_IDS) {
+      const activeScoring={...safe.activeScoring,formulaFamily:'grand_multi_metric_final',metricCode:null,
+        metricLabel:[scoreMeasurementLabel(damage),scoreMeasurementLabel(kills),'Time (seconds)'].join(' + ')};
+      assert.doesNotThrow(()=>validateParticipantOperationResult('get-my-submission-status','completed',{...safe,activeScoring}));
+    }
+  }
+  assert.throws(()=>validateParticipantOperationResult('get-my-submission-status','completed',{...safe,
+    activeScoring:{...safe.activeScoring,formulaFamily:'grand_multi_metric_final',metricCode:null,metricLabel:'Private text + Base XP + Time (seconds)'}}));
   assert.deepEqual(store.read({ eventCode: 'SYN', participantId: 'p1', requestId: queued.requestId }).result, safe);
   assert.equal(store.read({ eventCode: 'SYN', participantId: 'p2', requestId: queued.requestId }), null);
   const unsafe = store.enqueue({ eventCode: 'SYN', participantId: 'p1', envelope: { ...envelope, idempotencyKey: 'participant-status-request-0002' } });

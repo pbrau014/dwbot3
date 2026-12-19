@@ -10,7 +10,9 @@ const changed=items.map(item=>item.id==='replay'?{...item,status:'required'}:ite
 const digest=s=>createHash('sha256').update(s).digest('hex');
 function setup(t,{status='planned',scope='per_occurrence_override',snapshot=false,override=true,configurationMutator=x=>x,invalidDigest=false,confirmation='valid',drift=false,auditFailure=false}={}){
  const db=new DatabaseSync(':memory:');t.after(()=>db.close());
- db.exec(`CREATE TABLE event_games(game_id TEXT PRIMARY KEY,event_id TEXT,status TEXT,event_configuration_id TEXT,scoring_night_key TEXT,primary_metric TEXT,score_kind TEXT);
+ db.exec(`CREATE TABLE events(event_id TEXT PRIMARY KEY,status TEXT,timezone TEXT);
+ INSERT INTO events VALUES('E','active','UTC');
+ CREATE TABLE event_games(game_id TEXT PRIMARY KEY,event_id TEXT,status TEXT,event_configuration_id TEXT,scoring_night_key TEXT,primary_metric TEXT,score_kind TEXT,starts_at TEXT NOT NULL);
  CREATE TABLE event_configuration_versions(event_configuration_id TEXT PRIMARY KEY,event_id TEXT,configuration_json TEXT,configuration_sha256 TEXT,setup_confirmation_id TEXT);
  CREATE TABLE organizer_setup_readiness_confirmations(confirmation_id TEXT PRIMARY KEY,artifact_sha256 TEXT);
  CREATE TABLE event_game_evidence_policies(game_id TEXT PRIMARY KEY,statuses_json TEXT,policy_version INTEGER,updated_by TEXT,updated_at TEXT,reason TEXT);
@@ -21,15 +23,28 @@ function setup(t,{status='planned',scope='per_occurrence_override',snapshot=fals
  db.prepare('INSERT INTO event_configuration_versions VALUES(?,?,?,?,?)').run('C','E',config,hash,'K');
  if(confirmation!=='missing')db.prepare('INSERT INTO organizer_setup_readiness_confirmations VALUES(?,?)').run('K',confirmation==='valid'?hash:'b'.repeat(64));
  db.prepare('INSERT INTO organizer_setup_readiness_confirmations VALUES(?,?)').run('alternate',hash);
- db.prepare('INSERT INTO event_games VALUES(?,?,?,?,?,?,?)').run('G','E',status,'C','2026-12-15','damage','damage');
+ db.prepare('INSERT INTO event_games VALUES(?,?,?,?,?,?,?,?)').run('G','E',status,'C','2026-12-15','damage','damage','2026-12-15T10:00:00.000Z');
  if(override)db.prepare('INSERT INTO event_game_evidence_policies VALUES(?,?,?,?,?,?)').run('G',JSON.stringify(items),drift?2:1,actor.identity,now,'initial');
  if(snapshot){const s=JSON.stringify({schemaVersion:1,eventId:'E',gameId:'G',configurationId:'C',configurationSha256:hash,openedAt:now,fixtureRevision:null,occurrencePolicy:override?{version:1,items}:null});db.prepare('INSERT INTO game_opening_snapshots VALUES(?,?,?,?,?,?,?)').run('E','G','C',null,now,s,digest(s));}
  const repo=createEventGamesRepository({db,adminAudit:{insertInTransaction(a){assert.equal(db.isTransaction,true);db.prepare('INSERT INTO audit_log VALUES(?)').run(JSON.stringify(a));if(auditFailure)throw Error('synthetic audit failure');}}});
  const state=()=>JSON.stringify([db.prepare('SELECT * FROM event_game_evidence_policies').all(),db.prepare('SELECT * FROM audit_log').all(),db.prepare('SELECT * FROM game_opening_snapshots').all()]);
  const save=(data=items,who=actor)=>repo.setOccurrenceEvidencePolicy({gameId:'G',items:data,actor:who,reason:'synthetic save',updatedAt:now});
  const rejected=(data=items,who=actor)=>{const before=state();assert.throws(()=>save(data,who));assert.equal(state(),before);assert.equal(db.isTransaction,false);};
- return {db,save,state,rejected};
+ return {db,repo,save,state,rejected};
 }
+test('a previously opened policy editor cannot cross the first match deadline or overwrite a newer revision',t=>{
+ const {db,repo,state}=setup(t);
+ const save=(data,expectedVersion,updatedAt)=>repo.setOccurrenceEvidencePolicy({gameId:'G',items:data,actor,reason:'Before play',expectedVersion,updatedAt});
+ const before='2026-12-15T08:59:59.999Z';
+ const deadline='2026-12-15T09:00:00.000Z';
+ assert.equal(save(changed,1,before).policyVersion,2);
+ const frozen=state();
+ assert.throws(()=>save(items,1,before),{code:'settings_changed'});
+ assert.throws(()=>save(items,2,deadline),{code:'settings_locked',locksAt:deadline});
+ assert.equal(save(changed,1,deadline).reused,true);
+ assert.equal(state(),frozen);
+ assert.equal(db.isTransaction,false);
+});
 test('planned change persists once and identical retry preserves version and audit',t=>{const {db,save,state}=setup(t);assert.equal(save(changed).policyVersion,2);const before=state();const retry=save(changed);assert.equal(retry.policyVersion,2);assert.equal(retry.reused,true);assert.equal(state(),before);assert.equal(db.prepare('SELECT COUNT(*) AS n FROM audit_log').get().n,1);});
 test('planned initial override can be saved',t=>{const {save}=setup(t,{override:false});assert.equal(save().policyVersion,1);});
 for(const status of ['open','closed']){

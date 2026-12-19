@@ -332,7 +332,8 @@ export function createPublicationOutboxRepository({ db } = {}) {
     }
     return Object.freeze({bytes:row.payload_bytes,sha256:row.payload_sha256});
   }
-  function finishDiscordPublication({ outboxId, claimToken, status, messageId = null, sha256 = null, errorCode = null, now = new Date().toISOString() } = {}) {
+  function finishDiscordPublication({ outboxId, claimToken, status, messageId = null, sha256 = null, errorCode = null,
+    rejected = false, retryAfterMs = 0, now = new Date().toISOString() } = {}) {
     if (!ID.test(outboxId || '') || !['sent','retry','failed','stale'].includes(status)) throw new Error('Discord publication outcome is invalid.');
     if (messageId !== null && !DISCORD_ID.test(messageId)) throw new Error('Discord message ID is invalid.');
     if (sha256 !== null && !SHA256.test(sha256)) throw new Error('Discord content hash is invalid.');
@@ -347,8 +348,16 @@ export function createPublicationOutboxRepository({ db } = {}) {
         return false;
       }
       if(status==='sent') assertPreparedPublicationAcknowledgement('discord',row,sha256,messageId);
+      if (rejected) {
+        if (rejected!==true || !row.delivery_uncertain || !['failed','retry'].includes(status) ||
+            !['discord_credential_rejected','discord_permission_denied','discord_destination_missing',
+              'discord_rate_limited','discord_unavailable'].includes(errorCode)) throw new Error('Invalid Discord rejection.');
+        db.prepare(`UPDATE discord_publication_outbox SET delivery_uncertain=0,delivery_message_id=NULL
+          WHERE outbox_id=? AND claim_token=?`).run(outboxId,claimToken);
+      }
       if (status === 'retry' && row.attempt_count < 8) {
-        const delay = Math.min(300000,1000*(2**Math.min(row.attempt_count-1,8)));
+        const delay = Math.max(Number.isFinite(retryAfterMs)?Math.min(86400000,retryAfterMs):0,
+          Math.min(300000,1000*(2**Math.min(row.attempt_count-1,8))));
         db.prepare("UPDATE discord_publication_outbox SET state='retry',claim_token=NULL,next_attempt_at=?,redacted_error_code=? WHERE outbox_id=?").run(new Date(Date.parse(at)+delay).toISOString(),errorCode||'discord_unavailable',outboxId);
         db.prepare("UPDATE discord_publications SET status='failed',last_error_code=?,updated_at=? WHERE publication_id=? AND enabled=1 AND source_version=?").run(errorCode||'discord_unavailable',at,row.publication_id,row.source_version);
       } else if (status === 'retry') {
@@ -369,10 +378,13 @@ export function createPublicationOutboxRepository({ db } = {}) {
   function listDiscordReconciliationHolds({eventId:event}={}) {
     return Object.freeze(db.prepare(`SELECT o.outbox_id AS outboxId,o.publication_id AS publicationId,o.source_version AS sourceVersion,
       o.state,o.attempt_count AS attemptCount,o.payload_sha256 AS sha256,o.reconcile_requested AS requested,
+      p.purpose,o.redacted_error_code AS delivery_error,
       CASE WHEN o.payload_bytes IS NOT NULL AND o.claim_token IS NULL AND p.enabled=1 AND o.source_version>=p.destination_revision_floor
        AND o.state IN ('failed','retry','superseded') AND o.reconcile_requested=0 THEN 1 ELSE 0 END AS canRequest
       FROM discord_publication_outbox o JOIN discord_publications p ON p.publication_id=o.publication_id AND p.event_id=o.event_id
-      WHERE o.event_id=? AND o.delivery_uncertain=1 ORDER BY o.created_at,o.outbox_id LIMIT 100`).all(eventId(event)).map(row=>Object.freeze({...row,requested:Boolean(row.requested),canRequest:Boolean(row.canRequest)})));
+      WHERE o.event_id=? AND o.delivery_uncertain=1 ORDER BY o.created_at,o.outbox_id LIMIT 100`).all(eventId(event)).map(
+      ({delivery_error,...row})=>Object.freeze({...row,...deliveryIssue(delivery_error),
+        requested:Boolean(row.requested),canRequest:Boolean(row.canRequest)})));
   }
 
   function requestDiscordReconciliation({eventId:event,outboxId,expectedSha256,reason,now=new Date().toISOString(),onRequested}={}) {
@@ -458,10 +470,15 @@ export function createPublicationOutboxRepository({ db } = {}) {
       nextRetryAt: row.next_retry_at || null, staleSince, staleAgeSeconds });
   }
 
+  function deliveryIssue(code) {
+    return ['discord_credential_rejected','discord_permission_denied','discord_destination_missing',
+      'discord_rate_limited','discord_publication_reconciliation_unavailable','discord_unavailable'].includes(code)
+      ? {issue:code} : {};
+  }
   function getEventPublicationStatus({ eventId: event, now = new Date().toISOString() } = {}) {
     const id = eventId(event); const at = timestamp(now, 'Publication status time');
     const feed = db.prepare('SELECT enabled,status,source_version,published_version,last_published_at,updated_at FROM participant_feed_targets WHERE event_id=?').get(id);
-    const discord = db.prepare('SELECT publication_id,purpose,visibility,enabled,status,source_version,published_version,last_published_at,updated_at FROM discord_publications WHERE event_id=? ORDER BY purpose,publication_id').all(id);
+    const discord = db.prepare('SELECT publication_id,purpose,visibility,enabled,status,source_version,published_version,last_published_at,updated_at,last_error_code FROM discord_publications WHERE event_id=? ORDER BY purpose,publication_id').all(id);
     const feedQueue = feed ? mapQueueStatus(feedQueueStatus.get(id), { enabled: Boolean(feed.enabled), sourceVersion: feed.source_version,
       publishedVersion: feed.published_version, updatedAt: feed.updated_at, at }) : null;
     return Object.freeze({
@@ -471,6 +488,7 @@ export function createPublicationOutboxRepository({ db } = {}) {
       feed: feed ? Object.freeze({ enabled: Boolean(feed.enabled), status: feed.status, sourceVersion: feed.source_version,
         publishedVersion: feed.published_version, lastPublishedAt: feed.last_published_at, queue: feedQueue }) : null,
       discord: Object.freeze(discord.map((row) => Object.freeze({ purpose: row.purpose, visibility: row.visibility,
+        ...deliveryIssue(row.last_error_code),
         enabled: Boolean(row.enabled), status: row.status, sourceVersion: row.source_version,
         publishedVersion: row.published_version, lastPublishedAt: row.last_published_at,
         queue: mapQueueStatus(discordQueueStatus.get(row.publication_id), { enabled: Boolean(row.enabled), sourceVersion: row.source_version,
@@ -478,13 +496,15 @@ export function createPublicationOutboxRepository({ db } = {}) {
     });
   }
 
-  function queueEventRefresh({ eventId: event, now = new Date().toISOString(), expectedPreviewToken, getCurrentProjectionSha256, onQueued } = {}) {
+  function queueEventRefresh({ eventId: event, now = new Date().toISOString(), expectedPreviewToken, getCurrentProjectionSha256, onQueued,
+      insideTransaction=false, includeFeed=true, includeDiscord=true, publicOnly=false } = {}) {
     const id = eventId(event);
     const at = timestamp(now, 'Publication refresh time');
     if (onQueued !== undefined && typeof onQueued !== 'function') throw new Error('Publication refresh callback is invalid.');
     if (expectedPreviewToken !== undefined && (!SHA256.test(expectedPreviewToken) || typeof getCurrentProjectionSha256 !== 'function')) throw new Error('Publication preview token is invalid.');
     if (getCurrentProjectionSha256 !== undefined && typeof getCurrentProjectionSha256 !== 'function') throw new Error('Publication projection callback is invalid.');
-    db.exec('BEGIN IMMEDIATE');
+    if(insideTransaction && !db.isTransaction)throw new Error('Publication refresh requires a transaction.');
+    if(!insideTransaction)db.exec('BEGIN IMMEDIATE');
     try {
       if (expectedPreviewToken !== undefined) {
         const projectionSha256 = getCurrentProjectionSha256();
@@ -493,10 +513,11 @@ export function createPublicationOutboxRepository({ db } = {}) {
         const currentRefreshToken = createPublicationRefreshToken({ destinationPreviewToken: currentDestinationPreviewToken, projectionSha256 });
         if (!SHA256.test(projectionSha256 || '') || currentRefreshToken !== expectedPreviewToken) throw new Error('publication_preview_stale');
       }
-      const feed = db.prepare('SELECT source_version FROM participant_feed_targets WHERE event_id=? AND enabled=1').get(id);
-      const discord = db.prepare('SELECT publication_id,source_version FROM discord_publications WHERE event_id=? AND enabled=1').all(id);
+      const feed = includeFeed && db.prepare('SELECT source_version FROM participant_feed_targets WHERE event_id=? AND enabled=1').get(id);
+      const discord = includeDiscord ? db.prepare(`SELECT publication_id,source_version FROM discord_publications
+        WHERE event_id=? AND enabled=1 AND (?=0 OR visibility='public')`).all(id,publicOnly?1:0) : [];
       if (!feed && discord.length === 0) {
-        db.exec('COMMIT');
+        if(!insideTransaction)db.exec('COMMIT');
         return Object.freeze({ eventId: id, queued: false, sourceVersion: null, feedJobs: 0, discordJobs: 0 });
       }
       const sourceVersion = nextPublicationRevision(db, id);
@@ -520,9 +541,9 @@ export function createPublicationOutboxRepository({ db } = {}) {
         const callbackResult = onQueued(result);
         if (callbackResult && typeof callbackResult.then === 'function') throw new Error('Publication refresh callback must be synchronous.');
       }
-      db.exec('COMMIT');
+      if(!insideTransaction)db.exec('COMMIT');
       return result;
-    } catch (error) { db.exec('ROLLBACK'); throw error; }
+    } catch (error) { if(!insideTransaction)db.exec('ROLLBACK'); throw error; }
   }
 
   return Object.freeze({ getFeedTarget, listEventPublicationTargets, updatePublicationTarget, getEventPublicationStatus, queueEventRefresh, configureFeedTarget, enqueueFeed, claimNextFeedJob,

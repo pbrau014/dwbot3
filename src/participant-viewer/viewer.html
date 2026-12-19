@@ -275,6 +275,7 @@
           <p>Send replay or screenshot evidence only when the event checklist allows it. Use the separate private screenshot upload for result screens.</p>
           <p>If DWBOT ever calculates a value by removing a modifier from logged components, it must label that result <strong>calculated from available information—not the actual value directly displayed by the game</strong>. The original logged components remain visible as evidence. Never treat a calculated value as a participant-entered or directly observed value.</p>
         </aside>
+        <section id="reader-match" class="evidence-checklist" aria-label="My match report" hidden></section>
         <section class="evidence-checklist" aria-labelledby="evidence-checklist-title">
           <h3 id="evidence-checklist-title">Evidence for this event</h3>
           <p id="evidence-checklist-scope">The event evidence checklist has not been published.</p>
@@ -282,6 +283,8 @@
           <select id="evidence-occurrence"><option value="">Choose an occurrence</option></select>
           <ul id="evidence-checklist-items"></ul>
           <p id="evidence-checklist-limit" class="hint">Full battle logs are not accepted. Use the separate private controls for score values and screenshots when available.</p>
+          <button type="button" id="open-game-files">Open Game File Locations</button>
+          <p id="game-file-guidance" role="status">Look in the game’s replays folder for a completed battle. Look in profile for python.log or a rotated copy.</p>
           <form id="first-log-score-form">
             <h3>Send a score</h3>
             <p class="hint">The full log stays on this computer; only the configured Damage or Kills value is sent to DWBOT for review with the selected battle ID.</p>
@@ -291,7 +294,8 @@
             <label>Local battle log or replay <input id="first-log-score-file" type="file" accept=".log,.wowsreplay" required></label>
             <button type="submit">Find score</button>
             <button id="watch-battle-log" type="button" hidden>Watch a folder for this battle</button>
-            <p id="watch-battle-help">Leave Battle ID blank and start monitoring before playing to detect the next result. For an earlier battle, enter its ID. Monitoring reads only python.log locally while this Reader is open. Review the measurement before sending.</p>
+            <label hidden id="include-rotated-label"><input type="checkbox" id="include-rotated"> Also check python_1.log through python_5.log locally if the game rotates its log</label>
+            <p id="watch-battle-help">Leave Battle ID blank before playing to detect the next result. For an earlier battle, enter its ID. Monitoring checks python.log on this computer for up to 30 minutes. Review measurements before sending.</p>
             <button id="first-log-score-send" type="button" disabled>Send reviewed value</button>
             <p id="first-log-score-status" role="status"></p>
           </form>

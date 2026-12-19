@@ -1,10 +1,14 @@
-import { FOUR_NIGHT_BETA_FORMAT, SINGLE_NIGHT_PILOT_FORMAT } from '../domain/four-night-beta.js';
+import { FOUR_NIGHT_BETA_FORMAT, SINGLE_NIGHT_PILOT_FORMAT, FOUR_NIGHT_BETA_SCHEDULE, workbookSlots } from '../domain/four-night-beta.js';
 import { createPilotStarterAnswers } from '../domain/pilot-starter-defaults.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { createPilotSetup, PILOT_EXTRA_IDS, discordTarget, getPilotIssues, localDateTime, projectPilotSetup, resolveFourNightSetup } from '../domain/pilot-setup.js';
 import { buildQuestionnaireDerivedArtifacts } from '../domain/questionnaire-derived-artifacts.js';
 import { TOURNAMENT_RULE_CATALOG } from '../setup/tournament-rule-catalog.js';
 import { QUESTIONNAIRE_CATALOG as catalog } from '../setup/tournament-questionnaire.js';
+import { SINGLE_METRIC_PRIMARY_IDS, isSupportedPrimaryMetric } from '../scoring/metric-catalog.js';
+import rulebooks from '../setup/organizer-rulebooks.json' with { type:'json' };
+import { scheduleDeadlines } from '../domain/settings-deadline.js';
+import { readGameMeasurements } from '../persistence/game-measurements.js';
 
 import { workspaceIsReady } from './organizer-setup-prerequisites.js';
 
@@ -66,9 +70,12 @@ export function createPilotSetupService({ opened, setup, readiness, applicationR
     const result = repos.events.getEventDetails({eventId:record.event_id});
     if (!result) return null;
     const games=repos.eventGames.list({eventId:record.event_id});
+    const deadlines=scheduleDeadlines(games,now(),result.event.timezone);
     const accepted=record.accepted_json && JSON.parse(record.accepted_json);
     const nights=accepted?.format===FOUR_NIGHT_BETA_FORMAT ? games.map(g=>({
       gameId:g.game_id, round:g.round_number, metric:g.primary_metric||g.score_kind,status:g.status,
+      scoreLabel:readGameMeasurements(opened.db,g.game_id)?.label,
+      ...deadlines.forGame(g),
       savedAwards:db.prepare(`SELECT participant_id AS participantId,p.display_name AS name,score_total_microunits AS units FROM
         (SELECT participant_id,score_total_microunits,ROW_NUMBER() OVER(PARTITION BY participant_id ORDER BY calculated_at DESC,score_result_id DESC) AS latest
          FROM score_results WHERE event_id=? AND round_number=? AND event_configuration_id=?) JOIN participants p USING(participant_id) WHERE latest=1`).all(record.event_id,g.round_number,g.event_configuration_id),
@@ -81,6 +88,8 @@ export function createPilotSetupService({ opened, setup, readiness, applicationR
     const game=(nights && games.find(g=>g.status==='open')) || games[0] || null;
     const participants = new Map(participantOptions().map(p => [p.id,p]));
     return {eventId:record.event_id,nights,delivery,status:result.event.status, name:result.event.name, startsAt:result.event.startsAt, timezone:result.event.timezone,
+      rulebook:accepted?.rulebook??null,rulebookSha256:accepted?.rulebookSha256??null,
+      settingsDeadline:deadlines.tournament,
       roomInstructions:(()=> {
         const answers = record.accepted_json ? JSON.parse(record.accepted_json).answers : null;
         if(answers?.uses_training_room?.choiceId==='yes')return answers.room_configuration;
@@ -99,7 +108,7 @@ export function createPilotSetupService({ opened, setup, readiness, applicationR
 
     for (const p of draft.roster) if (p.participantId && !participantOptions().some(option => option.id === p.participantId))
       issues.push({field:'roster',label:'Replace unavailable roster entries'});
-    const projected = projectPilotSetup(draft,catalog,record.updated_at);
+    const projected = projectPilotSetup(draft,catalog,record.updated_at,{discordEnabled:!skipDiscord});
     let artifacts = null;
     if (projected.evaluation.status==='complete_for_host_review' && !issues.some(issue=>issue.field!=='legacy')) {
       artifacts = buildQuestionnaireDerivedArtifacts({answers:projected.answers,catalog,
@@ -163,7 +172,7 @@ export function createPilotSetupService({ opened, setup, readiness, applicationR
     return {catalog,draft,generalRuleSet:TOURNAMENT_RULE_CATALOG.generalRuleSet,controls:createPilotStarterAnswers(new Date(current.updated_at)),revision:current.revision,reviewKey:fingerprint({revision:current.revision,draft,artifacts:preview.artifacts}),
       issues:preview.issues,nights:preview.nights,artifacts:preview.artifacts,startsAt:preview.startsAt,endsAt:preview.endsAt,gameStart:preview.gameStart,
       accepted:Boolean(accepted), event:current.event_id?describe(current):null, complete:Boolean(current.completed_at),
-      workspaceReady:Boolean(current.workspace_applied_at),
+      discordEnabled:!skipDiscord,workspaceReady:skipDiscord||Boolean(current.workspace_applied_at),
       applicationReady:(await applicationReadiness.getStatus({actor}).catch(()=>null))?.ready===true,
       canRevise:Boolean(accepted && !current.completed_at && !repos.events.getEventDetails({eventId:current.event_id})),
       backup:(await readiness.getStatus({actor}).catch(()=>null))?.checks.find(c=>c.id==='backup-schedule')?.status || 'pending',
@@ -192,9 +201,13 @@ export function createPilotSetupService({ opened, setup, readiness, applicationR
       d[key]=input[key];
     }
     for(const key of ['training','bans','reader','publish','perGameEvidence']) d[key]=input[key]===true;
+    // The inactive channel is masked for review. Saving other fields must preserve its preference.
+    if(skipDiscord) d.publish=prior.publish===true;
     if(!Array.isArray(input.weights)||input.weights.length!==3||input.weights.some(v=>v!==null && (typeof v!=='number'||!Number.isFinite(v)))) fail('pilot_invalid_draft');
     d.weights=input.weights;
     d.format = input.format ?? prior.format ?? SINGLE_NIGHT_PILOT_FORMAT;
+    d.rulebook=input.rulebook??prior.rulebook??'pilot';
+    if(typeof d.rulebook!=='string'||!Object.hasOwn(rulebooks,d.rulebook)) fail('pilot_invalid_draft');
     if (![SINGLE_NIGHT_PILOT_FORMAT, FOUR_NIGHT_BETA_FORMAT].includes(d.format)) fail('pilot_invalid_draft');
     // New drafts take an application-policy snapshot at format selection. Previously saved drafts keep their approved or earlier choices.
     const lockedApplicationPolicy = prior.applicationEvidencePolicyLocked === true ||
@@ -230,13 +243,18 @@ export function createPilotSetupService({ opened, setup, readiness, applicationR
       const status=input.gameEvidence?.[key];
       if(['required','optional','not_collected'].includes(status))d.gameEvidence[key]=status;
     }
+    if(!isSupportedPrimaryMetric(d.metric)) fail('pilot_invalid_draft');
+    const required=input.requiredMetrics??prior.requiredMetrics??[];
+    if(!Array.isArray(required)||required.length>SINGLE_METRIC_PRIMARY_IDS.length ||
+        new Set(required).size!==required.length||!required.every(isSupportedPrimaryMetric)) fail('pilot_invalid_draft');
+    d.requiredMetrics=required;
     d.metricSettings={};
-    for(const metric of ['damage','kills']) {
-      const values=input.metricSettings?.[metric];
+    for(const metric of SINGLE_METRIC_PRIMARY_IDS) {
+      const values=metric===d.metric?d:input.metricSettings?.[metric]??prior.metricSettings?.[metric];
       d.metricSettings[metric]={};
       for(const key of ['pool','multiplier','tierPower']) {
         const value=values?.[key];
-        d.metricSettings[metric][key]=typeof value==='number'&&Number.isFinite(value)&&Math.abs(value)<=1000000?value:1;
+        d.metricSettings[metric][key]=typeof value==='number'&&Number.isFinite(value)&&Math.abs(value)<=1000000?value:key==='pool'?1000:1;
       }
     }
     d.extra={};
@@ -280,8 +298,13 @@ export function createPilotSetupService({ opened, setup, readiness, applicationR
 
     const overrides = input.nights ?? prior.nights;
     if (overrides !== undefined && (!Array.isArray(overrides) || overrides.length !== 4 ||
-        overrides.some(night => !night || typeof night !== 'object' || Array.isArray(night) ||
-          ['date','time','room','roomInstructions'].some(field =>
+        overrides.some((night,index) => !night || typeof night !== 'object' || Array.isArray(night) ||
+          (night.formulaInputs !== undefined && (!night.formulaInputs || typeof night.formulaInputs!=='object' || Array.isArray(night.formulaInputs) ||
+            !Object.keys(night.formulaInputs).length || Object.entries(night.formulaInputs).some(([slot,id])=>
+              !workbookSlots(FOUR_NIGHT_BETA_SCHEDULE[index].scoreKind).includes(slot) || !isSupportedPrimaryMetric(id)))) ||
+          (night.requiredMetrics !== undefined && (!Array.isArray(night.requiredMetrics) || night.requiredMetrics.length>SINGLE_METRIC_PRIMARY_IDS.length ||
+            new Set(night.requiredMetrics).size!==night.requiredMetrics.length || night.requiredMetrics.some(id=>!isSupportedPrimaryMetric(id)))) ||
+          ['date','time','map','mode','room','roomInstructions'].some(field =>
             night[field] !== undefined && (typeof night[field] !== 'string' || night[field].length > 1000)) ||
           (night.pool !== undefined && (!Number.isFinite(night.pool) || night.pool < 0 || night.pool > 1000000)) ||
           (night.coefficients !== undefined && (!night.coefficients || typeof night.coefficients !== 'object' || Array.isArray(night.coefficients) ||
@@ -290,8 +313,8 @@ export function createPilotSetupService({ opened, setup, readiness, applicationR
             Object.entries(night.evidence).some(([key, status]) => !Object.hasOwn(d.evidence, key) ||
               !['required','optional','not_collected'].includes(status))))))) fail('pilot_invalid_draft');
     if (overrides) {
-      d.nights = overrides.map(({date,time,room,roomInstructions,pool,evidence,coefficients}) =>
-        ({date,time,room,roomInstructions,pool,evidence,coefficients}));
+      d.nights = overrides.map(({date,time,map,mode,room,roomInstructions,pool,evidence,coefficients,formulaInputs,requiredMetrics}) =>
+        ({date,time,map,mode,room,roomInstructions,pool,evidence,coefficients,formulaInputs,requiredMetrics}));
     }
     return d;
   }
@@ -340,6 +363,7 @@ export function createPilotSetupService({ opened, setup, readiness, applicationR
       const time=now();
       const eventId=randomUUID();
       accepted={format:draft.format ?? SINGLE_NIGHT_PILOT_FORMAT,nights:preview.nights,answers:preview.answers, artifacts:preview.artifacts, startsAt:preview.nights[0]?.startsAt ?? preview.startsAt, endsAt:preview.nights.at(-1)?.endsAt ?? preview.endsAt,
+        rulebook:draft.rulebook??'pilot',rulebookSha256:rulebooks[draft.rulebook??'pilot'].sourceSha256,closeoutMode:'reviewed_evenings',
         gameStart:preview.gameStart, gameEnd:preview.gameEnd, setupId:setupId(current), savedAt:current.updated_at, guildId:access.guildId, target:{...target,guildId:access.guildId,guildName:''}, reviewKey};
       db.exec('BEGIN IMMEDIATE');
       try {
@@ -402,7 +426,7 @@ export function createPilotSetupService({ opened, setup, readiness, applicationR
         const prior=existing.find(g=>g.round_number===night.roundNumber && g.game_number===1);
         const scheduled=prior ? {gameId:prior.game_id} : repos.eventGames.create({eventId,configurationId:config.event_configuration_id,roundNumber:night.roundNumber,gameNumber:1,
           scoreKind:night.scoreKind,tournamentPhase:night.scoreKind==='grand'?'final_grand_yolo':'pilot',
-          startsAt:night.startsAt,endsAt:night.endsAt,mapName:draft.map,battleMode:draft.mode,actor,reason,createdAt:time});
+          startsAt:night.startsAt,endsAt:night.endsAt,mapName:night.map??draft.map,battleMode:night.mode??draft.mode,actor,reason,createdAt:time});
         const scope={eventId,eventConfigurationId:config.event_configuration_id,scoringNightKey:night.date};
         if(night.coefficients && !repos.eventScoringCoefficients.getLatest(scope)) {
           const classWeights=Object.fromEntries(['Destroyer','Cruiser','Battleship'].map((name,index)=>[name,draft.weights[index]]));
@@ -483,6 +507,7 @@ export function createPilotSetupService({ opened, setup, readiness, applicationR
     });
   }
   return {
+    readRulebook:id=>Object.hasOwn(rulebooks,id)?structuredClone(rulebooks[id]):null,
     createNext:actor=>serial(()=>createNext(actor)),
     get:actor=>serial(()=>get(actor)),revise:(actor,body)=>serial(()=>revise(actor,body)),save:(actor,body)=>serial(()=>save(actor,body)),start:(actor,body)=>serial(()=>start(actor,body)),
     getAcceptedEventAccessCandidates:acceptedEventAccessCandidates,

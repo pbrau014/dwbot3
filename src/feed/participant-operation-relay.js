@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { FIELD_NAMES } from '../domain/field-candidate-parser.js';
-import { METRIC_CATALOG } from '../scoring/metric-catalog.js';
+import { METRIC_CATALOG, scoreMeasurementLabel, isGrandMeasurementLabel } from '../scoring/metric-catalog.js';
 import { normalizeManualMetricValues } from '../domain/manual-metric-claims.js';
 
 const PARTICIPANT_OPERATION_IDS = new Set(['send-tournament-chat', 'submit-support-request', 'correct-own-submission-field', 'submit-manual-reward-values', 'get-my-submission-status']);
@@ -119,10 +119,10 @@ function safeActiveScoring(value) {
   }
   if (value.formulaFamily === 'single_metric') {
     const metric = METRIC_CATALOG.find((item) => item.id === value.metricCode && item.scoreEligible === true);
-    if (!metric || value.metricLabel !== metric.label) throw invalid('invalid_participant_operation_result');
+    if (!metric || ![metric.label,scoreMeasurementLabel(metric.id)].includes(value.metricLabel)) throw invalid('invalid_participant_operation_result');
   } else if (value.formulaFamily === 'race_inverse_time') {
     if (value.metricCode !== 'race_elapsed_seconds' || value.metricLabel !== 'Race time (shorter is better)') throw invalid('invalid_participant_operation_result');
-  } else if (value.metricCode !== null || value.metricLabel !== 'Damage, Kills, and race time') {
+  } else if (value.metricCode !== null || (value.metricLabel !== 'Damage, Kills, and race time' && !isGrandMeasurementLabel(value.metricLabel))) {
     throw invalid('invalid_participant_operation_result');
   }
   return Object.freeze({ scoringNightKey: value.scoringNightKey, formulaFamily: value.formulaFamily,

@@ -66,7 +66,7 @@ function mockDiscord({ denyPrune }) {
   return { fetchImpl, entries, registered, deleted, changeWebhook: () => { webhook = '72345678901234567'; } };
 }
 
-async function withOrganizer(envFor, run, { denyPrune = false } = {}) {
+async function withOrganizer(envFor, run, { denyPrune = false, postMatchToolkit } = {}) {
   const dataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'dwbot-replay-readiness-'));
   const gameDirectory = path.join(dataDir, 'game');
   await fs.mkdir(gameDirectory);
@@ -80,7 +80,7 @@ async function withOrganizer(envFor, run, { denyPrune = false } = {}) {
         assert.equal(name, 'discord-bot-token');
         return 'synthetic-test-credential'.padEnd(48, 'x');
       } },
-      fetchImpl: discord.fetchImpl, discordWebSocketImpl: SyntheticWebSocket,
+      fetchImpl: discord.fetchImpl, discordWebSocketImpl: SyntheticWebSocket, postMatchToolkit,
     });
     const session = await fetch(app.origin + '/api/session', {
       method: 'POST', headers: { origin: app.origin, 'content-type': 'application/json' },
@@ -135,6 +135,22 @@ test('a valid watcher registers both replay commands and legacy pruning preserve
     assert.equal(result.replayIntake.state, 'disabled');
     assert.deepEqual(discord.deleted, legacyCommands);
     assert.deepEqual(discord.registered.filter(name => watcherCommands.includes(name)), watcherCommands);
+  },{postMatchToolkit:{parse:async()=>null,merge:async()=>null}});
+});
+
+test('a readable executable without the ReplayShark CLI does not advertise submission or status', async () => {
+  await withOrganizer(gameDirectory=>({
+    DWBOT_ENABLE_DISCORD_VIEWER_GATEWAY:'1',
+    DWBOT_REGISTER_VIEWER_COMMAND:'1',
+    DWBOT_DISCORD_APPLICATION_ID:applicationId,
+    DWBOT_WOWS_GAME_DIR:gameDirectory,
+    DWBOT_REPLAYSHARK_EXECUTABLE:process.execPath,
+  }),async({discord,status})=>{
+    const result=await status();
+    assert.equal(result.watcherReadiness.ready,false);
+    assert.equal(result.watcherReadiness.toolkitState,'incompatible');
+    assert.ok(watcherCommands.every(name=>!discord.registered.includes(name)));
+    assert.deepEqual(discord.deleted,[...legacyCommands,...watcherCommands]);
   });
 });
 

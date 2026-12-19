@@ -217,12 +217,15 @@ export async function buildParticipantViewerPackage({ projectRoot, nodeExePath, 
   try {
     await mkdir(temporary);
     await copyReaderWebSocketDependency(project, temporary);
-    for (const relative of await sourceClosure(project)) {
+    const serverFiles = new Set(await sourceClosure(project));
+    for (const relative of serverFiles) {
       const destination = path.join(temporary, ...relative.split('/'));
       await mkdir(path.dirname(destination), { recursive: true });
       await cp(path.join(project, ...relative.split('/')), destination, { errorOnExist: true, force: false });
     }
-    for (const relative of ['src/participant-viewer/viewer.html', 'src/participant-viewer/viewer.js', 'src/participant-viewer/viewer.css', 'src/participant-viewer/evidence-policy.js', 'src/participant-viewer/session-recovery.js', 'src/participant-viewer/evidence-recovery.js', 'src/participant-viewer/log-score-extract.js', 'src/participant-viewer/reader-values.js', 'src/participant-viewer/evidence-tab-sync.js', 'src/participant-viewer/browser-diagnostics.js', 'src/participant-viewer/public-standings.js']) {
+    for (const relative of ['src/participant-viewer/viewer.html', 'src/participant-viewer/viewer.js', 'src/participant-viewer/viewer.css', 'src/participant-viewer/evidence-policy.js', 'src/participant-viewer/session-recovery.js', 'src/participant-viewer/evidence-recovery.js', 'src/participant-viewer/log-score-extract.js', 'src/participant-viewer/reader-values.js', 'src/participant-viewer/reader-match.js', 'src/participant-viewer/match-request.js','src/participant-viewer/match-delivery.js', 'src/participant-viewer/evidence-tab-sync.js', 'src/participant-viewer/browser-diagnostics.js', 'src/participant-viewer/public-standings.js']) {
+      // A browser module can also be imported by the loopback validation path.
+      if (serverFiles.has(relative)) continue;
       await regularFile(path.join(project, ...relative.split('/')), relative);
       const destination = path.join(temporary, ...relative.split('/'));
       await mkdir(path.dirname(destination), { recursive: true });

@@ -7,6 +7,7 @@ import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { DatabaseSync } from 'node:sqlite';
 import { openDatabase, verifyDatabaseIntegrity } from '../src/persistence/database.js';
+import { applyHistoricalSchema } from './helpers/historical-schema.js';
 
 async function withDataDir(fn) {
   const parent = await fs.mkdtemp(path.join(os.tmpdir(), 'dwbot-persistence-'));
@@ -20,61 +21,16 @@ async function latestMigrationId() {
   return files.at(-1).slice(0, 4);
 }
 
-function makeDirectCommunicationMigrationPending(database) {
-  database.db.exec(`
-    DROP INDEX screenshot_pending_match;
-    DROP TABLE screenshot_receipt_aliases;
-    DROP TABLE communication_resume;
-    DROP TABLE reader_result_posts;
-    DROP TABLE reader_messages;
-    DROP TABLE replay_parser_claims;
-    DROP TABLE replay_staging_claims;
-    ALTER TABLE discord_publication_outbox DROP COLUMN reconcile_requested;
-    DROP TRIGGER participant_feed_outbox_payload_immutable;
-    DROP TRIGGER participant_feed_outbox_payload_no_delete;
-    DROP TRIGGER participant_feed_outbox_payload_no_replace;
-    DROP TRIGGER participant_feed_outbox_prepared_scope_immutable;
-    DROP TRIGGER discord_publication_outbox_payload_immutable;
-    DROP TRIGGER discord_publication_outbox_payload_no_delete;
-    DROP TRIGGER discord_publication_outbox_payload_no_replace;
-    DROP TRIGGER discord_publication_outbox_prepared_scope_immutable;
-    ALTER TABLE participant_feed_outbox DROP COLUMN payload_retired_at;
-    ALTER TABLE discord_publication_outbox DROP COLUMN payload_retired_at;
-    DROP INDEX idx_discord_publication_uncertain;
-    ALTER TABLE discord_publication_outbox DROP COLUMN delivery_message_id;
-    ALTER TABLE discord_publication_outbox DROP COLUMN delivery_uncertain;
-    ALTER TABLE participant_feed_outbox DROP COLUMN payload_expires_at;
-    ALTER TABLE participant_feed_outbox DROP COLUMN payload_identity;
-    ALTER TABLE participant_feed_outbox DROP COLUMN payload_sha256;
-    ALTER TABLE participant_feed_outbox DROP COLUMN payload_bytes;
-    ALTER TABLE discord_publication_outbox DROP COLUMN payload_expires_at;
-    ALTER TABLE discord_publication_outbox DROP COLUMN payload_identity;
-    ALTER TABLE discord_publication_outbox DROP COLUMN payload_sha256;
-    ALTER TABLE discord_publication_outbox DROP COLUMN payload_bytes;
-    ALTER TABLE participant_feed_outbox DROP COLUMN claim_token;
-    ALTER TABLE discord_publication_outbox DROP COLUMN claim_token;
-    ALTER TABLE participant_feed_targets DROP COLUMN destination_revision_floor;
-    ALTER TABLE discord_publications DROP COLUMN destination_revision_floor;
-    DROP TRIGGER fixture_game_requires_opening_snapshot;
-    DROP TABLE game_opening_snapshots;
-    DROP TABLE fixture_game_bindings;
-    DROP TABLE post_match_report_publications;
-    DROP TABLE post_match_command_receipts;
-    DROP TABLE post_match_decisions;
-    DROP TABLE post_match_archives;
-    DROP TABLE post_match_replays;
-    DROP TABLE post_match_arena_results;
-    DROP TABLE direct_comms_rotation_challenges;
-    DROP TABLE direct_comms_seen_messages;
-    DROP TABLE direct_comms_sessions;
-    DROP TABLE direct_comms_devices;
-    DROP TABLE direct_comms_invite_issue_times;
-    DROP TABLE direct_comms_enrollment_invites;
-    DROP TABLE direct_comms_inbox;
-    DROP TABLE direct_comms_outbox;
-  `);
-  database.db.prepare("DELETE FROM schema_migrations WHERE migration_id >= '0093'").run();
-  assert.equal(database.db.prepare('SELECT MAX(migration_id) AS version FROM schema_migrations').get().version, '0092');
+async function createHistoricalFixture(dataDir, version='0092') {
+  const dbDir = path.join(dataDir, 'db');
+  await fs.mkdir(dbDir);
+  const databasePath = path.join(dbDir, 'dwbot.sqlite3');
+  const prior = new DatabaseSync(databasePath);
+  try {
+    await applyHistoricalSchema(prior, version);
+    assert.equal(prior.prepare('SELECT MAX(migration_id) AS version FROM schema_migrations').get().version, version);
+  } finally { prior.close(); }
+  return databasePath;
 }
 
 test('forced process exit rolls back pending SQLite writes and retains committed writes', { timeout: 20000 }, async () => {
@@ -173,9 +129,7 @@ test('creates and verifies a database safety copy before applying pending migrat
     const migrationId = '0093';
     const expectedVersion = await latestMigrationId();
 
-    const initial = openDatabase({ dataDir });
-    makeDirectCommunicationMigrationPending(initial);
-    initial.close();
+    await createHistoricalFixture(dataDir);
 
     const migrated = openDatabase({ dataDir });
     try {
@@ -192,10 +146,13 @@ test('creates and verifies a database safety copy before applying pending migrat
         assert.equal(snapshot.prepare("SELECT 1 FROM pragma_table_info('participant_feed_targets') WHERE name='destination_revision_floor'").get(), undefined);
         assert.equal(snapshot.prepare('SELECT MAX(migration_id) AS version FROM schema_migrations').get().version, '0092');
         assert.equal(snapshot.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='replay_staging_claims'").get(), undefined);
-        for (const name of ['reader_messages', 'reader_result_posts', 'communication_resume', 'screenshot_receipt_aliases', 'screenshot_pending_match']) {
+        for (const name of ['reader_messages', 'reader_result_posts', 'communication_resume', 'screenshot_receipt_aliases', 'screenshot_pending_match',
+          'reader_match_reports', 'reader_match_receipts', 'reader_reports_event_arena', 'reader_report_scope']) {
           const sql = 'SELECT type FROM sqlite_master WHERE name = ?';
           assert.equal(snapshot.prepare(sql).get(name), undefined, name);
-          assert.equal(migrated.db.prepare(sql).get(name)?.type, name === 'screenshot_pending_match' ? 'index' : 'table', name);
+          const expectedType = name === 'reader_report_scope' ? 'trigger' :
+            ['screenshot_pending_match', 'reader_reports_event_arena'].includes(name) ? 'index' : 'table';
+          assert.equal(migrated.db.prepare(sql).get(name)?.type, expectedType, name);
         }
       } finally { snapshot.close(); }
       assert.ok(migrated.db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='direct_comms_outbox'").get());
@@ -212,10 +169,8 @@ test('creates and verifies a database safety copy before applying pending migrat
 test('refuses pending migrations when a verified safety copy cannot be created', async () => {
   await withDataDir(async (dataDir) => {
     const migrationId = '0093';
-    const initial = openDatabase({ dataDir });
-    makeDirectCommunicationMigrationPending(initial);
-    const expectedVersion = initial.db.prepare('SELECT MAX(migration_id) AS version FROM schema_migrations').get().version;
-    initial.close();
+    await createHistoricalFixture(dataDir);
+    const expectedVersion = '0092';
     await fs.writeFile(path.join(dataDir, 'migration-backups'), 'block backup directory creation');
 
     assert.throws(() => openDatabase({ dataDir }), /could not create a verified database safety copy/i);
@@ -232,10 +187,10 @@ test('retains no more than five verified migration safety copies', async () => {
   await withDataDir(async (dataDir) => {
     const expectedVersion = await latestMigrationId();
 
+    const databasePath = await createHistoricalFixture(dataDir);
+    const previous = await fs.readFile(databasePath);
     for (let index = 0; index < 7; index += 1) {
-      const opened = openDatabase({ dataDir });
-      makeDirectCommunicationMigrationPending(opened);
-      opened.close();
+      if (index) await fs.writeFile(databasePath, previous);
       const migrated = openDatabase({ dataDir });
       assert.ok(migrated.migrationBackupPath);
       assert.equal(migrated.schemaVersion, expectedVersion);
@@ -244,6 +199,95 @@ test('retains no more than five verified migration safety copies', async () => {
 
     const backups = await fs.readdir(path.join(dataDir, 'migration-backups'));
     assert.equal(backups.filter((name) => name.endsWith('.sqlite3')).length, 5);
+  });
+});
+
+test('a full SQLite volume during migration leaves a restorable backup and no partial receipt tables', async t => {
+  await withDataDir(async dataDir=>{
+    const file=await createHistoricalFixture(dataDir,'0111');
+    const compact=new DatabaseSync(file);
+    try {
+      compact.exec("INSERT INTO participants(participant_id,discord_user_id,display_name,created_at,updated_at) VALUES('legacy','pilot:legacy:1','Retained',datetime('now'),datetime('now'))");
+      compact.exec('VACUUM');
+    } finally {compact.close();}
+    // Limit only this disposable connection. Never fill the host disk.
+    const original=DatabaseSync.prototype.exec;
+    let constrained=false;
+    const limit=t.mock.method(DatabaseSync.prototype,'exec',function(sql){
+      if (!constrained && sql.includes('CREATE TABLE reader_match_reports')) {
+        const {page_count:pages}=this.prepare('PRAGMA page_count').get();
+        this.prepare('PRAGMA max_page_count='+pages).get();
+        constrained=true;
+      }
+      return original.call(this,sql);
+    });
+    try {
+      assert.throws(()=>openDatabase({dataDir}),error=>error.errcode===13);
+      assert.equal(constrained,true);
+    } finally {limit.mock.restore();}
+    const backups=path.join(dataDir,'migration-backups');
+    const copies=await fs.readdir(backups);
+    assert.equal(copies.length,1);
+    const previous=path.join(backups,copies[0]);
+    const bytes=await fs.readFile(previous);
+    for (const source of [file,previous]){
+      const db=new DatabaseSync(source,{readOnly:true});
+      try{
+        assert.equal(db.prepare("SELECT MAX(migration_id) AS version FROM schema_migrations").get().version,'0111');
+        assert.equal(db.prepare("SELECT COUNT(*) n FROM sqlite_master WHERE name LIKE 'reader_match_%'").get().n,0);
+        assert.equal(db.prepare("SELECT display_name v FROM participants WHERE participant_id='legacy'").get().v,'Retained');
+        verifyDatabaseIntegrity({db});
+      }finally{db.close();}
+    }
+    const recovery=path.join(dataDir,'disposable-recovery');
+    await fs.mkdir(path.join(recovery,'db'),{recursive:true});
+    const copy=path.join(recovery,'db','dwbot.sqlite3');
+    await fs.writeFile(copy,Buffer.alloc(8192,0x3f));
+    assert.throws(()=>openDatabase({dataDir:recovery}),/not a database|malformed|integrity/i);
+    await fs.copyFile(previous,copy);
+    assert.deepEqual(await fs.readFile(copy),bytes);
+    const restored=openDatabase({dataDir:recovery});
+    try{
+      verifyDatabaseIntegrity(restored);
+      assert.equal(restored.schemaVersion,await latestMigrationId());
+      assert.equal(restored.db.prepare("SELECT display_name v FROM participants WHERE participant_id='legacy'").get().v,'Retained');
+      assert.deepEqual(restored.db.prepare('PRAGMA foreign_key_check').all(),[]);
+    }finally{restored.close();}
+    assert.deepEqual(await fs.readFile(previous),bytes);
+  });
+});
+
+test('an interrupted Reader migration rolls back its DDL and can restart from the last committed schema',{timeout:30000},async()=>{
+  await withDataDir(async dataDir=>{
+    const file=await createHistoricalFixture(dataDir,'0111');
+    const source=`
+      import {DatabaseSync} from 'node:sqlite';
+      import {openDatabase} from ${JSON.stringify(new URL('../src/persistence/database.js',import.meta.url).href)};
+      const run=DatabaseSync.prototype.exec;
+      DatabaseSync.prototype.exec=function(sql) {
+        const result=run.call(this,sql);
+        if(sql.includes('CREATE TABLE reader_match_reports')) {
+          if(!this.isTransaction)throw Error('Expected a migration transaction');
+          process.exit(42);
+        }
+        return result;
+      };
+      openDatabase({dataDir:process.argv[1]});
+    `;
+    const child=spawn(process.execPath,['--input-type=module','-e',source,dataDir],{windowsHide:true,timeout:18000});
+    assert.equal((await once(child,'exit'))[0],42);
+    const interim=new DatabaseSync(file);
+    try{
+      assert.equal(interim.prepare('SELECT MAX(migration_id) v FROM schema_migrations').get().v,'0111');
+      assert.equal(interim.prepare("SELECT COUNT(*) n FROM sqlite_master WHERE name='reader_match_reports'").get().n,0);
+      verifyDatabaseIntegrity({db:interim});
+    }finally{interim.close();}
+    const resumed=openDatabase({dataDir});
+    try{
+      assert.equal(resumed.schemaVersion,await latestMigrationId());
+      assert.equal(resumed.db.prepare("SELECT COUNT(*) n FROM sqlite_master WHERE name='reader_match_reports'").get().n,1);
+      assert.deepEqual(resumed.db.prepare('PRAGMA foreign_key_check').all(),[]);
+    }finally{resumed.close();}
   });
 });
 

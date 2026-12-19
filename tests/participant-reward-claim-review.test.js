@@ -7,6 +7,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { openDatabase } from '../src/persistence/database.js';
 import { createParticipantManualRewardClaimReviewService } from '../src/application/participant-manual-reward-claim-review.js';
 import { createPythonLogCandidateReconciliationService } from '../src/application/python-log-candidate-reconciliation.js';
+import { legacyEvidenceFixture } from './helpers/legacy-evidence-fixture.js';
 import { createMetricCollectionPolicy, getDefaultMetricPolicyAnswers } from '../src/scoring/metric-catalog.js';
 
 const now='2026-11-12T15:00:00.000Z';
@@ -32,7 +33,7 @@ function makeCandidateReconciliationService(opened,specs){
  for(const item of specs) defaults[item.policyMetric||item.fieldName]=item.fieldName==='credits'||item.fieldName==='freeXp'?'optional':'required';
  const activeConfiguration={event_configuration_id:'config1',configuration:{rulePackage:{evidenceCollectionPolicy:{scope:'tournament_wide',items},metricCollectionPolicy:createMetricCollectionPolicy({defaults})}}};
  const configured={...opened,repositories:{...opened.repositories,eventConfigurations:{getLatest:()=>activeConfiguration}}};
- return createPythonLogCandidateReconciliationService({opened:configured,now:()=>new Date('2026-11-12T16:00:00.000Z')});
+ return createPythonLogCandidateReconciliationService({opened:legacyEvidenceFixture(configured),now:()=>new Date('2026-11-12T16:00:00.000Z')});
 }
 function makePerOccurrenceCandidateReconciliationService(opened,item,{battleMode='Random'}={}){
  const defaults={...getDefaultMetricPolicyAnswers(),damage:'required'};
@@ -45,7 +46,7 @@ function makePerOccurrenceCandidateReconciliationService(opened,item,{battleMode
   getOccurrenceEvidencePolicy:({gameId})=>gameId==='game1'?{gameId,eventId:'event',gameStatus:'closed',scoringNightKey:'2026-11-12',items}:null,
   list:({eventId})=>eventId==='event'?[{game_id:'game1',battle_mode:battleMode}]:[]};
  const configured={...opened,repositories:{...opened.repositories,eventConfigurations:{getLatest:()=>activeConfiguration},eventGames}};
- return createPythonLogCandidateReconciliationService({opened:configured,now:()=>new Date('2026-11-12T16:00:00.000Z')});
+ return createPythonLogCandidateReconciliationService({opened:legacyEvidenceFixture(configured),now:()=>new Date('2026-11-12T16:00:00.000Z')});
 }
 function recordMappedMetricClaim(opened,item,value,{submissionId='sub1',eventId='event',participantId='pilot'}={}){
  const nonce=randomUUID().replaceAll('-',''); const idempotencyKey='mapped-claim-'+item.fieldName+'-'+nonce;
@@ -151,7 +152,7 @@ test('administrator reconciles a unique non-conflicting Damage log candidate and
    }},
   });
   const configured={...opened,repositories:{...opened.repositories,eventConfigurations:{getLatest}}};
-  const service=createPythonLogCandidateReconciliationService({opened:configured,now:()=>new Date('2026-11-12T16:00:00.000Z')});
+  const service=createPythonLogCandidateReconciliationService({opened:legacyEvidenceFixture(configured),now:()=>new Date('2026-11-12T16:00:00.000Z')});
   const request={actor,candidateId:candidate.candidateId,recordId:'record1',fieldName:'damage',reason:'Matched the local log candidate to the same battle evidence.'};
   await assert.rejects(service.reconcile(request),error=>error.code==='source_comparison_acknowledgement_required');
   const result=await service.reconcile({...request,sourceComparisonReviewed:true});
@@ -177,7 +178,7 @@ test('administrator candidate reconciliation requires retained replay and matchi
   const defaults={...getDefaultMetricPolicyAnswers(),damage:'required'};
   const getLatest=()=>({event_configuration_id:'config1',configuration:{rulePackage:{evidenceCollectionPolicy:{scope:'tournament_wide',items},metricCollectionPolicy:createMetricCollectionPolicy({defaults})}}});
   const configured={...opened,repositories:{...opened.repositories,eventConfigurations:{getLatest}}};
-  const service=createPythonLogCandidateReconciliationService({opened:configured,now:()=>new Date('2026-11-12T16:00:00.000Z')});
+  const service=createPythonLogCandidateReconciliationService({opened:legacyEvidenceFixture(configured),now:()=>new Date('2026-11-12T16:00:00.000Z')});
   await assert.rejects(service.reconcile({actor,candidateId:candidate.candidateId,recordId:'record1',fieldName:'damage',reason:'A replay is required.',sourceComparisonReviewed:true}),error=>error.code==='replay_evidence_missing');
   addReplay(opened);
   opened.db.prepare("UPDATE evidence_records SET deletion_state='deleted' WHERE evidence_id='log-evidence'").run();
@@ -205,7 +206,7 @@ test('administrator candidate reconciliation rejects an existing field conflict 
    }},
   });
   const configured={...opened,repositories:{...opened.repositories,eventConfigurations:{getLatest}}};
-  const service=createPythonLogCandidateReconciliationService({opened:configured,now:()=>new Date('2026-11-12T16:00:00.000Z')});
+  const service=createPythonLogCandidateReconciliationService({opened:legacyEvidenceFixture(configured),now:()=>new Date('2026-11-12T16:00:00.000Z')});
   await assert.rejects(service.reconcile({actor,candidateId:candidate.candidateId,recordId:'record1',fieldName:'damage',reason:'The values disagree.',sourceComparisonReviewed:true}),error=>error.code==='candidate_conflicts_with_field');
   assert.equal(opened.db.prepare("SELECT selected_value_json,selected_python_log_candidate_id FROM reconciled_fields WHERE record_id='record1' AND field_name='damage'").get().selected_value_json,'6');
   assert.equal(opened.db.prepare("SELECT COUNT(*) AS n FROM admin_audit_events WHERE action='python_log.candidate.reconciled'").get().n,0);
@@ -230,7 +231,7 @@ test('administrator candidate reconciliation rejects a conflicting participant C
    }},
   });
   const configured={...opened,repositories:{...opened.repositories,eventConfigurations:{getLatest}}};
-  const service=createPythonLogCandidateReconciliationService({opened:configured,now:()=>new Date('2026-11-12T16:00:00.000Z')});
+  const service=createPythonLogCandidateReconciliationService({opened:legacyEvidenceFixture(configured),now:()=>new Date('2026-11-12T16:00:00.000Z')});
   await assert.rejects(service.reconcile({actor,candidateId:candidate.candidateId,recordId:'record1',fieldName:'credits',reason:'The claim differs.',sourceComparisonReviewed:true}),error=>error.code==='candidate_conflicts_with_claim');
   assert.equal(opened.db.prepare("SELECT selected_value_json FROM reconciled_fields WHERE record_id='record1' AND field_name='credits'").get().selected_value_json,null);
   assert.equal(opened.db.prepare("SELECT COUNT(*) AS n FROM admin_audit_events WHERE action='python_log.candidate.reconciled'").get().n,0);
@@ -258,7 +259,7 @@ test('administrator candidate reconciliation rejects pending and score-accepted 
    metricCollectionPolicy:createMetricCollectionPolicy({defaults}),
   }}};
   const configured={...opened,repositories:{...opened.repositories,eventConfigurations:{getLatest:()=>activeConfiguration}}};
-  const service=createPythonLogCandidateReconciliationService({opened:configured,now:()=>new Date('2026-11-12T16:00:00.000Z')});
+  const service=createPythonLogCandidateReconciliationService({opened:legacyEvidenceFixture(configured),now:()=>new Date('2026-11-12T16:00:00.000Z')});
   await assert.rejects(service.reconcile({actor,candidateId:candidate.candidateId,recordId:'record1',fieldName:'damage',reason:'The participant claim differs from the log candidate.',sourceComparisonReviewed:true}),error=>error.code==='candidate_conflicts_with_claim');
   assert.equal(opened.db.prepare("SELECT selected_value_json FROM reconciled_fields WHERE record_id='record1' AND field_name='damage'").get().selected_value_json,null);
   assert.equal(opened.db.prepare("SELECT COUNT(*) AS n FROM admin_audit_events WHERE action='python_log.candidate.reconciled'").get().n,0);
@@ -284,7 +285,7 @@ test('administrator candidate reconciliation permits a differing Damage claim af
    metricCollectionPolicy:createMetricCollectionPolicy({defaults}),
   }}};
   const configured={...opened,repositories:{...opened.repositories,eventConfigurations:{getLatest:()=>activeConfiguration}}};
-  const service=createPythonLogCandidateReconciliationService({opened:configured,now:()=>new Date('2026-11-12T16:00:00.000Z')});
+  const service=createPythonLogCandidateReconciliationService({opened:legacyEvidenceFixture(configured),now:()=>new Date('2026-11-12T16:00:00.000Z')});
   const result=await service.reconcile({actor,candidateId:candidate.candidateId,recordId:'record1',fieldName:'damage',reason:'The resolved claim was compared with the candidate.',sourceComparisonReviewed:true});
   assert.equal(result.selectedValue,5000,reviewState);
   assert.equal(opened.db.prepare("SELECT selected_python_log_candidate_id FROM reconciled_fields WHERE record_id='record1' AND field_name='damage'").get().selected_python_log_candidate_id,candidate.candidateId,reviewState);
@@ -409,7 +410,7 @@ test('linked Training Battle cannot promote Credits under tournament-wide eviden
   const getLatest=()=>({event_configuration_id:'config1',configuration:{rulePackage:{evidenceCollectionPolicy:{scope:'tournament_wide',items},metricCollectionPolicy:createMetricCollectionPolicy({defaults})}}});
   const eventGames={getEvidenceOccurrenceLink:()=>({eventId:'event',evidenceKind:'replay_python_log',gameId:'game1'}),list:()=>[{game_id:'game1',battle_mode:'Training Room'}]};
   const configured={...opened,repositories:{...opened.repositories,eventConfigurations:{getLatest},eventGames}};
-  const service=createPythonLogCandidateReconciliationService({opened:configured,now:()=>new Date('2026-11-12T16:00:00.000Z')});
+  const service=createPythonLogCandidateReconciliationService({opened:legacyEvidenceFixture(configured),now:()=>new Date('2026-11-12T16:00:00.000Z')});
   await assert.rejects(service.reconcile({actor,candidateId:candidate.candidateId,recordId:'record1',fieldName:'credits',reason:'Training reward check.',sourceComparisonReviewed:true}),error=>error.code==='training_reward_not_collected');
   assert.equal(opened.db.prepare("SELECT selected_value_json FROM reconciled_fields WHERE record_id='record1' AND field_name='credits'").get().selected_value_json,null);
  });

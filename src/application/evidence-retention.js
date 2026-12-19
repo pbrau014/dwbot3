@@ -59,13 +59,18 @@ export function createEvidenceRetentionService({ opened, getBackupScheduler = ()
       j.undone_at AS retention_undone_at,j.staged_at AS retention_staged_at
       FROM evidence_records e JOIN submissions s USING(submission_id) JOIN events v ON v.event_id=s.event_id
       LEFT JOIN evidence_retention_jobs j ON j.evidence_id=e.evidence_id
-      WHERE e.storage_key IS NOT NULL AND e.deletion_state IN ('present','pending') ORDER BY e.created_at,e.evidence_id`).all();
+      WHERE e.storage_key IS NOT NULL AND e.evidence_type<>'participant_python_log'
+      AND lower(e.storage_key) NOT LIKE 'participant-logs/%' AND lower(e.storage_key) NOT LIKE '%.log'
+      AND e.deletion_state IN ('present','pending') ORDER BY e.created_at,e.evidence_id`).all();
   }
   function decision(row) {
     if (submissionQuarantine.holds(row.submission_id)) return { status: 'held', reason: 'submission_review_quarantine' };
     if (db.prepare('SELECT 1 FROM evidence_retention_holds WHERE evidence_id=? AND released_at IS NULL LIMIT 1').get(row.evidence_id)) return {status:'held',reason:'administrator_preservation_hold'};
     if (row.event_status !== 'archived' || !row.archived_at) return { status: 'held', reason: 'event_not_archived' };
-    if (row.submission_status === 'review_required' || db.prepare("SELECT 1 FROM participant_appeal_cases WHERE event_id=? AND status IN ('received','under_review') LIMIT 1").get(row.event_id)) return { status: 'held', reason: 'review_or_appeal' };
+    if (row.submission_status === 'review_required' || db.prepare("SELECT 1 FROM participant_appeal_cases WHERE event_id=? AND status IN ('received','under_review') LIMIT 1").get(row.event_id) ||
+        db.prepare(`SELECT 1 FROM submissions s,json_each(s.event_metadata_json,'$.automatic_acceptance_assessment.conflict.submissionIds') c
+          WHERE s.event_id=? AND s.status='review_required' AND c.value=? LIMIT 1`).get(row.event_id,row.submission_id))
+      return { status: 'held', reason: 'review_or_appeal' };
     // Preserve shared files while any other reference is unresolved.
     const refs = db.prepare(`SELECT v.status,s.status AS submission_status FROM evidence_records e JOIN submissions s USING(submission_id)
       JOIN events v ON v.event_id=s.event_id WHERE e.storage_key=? AND e.deletion_state<>'deleted'`).all(row.storage_key);
@@ -77,7 +82,7 @@ export function createEvidenceRetentionService({ opened, getBackupScheduler = ()
     let policy;
     try { policy = JSON.parse(row.configuration_json)?.rulePackage?.evidenceRetentionPolicy; } catch {}
     // Screenshots follow the same post-resolution minimum as log evidence. A missing policy never expires a file.
-    const type = row.evidence_type === 'replay' ? 'replay' : row.evidence_type === 'participant_python_log' || db.prepare('SELECT 1 FROM participant_screenshot_evidence WHERE evidence_id=?').get(row.evidence_id) ? 'participant_python_log' : null;
+    const type = row.evidence_type === 'replay' ? 'replay' : db.prepare('SELECT 1 FROM participant_screenshot_evidence WHERE evidence_id=?').get(row.evidence_id) ? 'participant_screenshot' : null;
     if (!type) return { status: 'held', reason: 'unsupported_evidence_type' };
     try {
       const result = calculateEvidenceExpiry({ evidenceType: type, policy, battleAt: row.created_at,
@@ -242,7 +247,7 @@ export function createEvidenceRetentionService({ opened, getBackupScheduler = ()
     if (!/^[A-Za-z0-9_-]{1,100}$/.test(evidenceId||'') || typeof reason!=='string' || !reason.trim() || reason.length>500) throw new Error('Evidence identity and a brief preservation reason are required.');
     if (running) throw new Error('Wait for the current evidence cleanup to finish before changing holds.');
     return transaction(()=>{
-      const evidence=db.prepare('SELECT deletion_state FROM evidence_records WHERE evidence_id=?').get(evidenceId);
+      const evidence=db.prepare("SELECT deletion_state FROM evidence_records WHERE evidence_id=? AND evidence_type<>'participant_python_log'").get(evidenceId);
       if (!evidence || !['present','pending'].includes(evidence.deletion_state)) throw new Error('Only retained or quarantined evidence can receive or release preservation holds.');
       if(release)db.prepare('UPDATE evidence_retention_holds SET released_at=?,release_reason=? WHERE evidence_id=? AND released_at IS NULL').run(new Date().toISOString(),reason.trim(),evidenceId);
       else db.prepare('INSERT INTO evidence_retention_holds(hold_id,evidence_id,reason,created_by,created_at) VALUES(?,?,?,?,?)').run(randomUUID(),evidenceId,reason.trim(),actor.identity,new Date().toISOString());

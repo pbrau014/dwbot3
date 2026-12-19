@@ -38,7 +38,7 @@ export function calculateEvidenceExpiry({
   finalResolutionAt = null,
   openHolds = [],
 } = {}) {
-  if (!['replay', 'participant_python_log'].includes(evidenceType)) return Object.freeze({ status: 'unsupported_evidence_type', expiryAt: null, blockers: Object.freeze(['unsupported_evidence_type']) });
+  if (!['replay', 'participant_screenshot', 'participant_python_log'].includes(evidenceType)) return Object.freeze({ status: 'unsupported_evidence_type', expiryAt: null, blockers: Object.freeze(['unsupported_evidence_type']) });
   if (!policy || policy.status !== 'host_selected_draft_policy_not_enforced' || policy.automaticDeletionEnabled !== false) {
     return Object.freeze({ status: 'policy_unresolved', expiryAt: null, blockers: Object.freeze(['policy_not_reviewed_or_enforced']) });
   }
@@ -48,7 +48,8 @@ export function calculateEvidenceExpiry({
   if (!Array.isArray(openHolds) || openHolds.some((hold) => !OPEN_HOLDS.has(hold))) throw new Error('Evidence retention hold list is invalid.');
   if (openHolds.length) return Object.freeze({ status: 'held', expiryAt: null, blockers: Object.freeze([...new Set(openHolds)].sort()) });
 
-  const choice = evidenceType === 'replay' ? policy.replay?.choiceId : policy.participantPythonLog?.choiceId;
+  const choice = evidenceType === 'replay' ? policy.replay?.choiceId :
+    evidenceType === 'participant_screenshot' ? (policy.participantLogScoreRetention??policy.participantPythonLog)?.choiceId : policy.participantPythonLog?.choiceId;
   if (choice === 'custom') return Object.freeze({ status: 'policy_unresolved', expiryAt: null, blockers: Object.freeze(['custom_duration_requires_validated_rule']) });
 
   let expiryMs;

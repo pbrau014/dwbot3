@@ -65,7 +65,7 @@ test('event snapshots require confirmed hashes and preserve audited immutable ve
   opened.db.prepare("UPDATE events SET status='active' WHERE event_id='e1'").run();
   const roundNumber=6;
   for(let index=0;index<7;index++){
-   const occurrence=opened.repositories.eventGames.create({...gameInput,configurationId:current.event_configuration_id,roundNumber,gameNumber:index+1,createdAt:time});
+   const occurrence=opened.repositories.eventGames.create({...gameInput,configurationId:current.event_configuration_id,roundNumber,gameNumber:index+1,createdAt:'2026-11-09T10:00:00.000Z'});
    opened.repositories.eventGames.transition({gameId:occurrence.gameId,nextStatus:'open',actor:request.actor,reason:'Open confirmed synthetic game',occurredAt:time});
    const submissionId='score-sub-'+index,recordId='score-record-'+index;
    opened.db.prepare("INSERT INTO submissions(submission_id,event_id,participant_id,idempotency_key,status,received_at) VALUES(?,'e1','p1',?,'completed',?)").run(submissionId,submissionId,time);

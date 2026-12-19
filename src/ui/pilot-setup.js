@@ -1,6 +1,62 @@
 import { EVIDENCE } from '../domain/pilot-setup.js';
 import { FOUR_NIGHT_BETA_FORMAT, SINGLE_NIGHT_PILOT_FORMAT } from '../domain/four-night-beta.js';
 
+// The reference document is independent of both the scoring profile and the governing clauses.
+export function organizerRulebook(parent,{request,id='pilot',expectedHash,change}) {
+  const doc=parent.ownerDocument;
+  const titles={pilot:'Pilot Event',season:'Full Season'};
+  const add=(target,tag,text='')=>{
+    const el=doc.createElement(tag);
+    el.textContent=text;
+    target.append(el);
+    return el;
+  };
+  const box=add(parent,'div');
+  const details=add(box,'details');
+  const summary=add(details,'summary');
+  const content=add(details,'div');
+  content.setAttribute('aria-live','polite');
+  let revision=0;
+  async function show() {
+    const revisionAtOpen=++revision;
+    summary.textContent='Read '+titles[id]+' rulebook';
+    content.replaceChildren();
+    if(!details.open) return;
+    content.textContent='Loading rulebook…';
+    try {
+      const book=await request('/api/setup/pilot/rulebooks/'+id);
+      if(revisionAtOpen!==revision) return;
+      if(expectedHash && expectedHash!==book.sourceSha256) {
+        content.textContent='The saved tournament used an earlier edition. Consult its original rulebook before applying these rules.';
+        return;
+      }
+      content.replaceChildren();
+      add(content,'p','Text preview · Graphics and original page layout are omitted.').className='help';
+      for(const paragraph of book.paragraphs) add(content,'p',paragraph);
+    } catch {
+      if(revisionAtOpen!==revision) return;
+      content.textContent='Rulebook unavailable. Close and reopen this preview to retry.';
+    }
+  }
+  if(change) {
+    const label=add(box,'label','Tournament rulebook');
+    label.className='pilot-field';
+    const select=add(label,'select');
+    select.id='pilot-rulebook';
+    for(const [key,title] of Object.entries(titles)) add(select,'option',title).value=key;
+    select.value=id;
+    select.addEventListener('change',()=>{
+      id=select.value;
+      change(id);
+      void show();
+    });
+    box.prepend(label);
+  }
+  add(box,'p','The document selection does not change scoring, event format or saved tournament rules.').className='help';
+  details.addEventListener('toggle',show);
+  void show();
+}
+
 export function createPilotRuntimeNotice() {
   const usageNote=document.createElement('section');
   usageNote.className='notice';
@@ -117,7 +173,7 @@ export function paintPilotProgress(root, { issues, accepted, workspaceReady, app
   for (const [index, [phase, , target]] of setupPhases.entries()) {
     const item = root.querySelector(`[data-phase="${phase}"]`);
     item.querySelector('span').textContent = [configState, discordState, reviewState, activationState][index];
-    item.querySelector('button').dataset.target = [settingsIssue?.field, discordIssue?.field || 'server', reviewIssue?.field, backupReady ? 'start' : 'backup'][index] || target;
+    item.querySelector('button').dataset.target = [settingsIssue?.field, discordIssue?.field || (root.querySelector('#pilot-publish') ? 'publish' : 'reader'), reviewIssue?.field, backupReady ? 'start' : 'backup'][index] || target;
     if (phase === next[2]) item.setAttribute('aria-current', 'step');
     else item.removeAttribute('aria-current');
   }

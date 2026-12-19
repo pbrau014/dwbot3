@@ -32,6 +32,7 @@ export function renderAdminManualClaimReview(target, items, {
   for (const item of claims) {
     const metricCode = text(item?.metricCode);
     const card = document.createElement('section'); card.className = 'screenshot-review-item';
+    if(card.dataset)card.dataset.claimId=text(item?.claimId);
     const heading = document.createElement('h4'); heading.textContent = `${text(item?.eventCode)} · ${text(item?.participantName)} · ${label(metricCode)}`;
     const shownValue = item?.value && typeof item.value === 'object' ? JSON.stringify(item.value) : text(item?.value);
     const detail = document.createElement('p'); detail.textContent = `${shownValue} ${text(item?.unit)} · ${label(item?.evidenceState)} · participant reviewed source values ${item?.sourceReviewAcknowledged === true ? 'yes' : 'no'} · submitted ${text(item?.enteredAt)} · “${text(item?.participantReason)}”`;

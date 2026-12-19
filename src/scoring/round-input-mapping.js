@@ -45,6 +45,13 @@ export function mapRoundScoringInputs({ evidence, classWeights, tierPower = 1 } 
       const effectiveWeight = mappedShip && Number.isFinite(weight) && weight > 0 ? weight : 1;
       const effectiveTier = mappedShip && Number.isFinite(ship.tier) && ship.tier > 0 ? ship.tier : 1;
       const fields = new Map(assignment.fields.map(field => [field.field_name, field]));
+      const reportValue = name => {
+        const field=fields.get(name==='base_xp'?'xp':name);
+        if (field?.selected_correction_id || field?.review_state==='human_reviewed' ||
+            field?.selected_candidate_id || field?.selected_replay_candidate_id ||
+            field?.selected_python_log_candidate_id || assignment.organizerLogEvidence?.metric===name) return null;
+        return assignment.readerReport?.values.find(item=>item.id===name)??null;
+      };
       const sourceFor = fieldName => {
         if (assignment.organizerLogEvidence?.metric === fieldName) {
           return { fieldName, sourceKind: 'organizer_log_receipt', sourceId: assignment.organizerLogEvidence.receiptId };
@@ -53,6 +60,7 @@ export function mapRoundScoringInputs({ evidence, classWeights, tierPower = 1 } 
         const manualClaims=(assignment.scoreMetricClaims||[]).filter(claim=>claim.metricCode===fieldName);
         if(manualClaims.length===1) return {fieldName,sourceKind:'manual_metric_claim',sourceId:manualClaims[0].claimId};
         if(manualClaims.length>1) return {fieldName,sourceKind:'ambiguous_manual_metric_claim'};
+        if(reportValue(fieldName))return {fieldName,sourceKind:'participant_confirmed',sourceId:assignment.readerReport.reportId};
         if (!field) return { fieldName, sourceKind: 'unattributed' };
         for (const [column, sourceKind] of [
           ['selected_candidate_id', 'ocr_candidate'],
@@ -89,7 +97,7 @@ export function mapRoundScoringInputs({ evidence, classWeights, tierPower = 1 } 
         return projected.effectiveValue;
       };
       const readScoreMetric = name => {
-        if(isSupportedPrimaryMetric(name) && name!=='base_xp' && assignment.organizerLogEvidence?.metric !== name) {
+        if(isSupportedPrimaryMetric(name) && assignment.organizerLogEvidence?.metric !== name) {
           const matching=(assignment.scoreMetricClaims||[]).filter(claim=>claim.metricCode===name);
           if(matching.length>1) return null;
           if(matching.length===1) {
@@ -99,6 +107,8 @@ export function mapRoundScoringInputs({ evidence, classWeights, tierPower = 1 } 
         }
         const fieldName=name==='base_xp'?'xp':name;
         const field = fields.get(fieldName);
+        const reported=reportValue(name);
+        if (reported) return project(name,reported.value,reported.value===0?'observed_zero':'populated');
         if (field?.selected_candidate_id || field?.selected_replay_candidate_id) {
           blockers.push({ code: 'held_automatic_score_source', fieldName, submissionId: assignment.submission_id });
           return null;
@@ -159,13 +169,19 @@ export function mapRoundScoringInputs({ evidence, classWeights, tierPower = 1 } 
       }
       if (cohort.scoreKind === 'grand') {
         if (effectiveElapsed === null) return null;
-        const damage = readScoreMetric('damage');
-        const kills = readScoreMetric('kills');
+        const slots=game.formulaInputs??{damage:'damage',kills:'kills'};
+        if(!isSupportedPrimaryMetric(slots.damage)||!isSupportedPrimaryMetric(slots.kills)) {
+          blockers.push({code:'invalid_grand_workbook_inputs',gameId:game.game_id});
+          return null;
+        }
+        const damage = readScoreMetric(slots.damage);
+        const kills = readScoreMetric(slots.kills);
         if (damage === null || kills === null) {
           blockers.push({ code: 'required_scoring_metric_unavailable', submissionId: assignment.submission_id });
           return null;
         }
-        return { ...result, damage, kills, time: effectiveElapsed, scoreInputEvidence: elapsedEvidence, scoreFieldEvidence: { damage: sourceFor('damage'), kills: sourceFor('kills') }, scoreInputDefaults };
+        return { ...result, damage, kills, time: effectiveElapsed, scoreInputEvidence: elapsedEvidence,
+          scoreFieldEvidence: { damage: sourceFor(slots.damage), kills: sourceFor(slots.kills) }, scoreInputDefaults };
       }
       const metricName = cohort.primaryMetric;
       const metric = readScoreMetric(metricName);

@@ -1,5 +1,6 @@
 import { PARTICIPANT_LIVE_GATEWAY_ENABLED } from '../config/runtime-feature-state.js';
 import http from 'node:http';
+import { openGameFileLocations } from './game-files.js';
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
@@ -11,6 +12,7 @@ import { validateParticipantOperationEnvelope } from '../feed/participant-operat
 import { publicSnapshotSha256, validatePublicTournamentSnapshot } from '../feed/public-feed-contract.js';
 import { verifySignedPublicSnapshot, decodeCompactPublicSnapshot, signedSnapshotLimits, expandSignedSnapshotTransfer } from '../feed/signed-public-snapshot.js';
 import { recoveryLimit } from './reader-recovery.js';
+import {matchRequest} from './match-request.js';
 import { normalizeParticipantEventProfile, participantPublicKeyPem } from './event-profile.js';
 import { createProtocolV1ReaderClient } from './protocol-v1-reader-client.js';
 import { PARTICIPANT_DIAGNOSTIC_EVENT_TYPES, readParticipantDiagnosticHistory } from './diagnostics-log.js';
@@ -24,6 +26,9 @@ const ASSETS = new Map([
   ['/session-recovery.js', ['session-recovery.js', 'text/javascript; charset=utf-8']],
   ['/evidence-recovery.js', ['evidence-recovery.js', 'text/javascript; charset=utf-8']],
   ['/reader-values.js', ['reader-values.js', 'text/javascript; charset=utf-8']],
+  ['/reader-match.js', ['reader-match.js', 'text/javascript; charset=utf-8']],
+  ['/match-request.js', ['match-request.js', 'text/javascript; charset=utf-8']],
+  ['/match-delivery.js', ['match-delivery.js', 'text/javascript; charset=utf-8']],
   ['/log-score-extract.js', ['log-score-extract.js', 'text/javascript; charset=utf-8']],
   ['/evidence-tab-sync.js', ['evidence-tab-sync.js', 'text/javascript; charset=utf-8']],
   ['/browser-diagnostics.js', ['browser-diagnostics.js', 'text/javascript; charset=utf-8']],
@@ -114,7 +119,7 @@ function feedRoot(value, allowInsecureLocalhost) {
 
 export async function startParticipantViewer({ gatewayUrl = null, eventCode = null, snapshotPublicKeyPem = null, snapshotKeyId = null, initialSignedUpdateEnvelope = null, eventProfileStore = null, port = 0, allowInsecureLocalhost = false, fetchImpl = globalThis.fetch,
   maxReplayBytes = 64 * 1024 * 1024, maxBattleLogBytes = DEFAULT_MAX_BATTLE_LOG_BYTES, maxScreenshotBytes = MAX_SCREENSHOT_EVIDENCE_BYTES, diagnosticsLogWriter = null, includeTraceDiagnostics = false,
-  replayOutboxDirectory = null, replayOutbox = null, loadDiscordHistory = null,
+  replayOutboxDirectory = null, replayOutbox = null, loadDiscordHistory = null, openGameFolders = openGameFileLocations,
   protocolV1Enabled = false, protocolV1ClientFactory = createProtocolV1ReaderClient } = {}) {
   if (!Number.isSafeInteger(port) || port < 0 || port > 65_535) throw new Error('Participant Viewer port is invalid.');
   if (typeof fetchImpl !== 'function') throw new Error('Fetch is unavailable for the participant viewer.');
@@ -521,6 +526,20 @@ export async function startParticipantViewer({ gatewayUrl = null, eventCode = nu
     if (request.method === 'GET' && url.pathname.startsWith('/api/') && !publicRead &&
         !secretMatches(request.headers['x-dwbot-viewer-launch-token'], launchToken)) {
       send(response, 403, { error: 'invalid_launch_session' }); return;
+    }
+    if (request.method==='POST' && url.pathname==='/api/open-game-file-locations') {
+      if(requestOrigin!==origin || !secretMatches(request.headers['x-dwbot-viewer-launch-token'],launchToken)) {
+        send(response,403,{error:'invalid_launch_session'});return;
+      }
+      try {
+        const body=await readBody(request,64);
+        if(url.search || !body || body.confirmed!==true || Object.keys(body).length!==1) {
+          send(response,400,{error:'invalid_request'});return;
+        }
+        const result=await openGameFolders();
+        send(response,200,{replays:result.replays===true,profile:result.profile===true});
+      } catch(error){send(response,error.statusCode||503,{error:'game_folders_unavailable'});}
+      return;
     }
     if (request.method === 'GET' && url.pathname === '/api/connection-check') {
       send(response, 200, { discord: await checkDiscordConnection() }); return;
@@ -1015,6 +1034,24 @@ export async function startParticipantViewer({ gatewayUrl = null, eventCode = nu
         if(session!==active||active.expiresAt<=Date.now()){send(response,401,{error:'viewer_session_expired'});return;}
         send(response,200,result);
       }catch(error){send(response,[400,401,403,409].includes(error.status)?error.status:502,{error:'measurement_unavailable'});}
+      return;
+    }
+    if (url.pathname==='/api/reader-match-reports' && request.method==='POST') {
+      if (!secretMatches(request.headers['x-dwbot-viewer-launch-token'],launchToken)) {
+        send(response,403,{error:'invalid_launch_session'});return;
+      }
+      const active=session;
+      if (!active || active.expiresAt<=Date.now()) {send(response,401,{error:'viewer_session_expired'});return;}
+      try {
+        const data=matchRequest(await readBody(request,8192));
+        if (!data || session!==active || active.eventCode!==data.eventCode || active.expiresAt<=Date.now()) {
+          send(response,400,{error:'invalid_match_request'});return;
+        }
+        const result=await feedRequest(getRoot(active.eventCode)+'/v1/match-reports',{method:'POST',
+          headers:{authorization:'Bearer '+active.token,'content-type':'application/json'},body:JSON.stringify(data)});
+        if (session!==active || active.expiresAt<=Date.now()) {send(response,401,{error:'viewer_session_expired'});return;}
+        send(response,200,result);
+      }catch{send(response,502,{error:'match_reports_unavailable'});}
       return;
     }
     if (['/api/reader-messages','/api/reader-submissions'].includes(url.pathname) && request.method === 'POST') {

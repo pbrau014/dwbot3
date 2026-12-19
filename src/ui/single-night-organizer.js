@@ -1,8 +1,9 @@
-import { EVIDENCE, EXTRA_QUESTIONS, KNOWN_MAPS, MODES, READER_QUESTIONS,
-  pilotDetailDefault, getPilotIssues, localDateTime, pilotOptionAvailable, starterRoster } from '../domain/pilot-setup.js';
+import { EVIDENCE, EXTRA_QUESTIONS, KNOWN_MAPS, MODES, READER_QUESTIONS, PILOT_SCORE_METRICS, pilotMetricLabel,
+  pilotDetailDefault, getPilotIssues, localDateTime, pilotOptionAvailable, resolvePilotStart, starterRoster } from '../domain/pilot-setup.js';
+import { describeSettingsDeadline } from '../domain/settings-deadline.js';
 import { readOrganizerPanelState, writeOrganizerPanelState } from './organizer-panel-state.js';
 import { createPilotRuntimeNotice } from './pilot-setup.js';
-import { createPilotProgress, paintPilotProgress, mountWorkflowTabs } from './pilot-setup.js';
+import { createPilotProgress, paintPilotProgress, mountWorkflowTabs, organizerRulebook } from './pilot-setup.js';
 
 const captions = {schedule:'Schedule and games',teams:'Teams and registration',battle:'Battle rules and Training Room',
   scoring:'Scoring',evidence:'Evidence and appeals',discord:'Tournament communication',review:'Review and start'};
@@ -153,21 +154,33 @@ export async function mountOrganizer({ root, request, openAdministration, initia
     }
     return element;
   }
-  function radio(parent,key,label,options) {
-    const fieldset=node('fieldset','',parent);fieldset.id='pilot-'+key;node('legend',label,fieldset);
-    for(const [value,title] of options) {
-      const wrap=node('label','',fieldset);wrap.className='pilot-check';
-      const input=node('input','',wrap);input.type='radio';input.name='pilot-'+key;input.id='pilot-choice-'+key+'-'+value;input.checked=draft[key]===value;
-      node('span',title,wrap);
-      input.addEventListener('change',()=>{
-        if(key==='metric') {
-          draft.metricSettings[draft.metric]={pool:draft.pool,multiplier:draft.multiplier,tierPower:draft.tierPower};
-          Object.assign(draft,draft.metricSettings[value]);
-        }
-        draft[key]=value;mark(true);
-      });
+  function scoringMetrics(parent) {
+    const options=PILOT_SCORE_METRICS.map(({id})=>[id,pilotMetricLabel(id)]);
+    control(parent,'metric','Primary scoring metric',draft.metric,value=>{
+      draft.metricSettings[draft.metric]={pool:draft.pool,multiplier:draft.multiplier,tierPower:draft.tierPower};
+      Object.assign(draft,draft.metricSettings[value]??{pool:1000,multiplier:1,tierPower:1});
+      draft.metric=value;
+      mark(true);
+    },{options,required:true});
+    const metric=PILOT_SCORE_METRICS.find(({id})=>id===draft.metric);
+    if(metric?.sourceType==='participant_manual') {
+      node('p','Use the raw value from '+metric.evidence+'. Participants enter it manually. A log measurement cannot supply this score. '+
+        (metric.id==='base_xp'?'Base XP is required.':'The match result is required when no other core field is selected.'),parent).className='help';
     }
-    return fieldset;
+    const list=node('details','',parent);
+    node('summary','Required statistics · '+(new Set([draft.metric,...(draft.requiredMetrics||[])])).size,list);
+    node('p','The primary metric is required. Check additional measurements to collect without changing the scoring formula.',list).className='help';
+    for(const [id,label] of options) {
+      const selected=draft.requiredMetrics||[];
+      const input=control(list,'required-'+id,label,id===draft.metric||selected.includes(id),checked=>{
+        const values=new Set(draft.requiredMetrics||[]);
+        if(checked) values.add(id); else values.delete(id);
+        draft.requiredMetrics=[...values];
+        list.querySelector('summary').textContent='Required statistics · '+new Set([draft.metric,...values]).size;
+        mark();
+      },{type:'checkbox'});
+      input.disabled=id===draft.metric;
+    }
   }
   const integer=(min,max)=>({type:'number',min,max,step:1});
   function detail(parent,key,summary=captions[key]) {
@@ -182,16 +195,14 @@ export async function mountOrganizer({ root, request, openAdministration, initia
   }
   function extra(parent,key) {
     if(READER_QUESTIONS.has(key)&&!draft.reader || key==='lineup_visibility'&&!draft.training || key==='ban_categories'&&!draft.bans) return;
+    if(key==='signed_update_publish_location' && state.discordEnabled===false) return;
     const q=state.catalog.screens.flatMap(s=>s.questions).find(q=>q.id===key);
     if(!q)return;
     const defaults=createPilotSetupDefaults();
-    let raw=Object.hasOwn(draft.extra,key)?draft.extra[key]:defaults[key];
+    const raw=Object.hasOwn(draft.extra,key)?draft.extra[key]:defaults[key];
     if(q.answerType==='text') {
       if(q.description)node('p',q.description,parent).className='help';
-      const missingRequiredAnswer=q.required&&(typeof raw!=='string'||!raw.trim());
-      if(missingRequiredAnswer) { raw='text'; draft.extra[key]=raw; }
       control(parent,key,q.prompt||labels[key]||'Details',raw??'',v=>{draft.extra[key]=v;mark();},{type:'textarea',maxLength:q.maxLength||1500,required:q.required});
-      if(missingRequiredAnswer) mark();
       return;
     }
     const group=node('fieldset','',parent);group.id='pilot-'+key;node('legend',labels[key],group);
@@ -234,9 +245,11 @@ export async function mountOrganizer({ root, request, openAdministration, initia
     return state.controls || {};
   }
   function localTime(iso,zone) { return iso?localDateTime(iso,zone).replace('T',' ')+' '+zone:'Choose a start time'; }
-  function gameSummary() {return 'Game 1 · '+draft.map+' · '+draft.mode+' · '+draft.teamSize+'v'+draft.teamSize+' · '+draft.duration+' min · '+(draft.metric==='kills'?'Kills':'Damage');}
+  function gameSummary() {return 'Game 1 · '+draft.map+' · '+draft.mode+' · '+draft.teamSize+'v'+draft.teamSize+' · '+draft.duration+' min · '+pilotMetricLabel(draft.metric);}
   function renderEvent(parent,event) {
     node('h1',event.name,parent);
+    if(event.game?.startsAt) node('p',describeSettingsDeadline(event.game.startsAt,event.timezone,undefined,true),parent);
+    if(event.rulebook) organizerRulebook(parent,{request,id:event.rulebook,expectedHash:event.rulebookSha256});
     node('p',event.status==='active'?'Tournament active':'Tournament '+event.status,parent);
     const administrationStatus=node('p','',parent);administrationStatus.setAttribute('role','status');
     const administration=button(parent,'Open tournament administration',async()=>{
@@ -247,6 +260,10 @@ export async function mountOrganizer({ root, request, openAdministration, initia
       finally { administration.disabled=false; }
     });
     administration.className='button primary';
+    if(event.status==='active' || event.status==='paused')button(parent,'Review Activity and finish evenings',async()=>{
+      try {await openAdministration(event.eventId,event.name,'activity');}
+      catch {administrationStatus.textContent='Activity could not open. Reload the saved tournament and try again.';}
+    });
     if(createNext) {
       const saved=node('details','',parent);node('summary','Set up another tournament',saved);
       const status=node('p','',saved);status.setAttribute('role','status');
@@ -270,9 +287,9 @@ export async function mountOrganizer({ root, request, openAdministration, initia
     if(!draft||state.complete)return;
     const game=root.querySelector('#pilot-game-summary'); if(game)game.textContent=gameSummary();
     const summaryValues={schedule:draft.date+' '+draft.time,teams:'Blue '+draft.teamSize+' · Gold '+draft.teamSize+' · '+draft.roster.filter(p=>p.sample).length+' sample slots',
-      battle:draft.training?(draft.room||'Training Room'):'Standard game setup',scoring:(draft.metric==='kills'?'Kills':'Damage')+' · '+draft.pool+' points',
+      battle:draft.training?(draft.room||'Training Room'):'Standard game setup',scoring:pilotMetricLabel(draft.metric)+' · '+draft.pool+' points',
       evidence:({required:'Local log required',optional:'Local log optional',not_collected:'Local log not collected'})[draft.evidence.python_log],
-      discord:(draft.applicationDefaults?.workspaceGuildId?'Default workspace '+draft.applicationDefaults.workspaceGuildId:'Application workspace')+
+      discord:(state.discordEnabled===false?'Participant updates':draft.applicationDefaults?.workspaceGuildId?'Default workspace '+draft.applicationDefaults.workspaceGuildId:'Application workspace')+
         (state.applicationReady?' · Ready':' · Needs attention')};
     for(const [id,value] of Object.entries(summaryValues)) {
       const s=root.querySelector('[data-section="'+id+'"] > summary');
@@ -304,7 +321,10 @@ export async function mountOrganizer({ root, request, openAdministration, initia
     const newTime=root.querySelector('#pilot-new-time');
     if(newTime) newTime.hidden=!locally.some(i=>i.field==='time');
     const timeHelp=root.querySelector('#pilot-time-help');
-    if(timeHelp)timeHelp.textContent=locally.find(i=>i.field==='time')?.label||'';
+    const eventStart=resolvePilotStart(draft);
+    const matchStart=eventStart && Number.isInteger(draft.gameOffset) && draft.gameOffset>=0 && draft.gameOffset<=1440
+      ?new Date(Date.parse(eventStart)+draft.gameOffset*60000).toISOString():null;
+    if(timeHelp)timeHelp.textContent=locally.find(i=>i.field==='time')?.label||describeSettingsDeadline(matchStart,draft.timezone,currentTime);
     const preview=root.querySelector('#pilot-review-summary');
     if(preview)preview.textContent=draft.name+' · '+draft.date+' '+draft.time+' '+draft.timezone+' · '+gameSummary()+
       (!dirty&&!saving&&state.gameStart?' · Match at '+localTime(state.gameStart,draft.timezone):'');
@@ -421,7 +441,7 @@ export async function mountOrganizer({ root, request, openAdministration, initia
     for(const key of EXTRA_QUESTIONS.battle.filter(k=>k!=='lineup_visibility'))extra(battle,key);
     const score=detail(form,'scoring');
     node('p','Calculation pools determine tournament points. Actual prizes and fulfillment are separate.',score).className='help';
-    radio(score,'metric','Primary metric',[['damage','Damage'],['kills','Kills']]);
+    scoringMetrics(score);
     field(score,'pool','Calculation pool (points)',integer(1,1000000));
     field(score,'multiplier','Score multiplier',{type:'number',min:0.1,max:5,step:0.1});
     field(score,'tierPower','Tier adjustment',{type:'number',min:0.1,max:5,step:0.1});
@@ -449,9 +469,13 @@ export async function mountOrganizer({ root, request, openAdministration, initia
       backup.id='pilot-backup';
     }
     const discord=detail(form,'discord');
-    if(draft.applicationDefaults?.workspaceGuildId) node('p','Default Discord workspace: '+draft.applicationDefaults.workspaceGuildId+'. New tournaments inherit this saved server; publication settings below remain tournament-specific.',discord).className='help';
-    field(discord,'publish','Enable Discord publication',{type:'checkbox',structural:true});
-    if(draft.publish)node('p','Preview and send approved updates in Administration.',discord);
+    if(state.discordEnabled===false) {
+      node('p','Discord is disabled in the active communication mode. The organizer controls when to share updates.',discord).className='help';
+    } else {
+      if(draft.applicationDefaults?.workspaceGuildId) node('p','Default Discord workspace: '+draft.applicationDefaults.workspaceGuildId+'. New tournaments inherit this saved server; publication settings below remain tournament-specific.',discord).className='help';
+      field(discord,'publish','Enable Discord publication',{type:'checkbox',structural:true});
+      if(draft.publish)node('p','Preview and send approved updates in Administration.',discord);
+    }
     field(discord,'reader','Include signed participant viewer',{type:'checkbox',structural:true});
     EXTRA_QUESTIONS.discord.forEach(k=>extra(discord,k));
     if(draft.legacy) {
@@ -467,12 +491,13 @@ export async function mountOrganizer({ root, request, openAdministration, initia
     }
     const review=node('section','',form);review.id='pilot-review';review.tabIndex=-1;review.dataset.workflowPhase='review';node('h2','Review and start',review);
     const preview=node('p','',review);preview.id='pilot-review-summary';
-    node('p','Default Discord workspace: '+(draft.applicationDefaults?.workspaceGuildId||'configured in application settings')+'.',review);
+    if(state.discordEnabled!==false) node('p','Default Discord workspace: '+(draft.applicationDefaults?.workspaceGuildId||'configured in application settings')+'.',review);
     node('p','Starting accepts these settings and opens tournament operations after setup checks pass.',review);
     const rules=state.generalRuleSet;
+    organizerRulebook(review,{request,id:draft.rulebook,change:state.accepted?null:value=>{draft.rulebook=value;mark();}});
     if (rules) node('p','General Tournament Rule Set · '+rules.title+' '+rules.version,review);
     if(draft.training)node('p',draft.room+' · '+draft.roomInstructions,review);
-    for(const [label,target] of [['Edit schedule','map'],['Edit roster','roster'],['Edit communication','publish']])button(review,label,()=>openField(target));
+    for(const [label,target] of [['Edit schedule','map'],['Edit roster','roster'],['Edit communication',state.discordEnabled===false?'reader':'publish']])button(review,label,()=>openField(target));
     if(state.canRevise) button(review,'Revise setup',async()=>{
       if(busy)return;
       busy=true;render();
@@ -483,7 +508,8 @@ export async function mountOrganizer({ root, request, openAdministration, initia
       finally {busy=false;render();}
     });
     const editions=node('div','',review);editions.id='pilot-rules';
-    if(state.accepted&&state.workspaceReady) node('p','Discord workspace saved. Tournament activation pending.',review);
+    if(state.accepted&&state.discordEnabled===false) node('p','Setup accepted. Tournament activation pending.',review);
+    else if(state.accepted&&state.workspaceReady) node('p','Discord workspace saved. Tournament activation pending.',review);
     else if(state.accepted) node('p','Setup accepted. Discord workspace setup is pending.',review);
     const result=node('p',startError,review);result.setAttribute('role','status');
     if(foreignRevision)button(review,'Load saved review',reloadSavedReview);

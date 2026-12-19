@@ -4,11 +4,14 @@ import path from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 import { createTraceId, runWithTraceId } from '../context/trace-context.js';
 import { normalizeReplayResultCandidates } from './replay-results.js';
+import { supportsReplaySharkCli } from './toolkit-results.js';
 
 import { extractBattleScore } from '../participant-viewer/log-score-extract.js';
 
 const POLL_MS = 5_000;
 const REPLAY_LEASE_MS = 90_000;
+const PENDING_ATTEMPTS = 8;
+const RECEIPT_ATTEMPTS = 4;
 const MAX_LOG_BYTES = 16 * 1024 * 1024;
 const MAX_REPLAY_BYTES = 64 * 1024 * 1024;
 const MAX_HEADER_BYTES = 8 * 1024 * 1024;
@@ -40,11 +43,13 @@ async function checkWatcherPath(value, isDirectory) {
 }
 
 export async function readPostMatchWatcherReadiness({ gameDirectory, executable, toolkit, simulationMode } = {}) {
-  const [gameDirectoryState, toolkitState] = await Promise.all([
+  const [gameDirectoryState, pathState] = await Promise.all([
     checkWatcherPath(gameDirectory, true),
     toolkit ? (typeof toolkit.parse === 'function' && typeof toolkit.merge === 'function' ? 'ready' : 'invalid')
       : checkWatcherPath(executable, false),
   ]);
+  const probe=!simulationMode && !toolkit && pathState==='ready' && gameDirectoryState==='ready';
+  const toolkitState=probe && !await supportsReplaySharkCli(executable)?'incompatible':pathState;
   return Object.freeze({ ready: !simulationMode && gameDirectoryState === 'ready' && toolkitState === 'ready',
     simulationMode: Boolean(simulationMode), gameDirectoryState, toolkitState });
 }
@@ -211,18 +216,18 @@ export function createPostMatchWatcher({ opened, gameDirectory, replayInbox, par
     WHERE excluded.log_received > post_match_arena_results.log_received`);
   const savePartial = db.prepare(`
     UPDATE post_match_arena_results SET log_digest = ?, partial_json = ? WHERE arena_id = ?`);
-  const findArena = db.prepare('SELECT log_digest, toolkit_json FROM post_match_arena_results WHERE arena_id = ?');
+  const findArena = db.prepare('SELECT log_digest, log_received, toolkit_json FROM post_match_arena_results WHERE arena_id = ?');
   const findMatch = db.prepare('SELECT * FROM post_match_replays WHERE match_key = ?');
   const claim = db.prepare(`
     UPDATE post_match_replays SET replay_signature = ?, attempts = ?, retry_at = ?, replay_done = 0
-    WHERE match_key = ? AND (replay_done = 0 OR replay_signature IS NOT ?)
+    WHERE match_key = ? AND attempts = ? AND replay_signature IS ? AND (replay_done = 0 OR replay_signature IS NOT ?)
     AND (replay_signature IS NOT ? OR retry_at IS NULL OR retry_at <= ?)`);
   const link = db.prepare(`
-    UPDATE post_match_replays SET arena_id = ?, replay_done = ?
+    UPDATE post_match_replays SET arena_id = ?, replay_done = ?, diagnostic = CASE WHEN ? THEN NULL ELSE diagnostic END
     WHERE match_key = ? AND (arena_id IS NULL OR arena_id = ?)
       AND replay_signature = ? AND attempts = ?`);
   const scheduleRetry = db.prepare(`
-    UPDATE post_match_replays SET retry_at = ?
+    UPDATE post_match_replays SET retry_at = ?, diagnostic = COALESCE(?,diagnostic)
     WHERE match_key = ? AND replay_signature = ? AND attempts = ? AND replay_done = 0`);
   const storeResult = db.prepare(`
     UPDATE post_match_arena_results
@@ -300,8 +305,13 @@ export function createPostMatchWatcher({ opened, gameDirectory, replayInbox, par
     }
     if (!previous || (previous.replay_done && previous.replay_signature === version)) return;
     const attempts = previous.replay_signature === version ? previous.attempts + 1 : 1;
+    const received=previous.arena_id && findArena.get(previous.arena_id)?.log_received;
+    const limit=PENDING_ATTEMPTS+(received?RECEIPT_ATTEMPTS:0);
+    // Poll an unchanged file only a bounded number of times, even after a restart.
+    // A receipt allows a few more checks. A changed file starts a new budget.
+    if (attempts>limit) return false;
     const leaseUntil = new Date(started + REPLAY_LEASE_MS).toISOString();
-    if (!(await writeQueue.run(() => claim.run(version, attempts, leaseUntil, key, version, version, now))).changes) return false;
+    if (!(await writeQueue.run(() => claim.run(version, attempts, leaseUntil, key, previous.attempts, previous.replay_signature, version, version, now))).changes) return false;
     const replayPath = path.join(staging, `${randomUUID()}.wowsreplay`);
     try {
       const bytes = await readSnapshot(file, MAX_REPLAY_BYTES, { expected: version });
@@ -344,7 +354,10 @@ export function createPostMatchWatcher({ opened, gameDirectory, replayInbox, par
       for (let attempt = 0; attempt < 3; attempt += 1) {
         const prior = findArena.get(arenaId)?.toolkit_json ?? null;
         const merged = candidate && prior ? await toolkit.merge(JSON.parse(prior), candidate, staging) : candidate;
-        if (candidate && prior && !merged) diagnostic('post_match_perspective_conflict', { trace_id: traceId });
+        if (candidate && prior && !merged) {
+          diagnostic('post_match_perspective_conflict', { trace_id: traceId });
+          return true;
+        }
         const accepted = await writeQueue.run(() => {
           db.exec('BEGIN IMMEDIATE');
           try {
@@ -356,8 +369,8 @@ export function createPostMatchWatcher({ opened, gameDirectory, replayInbox, par
             if (current.replay_signature === version && current.attempts === attempts &&
                 (!current.arena_id || current.arena_id === arenaId)) {
               rememberArena.run(arenaId, now, 0);
-              const done = Number(Boolean(candidate?.complete || (!toolkit && evidence)));
-              link.run(arenaId, done, key, arenaId, version, attempts);
+              const done = Number(Boolean(merged?.complete || (!toolkit && evidence)));
+              link.run(arenaId, done, done, key, arenaId, version, attempts);
               const serialized = merged ? JSON.stringify(merged) : null;
               storeResult.run(serialized, merged?.complete ? serialized : null, evidence, arenaId);
             }
@@ -378,8 +391,10 @@ export function createPostMatchWatcher({ opened, gameDirectory, replayInbox, par
         await fs.rm(replayPath, { force: true });
       } finally {
         const delay = Math.min(300_000, POLL_MS * 2 ** Math.min(attempts, 6));
-        const retryAt = new Date(Date.now() + delay).toISOString();
-        await writeQueue.run(() => scheduleRetry.run(retryAt, key, version, attempts));
+        const exhausted=attempts>=limit;
+        const retryAt = exhausted?null:new Date(Date.now() + delay).toISOString();
+        const note=exhausted?'Final results are still unavailable. Check the game build or select the finished replay. Monitoring resumes when the file changes.':null;
+        await writeQueue.run(() => scheduleRetry.run(retryAt, note, key, version, attempts));
       }
     }
     return true;
@@ -410,14 +425,16 @@ export function createPostMatchWatcher({ opened, gameDirectory, replayInbox, par
   }
 
   function tick() {
-    if (running || stopped) return;
+    if (running || stopped) return running;
     const traceId = createTraceId();
     running = runWithTraceId(traceId, () => poll(traceId))
       .catch(() => diagnostic('post_match_watch_failed', { trace_id: traceId }))
       .finally(() => { running = null; });
+    return running;
   }
 
   return {
+    pollOnce:tick,
     start() {
       if (timer || stopped) return;
       timer = setInterval(tick, POLL_MS);

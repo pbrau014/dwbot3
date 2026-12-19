@@ -55,13 +55,13 @@ function validateAnswer(answer, question) {
     try {
       createMetricCollectionPolicy({ scope: answer.scope, defaults: answer.defaults, defaultPrimaryMetric: answer.defaultPrimaryMetric,
         occurrences: (answer.occurrences || []).map((item) => ({ occurrenceId: item.occurrenceId,
-          primaryMetric: item.primaryMetric, overrides: item.overrides })) });
+          primaryMetric: item.primaryMetric, overrides: item.overrides, formulaInputs:item.formulaInputs })) });
     } catch (error) { return 'invalid_metric_policy:' + error.message; }
     const catalogIds = new Set(METRIC_CATALOG.map(({ id }) => id));
     const occurrenceIds = new Set();
     if (!Array.isArray(answer.occurrences || [])) return 'invalid_metric_policy_occurrences';
     for (const item of answer.occurrences || []) {
-      if (!isPlainObject(item) || Object.keys(item).some((key) => !['occurrenceId','primaryMetric','overrides'].includes(key)) ||
+      if (!isPlainObject(item) || Object.keys(item).some((key) => !['occurrenceId','primaryMetric','overrides','formulaInputs'].includes(key)) ||
           typeof item.occurrenceId !== 'string' || !item.occurrenceId.trim() || occurrenceIds.has(item.occurrenceId) ||
           !isSupportedPrimaryMetric(item.primaryMetric) || !isPlainObject(item.overrides || {}) ||
           Object.keys(item.overrides || {}).some((id) => !catalogIds.has(id))) return 'invalid_metric_policy_occurrence';

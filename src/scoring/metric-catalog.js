@@ -140,6 +140,22 @@ export function scoringFormulaKindForMetric(id) {
   return id === 'kills' ? 'kills' : 'damage';
 }
 
+export function scoreMeasurementLabel(id) {
+  if(!isSupportedPrimaryMetric(id))throw new Error('Unknown measured score input.');
+  if(id==='kills')return 'Kills (ships)';
+  if(id==='damage')return 'Damage (HP)';
+  if(id==='base_xp')return 'Base XP';
+  const metric=metricById.get(id);
+  const unit=metric.unit.replaceAll('_',' ');
+  return metric.label.toLowerCase()===unit.toLowerCase()?metric.label:metric.label+' ('+unit+')';
+}
+
+export function isGrandMeasurementLabel(value) {
+  const labels=new Set(SINGLE_METRIC_PRIMARY_IDS.map(scoreMeasurementLabel));
+  const parts=typeof value==='string'?value.split(' + '):[];
+  return parts.length===3 && labels.has(parts[0]) && labels.has(parts[1]) && parts[2]==='Time (seconds)';
+}
+
 // Persisted v4 policy authority. Deliberately independent of the live catalog:
 // a later change to collection IDs or eligibility must not reinterpret saved v4.
 // Source: metric-catalog.js v4 blob 41cf336598282f94ad75e34c4c946bd042edc3a7.
@@ -193,8 +209,16 @@ function validateMetricCollectionPolicy({ scope = 'tournament_wide', defaults, d
     }
     const primaryMetric = occurrence.primaryMetric ?? defaultPrimaryMetric;
     if (!eligibleIds.has(primaryMetric) || effective[primaryMetric] !== 'required') throw new Error('The selected standard scoring metric must be required for its occurrence.');
+    const slots = occurrence.formulaInputs;
+    if (slots !== undefined) {
+      if (scope !== 'per_occurrence_override' || !slots || typeof slots !== 'object' || Array.isArray(slots) ||
+          !Object.keys(slots).length || Object.entries(slots).some(([slot,id]) =>
+            !['damage','kills'].includes(slot) || !eligibleIds.has(id) || effective[id] !== 'required') ||
+          (slots.damage ?? slots.kills) !== primaryMetric) throw new Error('Workbook inputs must be required, eligible measurements for this night.');
+    }
     // Choosing another primary metric permits Damage to become optional.
     return Object.freeze({ occurrenceId: occurrence.occurrenceId, primaryMetric,
+      ...(slots ? { formulaInputs: Object.freeze({...slots}) } : {}),
       overrides: Object.freeze({ ...changes }), effective: Object.freeze(effective) });
   });
   return Object.freeze({ schemaVersion: 1, catalogVersion: contract.version, scope, defaultPrimaryMetric,
@@ -238,6 +262,7 @@ export function resolveMetricCollectionPolicyForNight(policy, nightKey) {
     : null;
   return Object.freeze({ occurrenceId: nightKey,
     primaryMetric: override?.primaryMetric ?? validated.defaultPrimaryMetric,
+    ...(override?.formulaInputs ? {formulaInputs:override.formulaInputs} : {}),
     source: override ? 'occurrence_override' : 'tournament_default' });
 }
 

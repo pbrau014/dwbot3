@@ -83,13 +83,15 @@ test('participant replay outbox preserves FIFO order when the system clock does 
   assert.deepEqual((await outbox.listPending({ eventCode: 'SYNTHETIC_EVENT' })).map((item) => item.submissionId), [firstId, secondId]);
 });
 
-test('participant replay outbox removes orphan packages left by an interrupted atomic claim', async (t) => {
+test('participant replay outbox only removes identified replay packages left by an interrupted atomic claim', async (t) => {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'dwbot-replay-disk-orphan-'));
   t.after(() => fs.rm(directory, { recursive: true, force: true }));
   await fs.writeFile(path.join(directory, 'SYNTHETIC_EVENT-synthetic-orphaned-package.dwbevid'), 'orphaned bytes');
+  await fs.writeFile(path.join(directory,'safe-orphan.dwbevid'),replayPackage(9));
   const outbox = createParticipantReplayDiskOutbox({ directory });
   await outbox.enqueue({ eventCode: 'SYNTHETIC_EVENT', submissionId: 'synthetic-disk-outbox-0006', bytes: replayPackage(6) });
-  assert.equal((await fs.readdir(directory)).some((name) => name.includes('orphaned-package')), false);
+  assert.equal((await fs.readdir(directory)).some((name) => name.includes('orphaned-package')), true);
+  assert.equal((await fs.readdir(directory)).includes('safe-orphan.dwbevid'),false);
 });
 
 test('participant replay outbox rejects unsafe identifiers and fails closed on corrupt manifests', async (t) => {
@@ -125,7 +127,7 @@ test('participant replay outbox enforces FIFO capacity independently for each ev
   assert.deepEqual((await outbox.listPending({ eventCode: 'SYNTHETIC_B' })).map((item) => item.submissionId), secondEventIds);
 });
 
-test('legacy full-log packages are cancelled and removed automatically while unrelated replay packages remain', async (t) => {
+test('legacy full-log packages are preserved and excluded while unrelated replay packages remain', async (t) => {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'dwbot-legacy-log-cleanup-'));
   t.after(() => fs.rm(directory, { recursive: true, force: true }));
   const outbox = createParticipantReplayDiskOutbox({ directory });
@@ -135,15 +137,14 @@ test('legacy full-log packages are cancelled and removed automatically while unr
   const safeBytes = replayPackage(9);
   await outbox.enqueue({ ...safeKey, bytes: safeBytes });
   await seedHistoricalPackage(directory, key, bytes);
-  assert.equal(await outbox.purgeLegacyRawLogs(), 1);
-  assert.equal(await outbox.purgeLegacyRawLogs(), 0);
+  const original=(await fs.readdir(directory)).sort();
   const pending = await outbox.listPending({ eventCode: key.eventCode });
   assert.deepEqual(pending.map((item) => item.submissionId), [safeKey.submissionId]);
-  assert.equal((await outbox.lookup(key)).state, 'cancelled');
-  assert.equal((await outbox.lookup(key)).byteLength, bytes.length);
-  assert.equal(await outbox.readPackage(key), null);
+  assert.equal(await outbox.lookup(key),null);
+  await assert.rejects(outbox.readPackage(key),/raw_battle_log_disallowed/);
+  await assert.rejects(outbox.clearPending(key),/raw_battle_log_disallowed/);
   assert.deepEqual(await outbox.readPackage(safeKey), safeBytes);
-  assert.equal((await fs.readdir(directory)).filter((name) => name.endsWith('.dwbevid')).length, 1);
+  assert.deepEqual((await fs.readdir(directory)).sort(),original);
 });
 
 test('new full-log packages are rejected before any disk artifact is created', async (t) => {
@@ -156,7 +157,7 @@ test('new full-log packages are rejected before any disk artifact is created', a
   assert.deepEqual(await fs.readdir(directory).catch((error) => error.code === 'ENOENT' ? [] : Promise.reject(error)), []);
 });
 
-test('reading a historical raw-log package cancels it before any bytes reach the browser', async (t) => {
+test('reading a historical raw-log package rejects it in place before any bytes reach the browser', async (t) => {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'dwbot-legacy-log-read-'));
   t.after(() => fs.rm(directory, { recursive: true, force: true }));
   const outbox = createParticipantReplayDiskOutbox({ directory });
@@ -164,14 +165,15 @@ test('reading a historical raw-log package cancels it before any bytes reach the
   await seedHistoricalPackage(directory, key, legacyLogPackage());
   await assert.rejects(outbox.readPackage(key),
     (error) => error.statusCode === 409 && error.message === 'raw_battle_log_disallowed');
-  assert.equal((await outbox.lookup(key)).state, 'cancelled');
-  assert.equal(await outbox.readPackage(key), null);
-  assert.equal((await fs.readdir(directory)).some((name) => name.endsWith('.dwbevid')), false);
+  assert.equal(await outbox.lookup(key),null);
+  await assert.rejects(outbox.readPackage(key),/raw_battle_log_disallowed/);
+  const retained=(await fs.readdir(directory)).find(name=>name.endsWith('.dwbevid'));
+  assert.deepEqual(await fs.readFile(path.join(directory,retained)),legacyLogPackage());
   await assert.rejects(outbox.enqueue({ ...key, bytes: replayPackage(11) }),
     (error) => error.statusCode === 409 && error.message === 'submission_id_conflict');
 });
 
-test('missing or corrupt pending payloads are cancelled and deleted during legacy-log cleanup', async (t) => {
+test('missing or corrupt pending claims are cancelled without deleting unidentified evidence', async (t) => {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'dwbot-corrupt-outbox-cleanup-'));
   t.after(() => fs.rm(directory, { recursive: true, force: true }));
   const outbox = createParticipantReplayDiskOutbox({ directory });
@@ -184,7 +186,7 @@ test('missing or corrupt pending payloads are cancelled and deleted during legac
   assert.deepEqual(await outbox.listPending({ eventCode: corrupt.eventCode }), []);
   assert.equal((await outbox.lookup(corrupt)).state, 'cancelled');
   assert.equal((await outbox.lookup(missing)).state, 'cancelled');
-  assert.deepEqual((await fs.readdir(directory)).filter((name) => name.endsWith('.dwbevid')), []);
+  assert.deepEqual((await fs.readdir(directory)).filter((name) => name.endsWith('.dwbevid')), [`${corrupt.eventCode}-${corrupt.submissionId}.dwbevid`]);
 });
 
 test('definitive score rejection is terminal in the disk outbox and releases queue capacity without accepting a score', async t=>{

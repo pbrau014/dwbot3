@@ -47,8 +47,9 @@ import { createAdminAuditRepository } from '../src/persistence/admin-audit-repos
 import { createEventGamesRepository } from '../src/persistence/event-games-repository.js';
 import { approveOrganizerLogEvidence, importOrganizerLogEvidence, inspectOrganizerLogAssignment } from '../src/application/organizer-log-evidence.js';
 
-for (const logPolicy of ['optional', 'required']) {
-test('organizer import, approval and scoring with a frozen ' + logPolicy + ' log policy', async () => {
+import { pendingMeasurementPolicy,approveMeasurementPolicy } from '../src/persistence/measurement-policy.js';
+for (const [logPolicy,legacy] of [['optional',false],['required',false],['required',true],['optional',true]]) {
+test('organizer import, approval and scoring with a frozen ' + logPolicy + ' log policy'+(legacy?' from the legacy upload version':''), async () => {
   const root=mkdtempSync(path.join(tmpdir(),'dwbot-organizer-log-'));
   const db=new DatabaseSync(':memory:');
   try {
@@ -78,12 +79,14 @@ test('organizer import, approval and scoring with a frozen ' + logPolicy + ' log
       CREATE TABLE scoring_auxiliary_inputs(input_id,metric_code,value,unit,source_kind,source_reference,actor_identity,recorded_at,reason,supersedes_input_id,is_current,submission_id,game_id,participant_id);
       CREATE TABLE participant_manual_metric_claims(claim_id,metric_code,value_json,unit,submission_id,event_id,participant_id,entered_at);
       CREATE TABLE participant_manual_metric_claim_reviews(claim_id,review_state);
+      CREATE TABLE reader_match_reports(report_id,event_id,game_id,participant_id,submission_id,opening_sha256,
+        request_sha256,team_id,arena_id,outcome,measurements_json,confirmed_at);
       CREATE TABLE admin_audit_events(audit_event_id,actor_identity,actor_role,action,target_type,target_id,occurred_at,redacted_before_json,redacted_after_json);
       CREATE TABLE admin_audit_trace_context(audit_event_id,trace_id,created_at);
     `);
     const digest=bytes=>createHash('sha256').update(bytes).digest('hex');
     const config=JSON.stringify({rulePackage:{evidenceCollectionPolicy:{schemaVersion:1,scope:'tournament_wide',
-      status:'host_selected_policy_tournament_wide',
+      status:'host_selected_policy_tournament_wide',pairedReplayLogUploadSupported:legacy,independentReplayLogUploadSupported:legacy,
       items:['personal_score','team_score','detailed_report','credits_xp','replay','python_log'].map(id=>({id,status:id === 'python_log' ? logPolicy : 'optional'}))}}});
     const hash=digest(config);
     const start='2026-12-18T01:00:00.000Z';
@@ -149,6 +152,21 @@ test('organizer import, approval and scoring with a frozen ' + logPolicy + ' log
     assert.equal(retained.length,0);
     await assert.rejects(importOrganizerLogEvidence({...inputs,measurement:{...inputs.measurement,account:'invalid'}}),{code:'organizer_log_measurement_invalid'});
     await assert.rejects(importOrganizerLogEvidence({...inputs,measurement:{...inputs.measurement,arenaId:'999'}}),{code:'organizer_log_arena_unmatched'});
+    const pending=pendingMeasurementPolicy(db,'event','game');
+    if(legacy && logPolicy==='required'){
+      assert.equal(pending.configurationSha256,hash);
+      await assert.rejects(approveOrganizerLogEvidence(approval),{code:'measurement_policy_approval_required'});
+      assert.equal(db.prepare('SELECT COUNT(*) AS n FROM submission_game_assignments').get().n,0);
+      const change={...inputs,revision:pending.revision,occurredAt:start};
+      db.exec('BEGIN IMMEDIATE');
+      assert.throws(()=>approveMeasurementPolicy({...change,revision:'stale'}),{code:'evidence_policy_changed'});
+      assert.throws(()=>approveMeasurementPolicy({...change,actor:{role:'participant'}}));
+      approveMeasurementPolicy(change);
+      db.exec('COMMIT');
+      assert.equal(pendingMeasurementPolicy(db,'event','game'),null);
+      assert.equal(db.prepare('SELECT configuration_json FROM event_configuration_versions').get().configuration_json,config);
+      assert.equal(db.prepare("SELECT COUNT(*) n FROM admin_audit_events WHERE action='evidence.measurement_policy.approved'").get().n,1);
+    }else assert.equal(pending,null);
     if (logPolicy === 'required') {
       db.prepare("INSERT INTO participant_manual_metric_claims VALUES('claim','damage','38194','damage','receipt','event','player',?)").run(start);
       await assert.rejects(approveOrganizerLogEvidence(approval),{code:'organizer_log_claim_conflict'});

@@ -12,6 +12,7 @@ import { createTournamentGovernance } from '../src/application/tournament-govern
 import { createPublicTournamentProjectionService } from '../src/application/public-tournament-projection.js';
 import { createTournamentPublicationWorker } from '../src/application/tournament-publication-worker.js';
 import { formatPublicTournamentMessage } from '../src/discord/public-tournament-message.js';
+import { createDiscordRestClient } from '../src/discord/discord-rest-client.js';
 
 test('public projection requires the active questionnaire view manifest', () => {
   const repository = {
@@ -1037,6 +1038,77 @@ test('uncertain Discord delivery survives correction and is observed before newe
  });
 });
 
+for(const [code,issue] of [[401,'discord_credential_rejected'],[403,'discord_permission_denied'],
+  [404,'discord_destination_missing'],[429,'discord_rate_limited']]){
+ test('definitive Discord '+code+' rejection permits a safe recovery without a false receipt hold',async()=>{
+  await withDatabase(async opened=>{
+    seedEvent(opened);
+    let ms=Date.now()+10000,blocked=true,delivered=0;
+    const clock=()=>new Date(ms);
+    const repo=opened.repositories.publicationOutbox;
+    const channelId='333333333333333333',id='444444444444444444',bot={id:'555555555555555555'};
+    repo.configureDiscordPublication({publicationId:'pub1',eventId:'e1',channelId,now:clock().toISOString()});
+    const rejected=()=>Response.json({message:'omitted-private-marker',retry_after:4},{status:code});
+    const actions=[];
+    const discordClient=createDiscordRestClient({botToken:'synthetic-only-discord-credential-for-projection-tests',
+      maxRateLimitRetries:0,fetchImpl:async(url,{method,body})=>{
+        actions.push(method);
+        if(method==='GET' && url.endsWith('/users/@me'))return blocked&&code===401?rejected():Response.json(bot);
+        if(method!=='POST') throw Error('Unexpected receipt read');
+        if(blocked) return rejected();
+        delivered++;
+        const {content,embeds}=JSON.parse(body);
+        return Response.json({id,channel_id:channelId,author:bot,content,embeds});
+      }});
+    const worker=createTournamentPublicationWorker({opened,clock,discordClient,
+      projectionService:createPublicTournamentProjectionService({repository:opened.repositories.publicTournamentProjection})});
+    assert.equal(await worker.publishOneDiscord(),true);
+    const status=()=>repo.getEventPublicationStatus({eventId:'e1',now:clock().toISOString()});
+    assert.equal(status().discord[0].issue,issue);
+    assert.deepEqual(status().reconciliationHolds,[]);
+    assert.doesNotMatch(JSON.stringify(status()),/omitted-private-marker|synthetic-only-discord/);
+    assert.deepEqual(actions,code===401?['GET']:['GET','POST']);
+    assert.equal(delivered,0);
+    blocked=false;
+    ms+=1500;
+    assert.equal(await worker.publishOneDiscord(),false);
+    if(code!==429) repo.queueEventRefresh({eventId:'e1',now:clock().toISOString()});
+    ms+=4000;
+    assert.equal(await worker.publishOneDiscord(),true);
+    assert.equal(delivered,1);
+    assert.equal(await worker.publishOneDiscord(),false);
+    assert.equal(status().discord[0].status,'published');
+    assert.equal(status().discord[0].issue,undefined);
+  });
+ });
+}
+
+test('a credential failure while looking for an uncertain message never authorizes a second send',async()=>{
+ await withDatabase(async opened=>{
+  seedEvent(opened);
+  const repo=opened.repositories.publicationOutbox;
+  let ms=Date.now()+10000,writes=0;
+  const clock=()=>new Date(ms);
+  repo.configureDiscordPublication({publicationId:'pub1',eventId:'e1',channelId:'333333333333333333',now:clock().toISOString()});
+  const discordClient=createDiscordRestClient({botToken:'synthetic-only-discord-credential-for-projection-tests',
+    fetchImpl:async(url,{method})=>{
+      if (method==='GET') return writes?Response.json({},{status:401}):Response.json({id:'555555555555555555'});
+      writes++;throw Error('unknown delivery');
+    }});
+  const worker=createTournamentPublicationWorker({opened,clock,discordClient,
+    projectionService:createPublicTournamentProjectionService({repository:opened.repositories.publicTournamentProjection})});
+  await worker.publishOneDiscord();
+  ms+=2000;await worker.publishOneDiscord();
+  const [hold]=repo.listDiscordReconciliationHolds({eventId:'e1'});
+  assert.equal(hold.issue,'discord_credential_rejected');
+  assert.equal(hold.canRequest,true);
+  repo.queueEventRefresh({eventId:'e1',now:clock().toISOString()});
+  ms+=300000;
+  assert.equal(await worker.publishOneDiscord(),false);
+  assert.equal(writes,1);
+ });
+});
+
 test('unconfirmed Discord receipt quarantines the destination across refresh and recovery',async()=>{
  await withDatabase(async opened=>{
   seedEvent(opened);
@@ -1263,7 +1335,10 @@ test('a new coefficient revision invalidates current scores without changing the
       expectedVersion:0,actor:{identity:'owner',role:'administrator'},reason:'Synthetic coefficient revision',createdAt:'2026-11-08T12:02:00.000Z'};
     profile.save({...update,scoringNightKey:'2026-11-09'});
     assert.equal(syntheticRoundReceipt(opened),before);
-    profile.save(update);
+    assert.throws(()=>profile.save(update),{code:'settings_locked',locksAt:'2026-11-08T09:00:00.000Z'});
+    assert.equal(syntheticRoundReceipt(opened),before);
+    // Reproduce an earlier coefficient revision arriving during historical reconciliation.
+    profile.save({...update,createdAt:'2026-11-08T08:59:59.999Z'});
     assert.deepEqual(repository.getPublicProjectionRows({eventId:'e1'}).pendingRoundRevisions,[1]);
     assert.deepEqual(repository.getPublicProjectionRows({eventId:'e1'}).roundScores,[]);
     const replacement=syntheticRoundReceipt(opened);

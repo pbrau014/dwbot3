@@ -32,7 +32,7 @@ function inspect(path,version) {
         ).get());
       }
     }
-    if(version===110){
+    if(version>=110){
       const receipts=db.prepare('SELECT event_id,snapshot_sha256,snapshot_at FROM reader_result_posts ORDER BY event_id').all();
       records.signedReceipts={hash:createHash('sha256').update(JSON.stringify(receipts)).digest('hex')};
       if(receipts.some(row=>row.snapshot_sha256!==null||row.snapshot_at!==null))throw Error('Unexpected signed receipt during disconnected upgrade');
@@ -48,7 +48,7 @@ export function verifyUpgrade(paths){
   const prior=openSnapshot(files[0]);
   let version;
   try{version=prior.prepare('SELECT count(*) n FROM schema_migrations').get().n;}finally{prior.close();}
-  if(![107,109].includes(version))throw Error('Expected 0107 or 0109 source');
+  if(![107,109,110,111].includes(version))throw Error('Expected 0107, 0109, 0110 or 0111 source');
   const before=inspect(files[0],version);
   if(before.records.event_participants.count<2||['submissions','score_results','discord_publication_outbox'].some(t=>!before.records[t].count))
     throw Error('Use a populated acceptance fixture');
@@ -56,7 +56,7 @@ export function verifyUpgrade(paths){
   for(const [i,file] of files.entries()){
     if(!i)continue;
     const migrated=i>=2&&i<=4;
-    const current=inspect(file,migrated?110:version);
+    const current=inspect(file,migrated?112:version);
     const expected=migrated&&upgraded?upgraded:before;
     if(JSON.stringify(current.ledger.slice(0,expected.ledger.length))!==JSON.stringify(expected.ledger))
       throw Error('Ledger changed at snapshot '+i);
@@ -67,7 +67,7 @@ export function verifyUpgrade(paths){
     }
     if(i===2)upgraded=current;
   }
-  return {source:version,target:110,snapshots:6,integrity:true,preserved:true};
+  return {source:version,target:112,snapshots:6,integrity:true,preserved:true};
 }
 
 if(process.argv[1]&&resolve(process.argv[1])===fileURLToPath(import.meta.url)){

@@ -1,6 +1,9 @@
 import { statfsSync } from 'node:fs';
+import { assertSettingsEditable } from './settings-deadline.js';
 import { FIXED_METRIC_TIEBREAKS, fixtureStandings } from '../domain/fixture-standings.js';
 import { archiveChampionship } from './championship-archive.js';
+import { finalRevision, usesReviewedFinals } from './evening-results.js';
+import { createPublicTournamentProjectionRepository } from './public-tournament-projection-repository.js';
 import { tournamentDate } from '../context/tournament-clock.js';
 
 const ID = /^[A-Za-z0-9_-]{1,80}$/;
@@ -344,6 +347,7 @@ export function createEventsRepository({ db, adminAudit, dataDir, eventGames } =
           db.prepare('SELECT 1 FROM submissions WHERE event_id=? LIMIT 1').get(id) ||
           db.prepare('SELECT 1 FROM event_participants WHERE event_id=? AND checked_in_at IS NOT NULL LIMIT 1').get(id))
           throw Object.assign(new Error('Participation limits are locked or changed.'),{code:'participation_limits_conflict'});
+        assertSettingsEditable(db,{eventId:id,at:occurredAt});
         db.prepare(`INSERT INTO event_participation_limits(event_id,revision,submission_cap,deadline_at,check_in_opens_at,check_in_closes_at,policy_reference)
           VALUES(?,?,?,?,?,?,?) ON CONFLICT(event_id) DO UPDATE SET revision=excluded.revision,submission_cap=excluded.submission_cap,
           deadline_at=excluded.deadline_at,check_in_opens_at=excluded.check_in_opens_at,check_in_closes_at=excluded.check_in_closes_at,policy_reference=excluded.policy_reference`)
@@ -444,6 +448,10 @@ export function createEventsRepository({ db, adminAudit, dataDir, eventGames } =
         }
       }
       let closedAt=before.closed_at||null, appealDeadlineAt=before.appeal_deadline_at||null, archivedAt=before.archived_at||null;
+      if(['closed','archived'].includes(nextStatus) && usesReviewedFinals(db,id)){
+        const rows=createPublicTournamentProjectionRepository({db,eventGames}).getPublicProjectionRows({eventId:id,organizerPreview:true});
+        if(!finalRevision(db,id,rows).approved)throw new Error('Publish the current final standings before event closeout.');
+      }
       if(nextStatus==='closed'){
         const fixture = db.prepare('SELECT state_json FROM published_fixture_revisions WHERE event_id=? ORDER BY revision DESC LIMIT 1').get(id);
         const fixtureState = fixture ? JSON.parse(fixture.state_json) : null;

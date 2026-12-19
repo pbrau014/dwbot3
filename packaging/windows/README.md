@@ -2,6 +2,21 @@
 
 This directory is reserved for the DWBOT Windows 11 x64 local-client installer and release manifests.
 
+## Current verification candidate
+
+The owner approved Node 26.15.0 for this release on 2026-12-19 UTC. Use the pinned runtime in both Windows packages. The historical charter still records 26.13.1. Keep the organizer and Reader version, runtime lock, manifests and test receipts together when upgrading or rolling back.
+
+### Offline ReplayShark data
+
+The organizer needs locally authorized ship definitions, their provenance, the CLI and the constants for the exact game build. Keep all of these outside the Reader and installer. Choose an absolute `DWBOT_GAME_DATA_ROOT` or the organizer's `game-data` folder. Under that folder, use `<build>/battle-results-constants.source.json` with the original bytes from the verified upstream build. The reference for build 13699633 is [the build-specific data](https://github.com/padtrack/wows-constants/blob/main/data/versions/13699633.json). Verify it with `Get-FileHash -Algorithm SHA256` before use.
+
+| Game build | Expected SHA-256 |
+|---|---|
+| 13533378 | `3b6a89314a81507b4f58a8de9b48731cefa70b37f62e32f482f655e802102e97` |
+| 13699633 | `953bfeddf0094b2474128bfaebba61ebebbc46b29aec554047e74159bb4193ea` |
+
+Offline operation requires exact local constants. Set `DWBOT_REQUIRE_LOCAL_CONSTANTS=1` to require them in connected modes too. Restart after changes. The organizer rejects changed constants. For a new build, keep the previous data, verify the new source and usage rights, qualify it against completed and unfinished battles and add a separate pin through review. Never rename an earlier build's data to bypass a mismatch. Retry the original submission after restoring compatible data. A replay without final results still needs evidence and cannot establish a zero score.
+
 ## Signed release-candidate pipeline
 
 The project uses `scripts/windows-application-stage.js` plus `scripts/build-windows-installer.ps1` and a custom .NET Framework self-extracting installer. It does not use Inno Setup or NSIS. Build an application stage from a verified runtime stage, then run `scripts/inventory-binaries.ps1`, then `scripts/sign-binaries.ps1`, and only then invoke the installer builder with `-Release`. Release mode refuses an unsigned stage, checks every executable/native extension/PowerShell script and its timestamp before archiving, signs temporary copies of the installer/uninstaller PowerShell support scripts, compiles an optimized GUI-subsystem bootstrapper, signs the final setup EXE, and records final hashes/signing details. ZIP compression preserves the signed files' bytes; the builder verifies the stage manifest before including it.
@@ -107,7 +122,7 @@ A local development package builder can create a selected owner-local read-only 
 .\scripts\build-participant-viewer-package.ps1 -GatewayUrl 'https://<configured-gateway-host>' -EventCode '<public-event-code>' -PackageName 'participant-viewer-<event>-<version>'
 ```
 
-It stages an allowlisted Windows x64 viewer with the hash-verified local Node 26.13.1 runtime, writes a public-only event configuration, creates a ZIP, and writes a SHA-256 sidecar. Before reporting success, it runs `scripts/verify-participant-viewer-package.ps1`, which checks every staged manifest hash/length, the archive's exact file list and entry hashes, and the archive hash against the sidecar. The verifier rejects changed, missing, extra, duplicate, or unsafe paths. The builder also refuses malformed/non-HTTPS gateway URLs, invalid event codes, unverified runtime hashes, path escapes, and existing outputs. The staging folder and archive manifest can be inspected before distribution. The package contains no bot token, owner credentials, one-use viewer access code, private event data, or administrator application. The organizer sends the short-lived one-use code separately through the approved private route.
+It stages an allowlisted Windows x64 viewer with the hash-verified local Node 26.15.0 runtime, writes a public-only event configuration, creates a ZIP, and writes a SHA-256 sidecar. Before reporting success, it runs `scripts/verify-participant-viewer-package.ps1`, which checks every staged manifest hash/length, the archive's exact file list and entry hashes, and the archive hash against the sidecar. The verifier rejects changed, missing, extra, duplicate, or unsafe paths. The builder also refuses malformed/non-HTTPS gateway URLs, invalid event codes, unverified runtime hashes, path escapes, and existing outputs. The staging folder and archive manifest can be inspected before distribution. The package contains no bot token, owner credentials, one-use viewer access code, private event data, or administrator application. The organizer sends the short-lived one-use code separately through the approved private route.
 
 This command does not deploy a tunnel, configure a router/firewall, verify a public route, publish a snapshot, or create a one-use code. The local admin page blocks live package/profile export until both gateway runtime and selected-route readiness report ready; the standalone builder is development tooling and does not establish readiness. The admin must distribute a verified archive and any live-gateway invitation code separately. The gateway service currently binds only to loopback; external route setup, live participant refresh, and production release remain unverified. Do not distribute a live package with a placeholder gateway URL.
 

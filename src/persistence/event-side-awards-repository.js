@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
+import { assertSettingsEditable } from './settings-deadline.js';
 
 const ID=/^[A-Za-z0-9_-]{1,100}$/;
 const PHASES=new Set(['pilot','single_event','regular_season','postseason','grand_yolo_final','custom']);
@@ -60,6 +61,7 @@ export function createEventSideAwardsRepository({db,adminAudit}={}){
   db.exec('BEGIN IMMEDIATE');try{
    const config=db.prepare('SELECT event_id FROM event_configuration_versions WHERE event_configuration_id=?').get(eventConfigurationId);
    if(!config||config.event_id!==eventId)throw new Error('Side award must use the current configuration for this event.');
+   assertSettingsEditable(db,{eventId,at:createdAt});
    const prior=getLatestDefinition({eventId,awardId:id});const actual=prior?.definitionVersion||0;
    if(actual!==expectedVersion)throw Object.assign(new Error('Side-award definition changed since it was loaded.'),{code:'side_award_version_conflict'});
    if(!prior)db.prepare('INSERT INTO event_side_awards(award_id,event_id,created_by,created_at) VALUES(?,?,?,?)').run(id,eventId,actor.identity.trim(),createdAt);

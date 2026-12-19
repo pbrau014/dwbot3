@@ -82,7 +82,11 @@ export function createParticipantScreenshotEvidenceService({ opened, maxBytes = 
         if (requiredOnly && effectivePolicy.statuses.get(screenshotKind) !== 'required') throw Error('Required screenshot only');
         if (effectivePolicy.gameId) {
           const replayOccurrence = opened.repositories.eventGames?.getEvidenceOccurrenceLink({ submissionId: relatedSubmissionId });
-          if (!replayOccurrence || replayOccurrence.eventId !== event.eventId || replayOccurrence.participantId !== participantId || replayOccurrence.gameId !== effectivePolicy.gameId || replayOccurrence.evidenceKind !== 'replay_python_log') {
+          const report=!replayOccurrence && opened.db.prepare(`SELECT 1 FROM reader_match_reports r
+            JOIN submission_game_assignments a ON a.submission_id=r.submission_id AND a.game_id=r.game_id
+            WHERE r.submission_id=? AND r.participant_id=? AND r.event_id=? AND r.game_id=?`)
+            .get(relatedSubmissionId,participantId,event.eventId,effectivePolicy.gameId);
+          if (!report && (!replayOccurrence || replayOccurrence.eventId !== event.eventId || replayOccurrence.participantId !== participantId || replayOccurrence.gameId !== effectivePolicy.gameId || replayOccurrence.evidenceKind !== 'replay_python_log')) {
             throw Object.assign(new Error('The screenshot occurrence must match the referenced replay submission.'), { code: 'related_submission_occurrence_mismatch' });
           }
         }

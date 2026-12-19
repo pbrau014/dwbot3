@@ -1,7 +1,9 @@
 import { matchesCurrentRoundEvidence, commonRoundEvidence } from './round-evidence-receipt.js';
+import { gameMeasurements } from './game-measurements.js';
 import { publicationRevisionHighWater } from './publication-revision.js';
 import { readClosedRoundOpeningAuthority, matchesRoundOpeningInputs } from './round-opening-authority.js';
 import { fourNightScoringRosterPredicate } from './scoring-roster.js';
+import { finalRevision, usesReviewedFinals } from './evening-results.js';
 
 const EVENT_CODE = /^[A-Z0-9][A-Z0-9_-]{0,39}$/;
 const EVENT_ID = /^[A-Za-z0-9_-]{1,80}$/;
@@ -141,7 +143,7 @@ export function createPublicTournamentProjectionRepository({ db, eventGames } = 
   const schedule = db.prepare("SELECT title,description,starts_at,ends_at,event_timezone,status FROM event_schedule_items WHERE event_id=? AND visibility='public' ORDER BY starts_at,display_order,schedule_item_id LIMIT 100");
   // Approved game planning is the schedule when no separately curated schedule
   // exists. An explicit private schedule must never trigger a public fallback.
-  const plannedSchedule = db.prepare(`SELECT g.round_number,g.score_kind,'Round '||g.round_number||' · Game '||g.game_number AS title,
+  const plannedSchedule = db.prepare(`SELECT g.round_number,g.score_kind,g.primary_metric,g.scoring_night_key,'Round '||g.round_number||' · Game '||g.game_number AS title,
     NULL AS description,g.starts_at,g.ends_at,e.timezone AS event_timezone,
     CASE g.status WHEN 'planned' THEN 'scheduled' WHEN 'open' THEN 'active'
       WHEN 'closed' THEN 'completed' WHEN 'void' THEN 'cancelled' END AS status
@@ -227,7 +229,7 @@ export function createPublicTournamentProjectionRepository({ db, eventGames } = 
       return [...verifiedRoundScores(id).accepted,...battleScores.all(id)].filter(r=>names.has(r.participant_id))
         .map(r=>({id:r.score_result_id,name:names.get(r.participant_id),round:r.round_number,score:r.score_total_microunits}));
     },
-    getPublicProjectionRows({ eventId } = {}) {
+    getPublicProjectionRows({ eventId, organizerPreview=false } = {}) {
       const id = validEventId(eventId);
       const configurationRow = latestConfiguration.get(id);
       if (!configurationRow || createHash('sha256').update(configurationRow.configuration_json, 'utf8').digest('hex') !== configurationRow.configuration_sha256) {
@@ -271,6 +273,12 @@ export function createPublicTournamentProjectionRepository({ db, eventGames } = 
       const latestBattles=effective(battleScores.all(id));
       const pilot=db.prepare('SELECT accepted_json FROM pilot_setup WHERE event_id=?').get(id);
       const fourNight=pilot?.accepted_json && JSON.parse(pilot.accepted_json).format==='four_night_beta';
+      function scheduledTitle(row) {
+        if(!row.round_number || !row.score_kind)return row.title;
+        const measurement=gameMeasurements(row,configuration);
+        if(measurement.custom) return (fourNight?'Night '+row.round_number:row.title)+' · '+measurement.label;
+        return fourNight?'Night '+row.round_number+' · '+({damage:'Damage',kills:'Kills',race:'Race',grand:'Grand YOLO'}[row.score_kind]||row.score_kind):row.title;
+      }
       const registrations=fourNight ? new Map(db.prepare('SELECT participant_id, joined_at, registration_sequence AS sequence FROM event_participants WHERE event_id=?').all(id).map(r=>[r.participant_id,r])) : null;
       const registrationOrder=(a,b)=>{
         if(!registrations)return 0;
@@ -284,7 +292,7 @@ export function createPublicTournamentProjectionRepository({ db, eventGames } = 
         return {...row,score_total_microunits:[...battles,...rounds].reduce((sum,s)=>sum+Number(s.score_total_microunits),0),battle_count:new Set(battles.map(s=>s.submission_id)).size+extraBattles};
       }).sort((a,b)=>b.score_total_microunits-a.score_total_microunits||registrationOrder(a,b)||a.display_name.localeCompare(b.display_name)||a.participant_id.localeCompare(b.participant_id));
       const identities = championship && db.prepare('SELECT display_name FROM participants WHERE participant_id=?');
-      return Object.freeze({
+      const rows=Object.freeze({
         pendingRoundRevisions: Object.freeze(championship?[]:[...new Set([...pendingRoundRevisions.all(id).map(row=>row.round_number),...verified.rejected.filter(round=>!drops.has(round))])].sort((a,b)=>a-b)),
         dataAsOf: freshness.data_as_of || null,
         fourNight,
@@ -300,12 +308,22 @@ export function createPublicTournamentProjectionRepository({ db, eventGames } = 
         }))),
         roundScores: championship?.roundScores ?? Object.freeze(latestRounds.map(row => Object.freeze({ participantKey: row.participant_id, roundNumber: row.round_number, scoreMicrounits: Number(row.score_total_microunits), calculatedAt: row.calculated_at, configurationId: row.event_configuration_id }))),
         schedule: Object.freeze([...schedule.all(id), ...plannedSchedule.all(id)].map((row) => Object.freeze({
-          title: fourNight && row.round_number ? 'Night '+row.round_number+' · '+({damage:'Damage',kills:'Kills',race:'Race',grand:'Grand YOLO'}[row.score_kind]||row.score_kind) : row.title, description: row.description, startsAt: row.starts_at, endsAt: row.ends_at,
+          title: scheduledTitle(row), description: row.description, startsAt: row.starts_at, endsAt: row.ends_at,
           timezone: row.event_timezone, status: row.status,
         }))),
         publicAwards: Object.freeze(publicAwards.all(id,id).map((row) => Object.freeze({ awardName:row.award_name,publicDescription:row.public_description,
           awardScope:row.award_scope,tournamentPhase:row.tournament_phase,scoringNightKey:row.scoring_night_key,publicStatus:row.public_status }))),
       });
+      // Authorized live standings remain available while play continues.
+      // Never expose the unapproved final revision or its component scores.
+      if(!championship && !organizerPreview && usesReviewedFinals(db,id)){
+        const final=finalRevision(db,id,rows);
+        if(final.allPlayed && !final.approved) {
+          const empty=Object.freeze([]);
+          return Object.freeze({...rows,standings:empty,roundScores:empty,battleScores:empty,publicAwards:empty});
+        }
+      }
+      return rows;
     },
   });
 }

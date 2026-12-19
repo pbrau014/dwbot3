@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
+import { assertSettingsEditable } from './settings-deadline.js';
 
 const ID = /^[A-Za-z0-9_-]{1,100}$/;
 const NIGHT = /^\d{4}-\d{2}-\d{2}$/;
@@ -69,6 +70,7 @@ export function createEventScoringCoefficientsRepository({ db, adminAudit } = {}
       const config = db.prepare('SELECT event_id FROM event_configuration_versions WHERE event_configuration_id=?').get(eventConfigurationId);
       if (!config || config.event_id !== eventId) throw new Error('Scoring profile must use the current event configuration.');
       const latest = getLatest({ eventId, scoringNightKey, eventConfigurationId });
+      assertSettingsEditable(db,{eventId,nightKey:scoringNightKey,at:createdAt});
       const activeVersion = latest?.profileVersion || 0;
       if (activeVersion !== expectedVersion) throw Object.assign(new Error('Scoring coefficient profile changed since it was loaded.'), { code: 'profile_version_conflict' });
       const nextVersion = Number(db.prepare('SELECT COALESCE(MAX(profile_version),0)+1 AS next_version FROM event_scoring_coefficient_versions WHERE event_id=? AND scoring_night_key=?').get(eventId,scoringNightKey).next_version);
@@ -114,6 +116,7 @@ export function createEventScoringCoefficientsRepository({ db, adminAudit } = {}
       const config=db.prepare('SELECT event_id FROM event_configuration_versions WHERE event_configuration_id=?').get(eventConfigurationId);
       if(!config || config.event_id!==eventId) throw new Error('Scoring phase pool must use this event configuration.');
       const latest=getLatestPhasePool({eventId,tournamentPhase,eventConfigurationId});
+      assertSettingsEditable(db,{eventId,at:createdAt});
       if((latest?.profileVersion||0)!==expectedVersion) throw Object.assign(new Error('Scoring phase pool changed since it was loaded.'),{code:'phase_pool_version_conflict'});
       const nextVersion=Number(db.prepare('SELECT COALESCE(MAX(profile_version),0)+1 AS next_version FROM event_scoring_phase_pool_versions WHERE event_id=? AND tournament_phase=?').get(eventId,tournamentPhase).next_version);
       const payload={eventId,eventConfigurationId,tournamentPhase,profileVersion:nextVersion,poolAmount};

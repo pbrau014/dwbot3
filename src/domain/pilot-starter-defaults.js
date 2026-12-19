@@ -94,7 +94,7 @@ export function createPilotStarterAnswers(now = new Date()) {
     evidence_requirement_replay: choice('optional'),
     evidence_requirement_python_log: choice('required'),
     manual_reward_evidence_notice: choice('understood'),
-    evidence_policy: 'Require a matching python.log for each score report. Damage is parsed as a candidate and reviewed by the organizer before it counts. Screenshots and replay are optional supporting evidence. Participants manually enter any required values without a verified log mapping. Keep evidence private, allow corrections and appeals, and delete it after the selected retention period once disputes are resolved.',
+    evidence_policy: 'Read the matching battle locally and confirm the requested measurements. Keep python.log on the participant device. The organizer reviews Damage before it counts. Screenshots and replay are optional supporting evidence. Participants manually enter any required values without a verified log mapping. Keep evidence private, allow corrections and appeals, and delete it after the selected retention period once disputes are resolved.',
     evidence_appeal_window: choice('one_hour_after_last_game'),
     replay_retention_period: choice('48_hours_minimum'),
     participant_python_log_retention: choice('48_hours_after_resolution'),

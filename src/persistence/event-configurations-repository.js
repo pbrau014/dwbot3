@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
+import { assertSettingsEditable } from './settings-deadline.js';
 import { createMetricCollectionPolicy, METRIC_CATALOG_VERSION } from '../scoring/metric-catalog.js';
 import { SCORING_SOURCE_SHA256, SCORING_VERSION } from '../scoring/workbook-scorer.js';
 const ID = /^[A-Za-z0-9_-]{1,80}$/;
@@ -30,6 +31,7 @@ export function createEventConfigurationsRepository({ db, adminAudit }) {
       const confirmation = db.prepare('SELECT artifact_sha256 FROM organizer_setup_readiness_confirmations WHERE confirmation_id = ?').get(confirmationId);
       if (!confirmation || confirmation.artifact_sha256 !== hash) throw new Error('Configuration must match confirmed questionnaire artifacts.');
       const prior = getLatest({ eventId });
+      if(prior) assertSettingsEditable(db,{eventId,at:activatedAt});
       const id = randomUUID(); const version = (prior?.configuration_version || 0) + 1;
       db.prepare('INSERT INTO event_configuration_versions (event_configuration_id, event_id, configuration_version, setup_confirmation_id, configuration_json, configuration_sha256, activated_by, activated_at, amendment_reason) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)').run(id, eventId, version, confirmationId, json, hash, actor.identity, activatedAt, reason.trim());
       const scoringRuleSetId = `rules_${randomUUID().replaceAll('-', '')}`;

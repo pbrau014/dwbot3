@@ -1,4 +1,5 @@
 """Read build-matched server scoreboards using the replayshark 1.1.3 interface."""
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -11,6 +12,10 @@ import tempfile
 MAX_JSON_BYTES = 8 * 1024 * 1024
 MAX_REPLAY_BYTES = 64 * 1024 * 1024
 SERVER_FIELDS = {"damage": "damage", "kills": "kills", "raw_xp": "base_xp", "xp": "xp"}
+CONSTANTS_SHA256 = {
+    "13533378": "3b6a89314a81507b4f58a8de9b48731cefa70b37f62e32f482f655e802102e97",
+    "13699633": "953bfeddf0094b2474128bfaebba61ebebbc46b29aec554047e74159bb4193ea",
+}
 
 
 def integer(value):
@@ -80,15 +85,58 @@ def merge_dual_perspective_replays(primary, secondary):
     return report
 
 
-def replayshark_output(executable, game, replay, output, format_name):
+def read_replay_header(replay):
+    if replay.suffix.lower() != ".wowsreplay" or not 12 <= replay.stat().st_size <= MAX_REPLAY_BYTES:
+        raise ValueError("Invalid replay file")
+    with replay.open("rb") as file:
+        magic, blocks, length = struct.unpack("<III", file.read(12))
+        if magic != 0x11343212 or blocks < 1 or not 2 <= length <= MAX_JSON_BYTES:
+            raise ValueError("Invalid replay header")
+        header = json.loads(file.read(length).decode("utf-8"))
+    if not isinstance(header, dict):
+        raise ValueError("Invalid replay header")
+    build = str(header.get("clientVersionFromExe", "")).replace(".", ",").rsplit(",", 1)[-1]
+    return header, build
+
+
+def local_constants(build, required=False):
+    """Only exact, pinned local data may override ReplayShark's connected resolver."""
+    root = os.environ.get("DWBOT_GAME_DATA_ROOT")
+    if root and not Path(root).is_absolute():
+        raise ValueError("Game data root must be absolute")
+    expected = CONSTANTS_SHA256.get(build)
+    directory = Path(root) if root else Path(__file__).resolve().parents[3] / "data" / "reference" / "game-data"
+    if expected:
+        source = directory / build / "battle-results-constants.source.json"
+        if source.is_file():
+            if (source.is_symlink() or source.stat().st_size > 2 * 1024 * 1024
+                    or hashlib.sha256(source.read_bytes()).hexdigest() != expected):
+                raise ValueError("The exact-build constants file failed verification")
+            return source
+    if required or os.environ.get("DWBOT_REQUIRE_LOCAL_CONSTANTS") == "1":
+        raise ValueError("Install the verified constants file for this replay build")
+    return None
+
+
+def replayshark_output(executable, game, replay, output, format_name, constants=None):
     output.unlink(missing_ok=True)
-    subprocess.run(
-        [str(executable), "-g", str(game), "battle-results", "--format", format_name,
-         "--out-file", str(output), str(replay)],
-        cwd=output.parent, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL, check=True, timeout=20,
-        creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
-    )
+    override = ["--constants", str(constants)] if constants is not None else []
+    try:
+        subprocess.run(
+            [str(executable), "-g", str(game), *override, "battle-results", "--format", format_name,
+             "--out-file", str(output), str(replay)],
+            cwd=output.parent, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+            stderr=subprocess.PIPE, check=True, timeout=20,
+            creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
+        )
+    except subprocess.CalledProcessError as exc:
+        # An interrupted battle can have a valid header but no server result.
+        # Never forward parser diagnostics (they may contain paths or names).
+        missing = b"replay has no battle results" in (exc.stderr or b"").lower()
+        exc.stderr = None
+        if missing and format_name == "raw" and not output.exists():
+            return None
+        raise
     if output.stat().st_size > MAX_JSON_BYTES:
         raise ValueError("Replay parser output is too large")
     with output.open(encoding="utf-8") as file:
@@ -101,25 +149,21 @@ def replayshark_output(executable, game, replay, output, format_name):
 def ingest_replay(executable, game, replay, staging, perspective):
     if not all(item.is_absolute() for item in (executable, game, replay, staging)):
         raise ValueError("The replay, executable, game and staging paths must be absolute")
-    if replay.suffix.lower() != ".wowsreplay" or not 12 <= replay.stat().st_size <= MAX_REPLAY_BYTES:
-        raise ValueError("Invalid replay file")
-    with replay.open("rb") as file:
-        magic, blocks, length = struct.unpack("<III", file.read(12))
-        if magic != 0x11343212 or blocks < 1 or not 2 <= length <= MAX_JSON_BYTES:
-            raise ValueError("Invalid replay header")
-        header = json.loads(file.read(length).decode("utf-8"))
+    header, build = read_replay_header(replay)
+    constants = local_constants(build)
     vehicles = header.get("vehicles")
     roster_size = len(vehicles) if isinstance(vehicles, list) else 0
-    build = str(header.get("clientVersionFromExe", "")).replace(".", ",").rsplit(",", 1)[-1]
     with tempfile.TemporaryDirectory(prefix="toolkit-", dir=staging) as temporary:
         output = Path(temporary) / "results.json"
-        raw = replayshark_output(executable, game, replay, output, "raw")
+        raw = replayshark_output(executable, game, replay, output, "raw", constants)
+        if raw is None:
+            return None
         arena = integer(raw.get("arenaUniqueID"))
         server_players = raw.get("playersPublicInfo")
         if arena is None or arena <= 0 or not isinstance(server_players, dict) or not server_players:
             return None
         try:
-            normalized = replayshark_output(executable, game, replay, output, "normalized")
+            normalized = replayshark_output(executable, game, replay, output, "normalized", constants)
         except (OSError, subprocess.SubprocessError, ValueError):
             return scoreboard(str(arena), {}, [], [perspective], server_players, roster_size)
 

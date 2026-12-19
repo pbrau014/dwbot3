@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { openDatabase } from '../src/persistence/database.js';
+import { readReplayDispute,requestDisputeEvidence,participantEvidenceRequests } from '../src/application/replay-disputes.js';
 import { createParticipantScreenshotEvidenceService } from '../src/application/participant-screenshot-evidence.js';
 import { createParticipantManualRewardClaimReviewService } from '../src/application/participant-manual-reward-claim-review.js';
 import { createParticipantReplayDelivery } from '../src/application/participant-replay-delivery.js';
@@ -19,6 +20,7 @@ import { createRoundCalculationService } from '../src/application/round-calculat
 import { createRoundScoringReadinessService } from '../src/application/round-scoring-readiness.js';
 import { createRoundScoringPreviewService } from '../src/application/round-scoring-preview.js';
 import { createPythonLogCandidateReconciliationService } from '../src/application/python-log-candidate-reconciliation.js';
+import { legacyEvidenceFixture } from './helpers/legacy-evidence-fixture.js';
 import { SCORING_SOURCE_SHA256, SCORING_VERSION } from '../src/scoring/workbook-scorer.js';
 import { syntheticPng } from './helpers/synthetic-images.js';
 import { METRIC_CATALOG, getDefaultMetricPolicyAnswers, createMetricCollectionPolicy } from '../src/scoring/metric-catalog.js';
@@ -69,7 +71,7 @@ test('selected python.log candidates pass persisted readiness and retain lineage
  for(let index=1;index<7;index++){
   const occurrence=opened.repositories.eventGames.create({eventId:'e1',configurationId:configuration.event_configuration_id,roundNumber:1,gameNumber:index+1,scoreKind:'damage',
    startsAt:new Date(Date.parse(time)+index*60000).toISOString(),endsAt:new Date(Date.parse(time)+(index+1)*60000).toISOString(),mapName:'Synthetic map',battleMode:'Random Battle',
-   actor:admin,reason:'Synthetic candidate-scoring occurrence',createdAt:time});
+   actor:admin,reason:'Synthetic candidate-scoring occurrence',createdAt:'2026-11-10T10:00:00.000Z'});
   opened.repositories.eventGames.transition({gameId:occurrence.gameId,nextStatus:'open',actor:admin,reason:'Open synthetic occurrence',occurredAt:time});
   const submissionId='candidate-sub-'+index;const recordId='candidate-record-'+index;
   opened.db.prepare("INSERT INTO submissions(submission_id,event_id,participant_id,idempotency_key,status,received_at) VALUES(?, 'e1','p1',?,'completed',?)").run(submissionId,'candidate-score-'+index,time);
@@ -79,7 +81,7 @@ test('selected python.log candidates pass persisted readiness and retain lineage
   occurrences.push({...occurrence,submissionId,recordId});
  }
  occurrences[0]={...occurrences[0],submissionId:'s1',recordId:'rr1'};
- const candidateService=createPythonLogCandidateReconciliationService({opened,now:()=>new Date('2026-11-10T13:30:00.000Z')});
+ const candidateService=createPythonLogCandidateReconciliationService({opened:legacyEvidenceFixture(opened),now:()=>new Date('2026-11-10T13:30:00.000Z')});
  const intake=createParticipantLogScoreIntake(opened,()=>new Date(time));
  const request={eventId:'e1',participantId:'p1',submissionId:'reader-matched-battle',gameId:game.gameId,scoreMetrics:{damage:10000},arenaId:'900000'};
  const acceptReplaySubmission=createParticipantReplayDelivery({repository:opened.repositories.participantReplayDelivery,
@@ -262,6 +264,38 @@ test('selected python.log candidates pass persisted readiness and retain lineage
  assert.equal((await recalculation.refreshReviewed(resolve)).status,'current');
  assert.equal(db.prepare("SELECT COUNT(*) n FROM submissions WHERE status='cancelled' AND submission_id IN ('multiple','alternative') AND json_extract(event_metadata_json,'$.duplicate_of_submission_id')='s1'").get().n,2);
  assert.equal(db.prepare("SELECT COUNT(*) n FROM admin_audit_events WHERE action='replay.conflict.resolve'").get().n,2);
+ {
+ const competing={submissionIds:['s1'],fields:['damage'],gameId:assignment.game_id,replayRunId:'second-run'};
+ addOriginal.run('second-conflict','second-conflict','review_required',time,JSON.stringify({intake_source:'discord',
+   automatic_acceptance_assessment:{reason_code:'same_battle_conflict',conflict:competing}}));
+ const pending=readReplayDispute(opened,'second-conflict');
+ assert.equal(pending.claims[0].values[0].value,90000);
+ assert.equal(pending.claims[1].source,'discord');
+ assert.equal(pending.claims[1].values[0].value,null);
+ assert.equal((await recalculation.calculate({eventId:'e1',roundNumber:1,actor:admin})).stored,false);
+ const reviewed=createRoundCalculationService({opened,now:()=>new Date('2026-11-10T14:05:00.000Z')});
+ const review={...decision,submissionId:'second-conflict'};
+ const changes={choices:[{field:'damage',action:'correct',value:71000}],reason:'Checked the detailed report',revision:pending.revision};
+ await assert.rejects(reviewed.refreshReviewed(review));
+ for(const invalid of [{reason:''},{revision:'stale'},{choices:[]},{choices:[{field:'damage',action:'correct',value:-1}]},
+   {choices:[{field:'damage',action:'accept',submissionId:'second-conflict'}],reason:''}]){
+    await assert.rejects(reviewed.refreshReviewed({...review,decision:{...changes,...invalid}}));
+ }
+ db.exec("CREATE TEMP TRIGGER fail_dispute BEFORE INSERT ON score_results BEGIN SELECT RAISE(ABORT,'lost score write'); END");
+ await assert.rejects(reviewed.refreshReviewed({...review,decision:changes}),/lost score write/);
+ db.exec('DROP TRIGGER fail_dispute');
+ assert.equal(readReplayDispute(opened,'second-conflict').revision,pending.revision);
+ const attempts=await Promise.allSettled([1,2].map(()=>reviewed.refreshReviewed({...review,decision:changes})));
+ assert.deepEqual(attempts.map(item=>item.value?.status||item.status).sort(),['recalculated','rejected']);
+ assert.equal(readReplayDispute(opened,'second-conflict'),null);
+ const corrected=db.prepare("SELECT * FROM human_corrections WHERE reason=?").all(changes.reason);
+ assert.equal(corrected.length,1);
+ assert.equal(corrected[0].prior_value_json,'90000');
+ assert.equal(corrected[0].corrected_value_json,'71000');
+ const latest=JSON.parse(db.prepare("SELECT structured_result_json FROM score_results WHERE event_id='e1' AND round_number=1 ORDER BY calculated_at DESC LIMIT 1").get().structured_result_json);
+ assert.equal(latest.inputEvidence.players[0].games[0].metric,71000);
+ assert.equal(db.prepare("SELECT COUNT(*) n FROM discord_publication_outbox WHERE publication_id='review_pub' AND state='queued'").get().n,1);
+ }
  assert.equal(opened.db.prepare('SELECT COUNT(*) AS n FROM ocr_runs').get().n,0);
  assert.equal(opened.db.prepare('SELECT COUNT(*) AS n FROM provider_requests').get().n,0);
 }, {primaryMetric:'damage',firstGameScoreKind:'damage',firstGameBattleMode:'Random Battle',assignFirst:false}));
@@ -330,7 +364,23 @@ test('admin timing inputs are scoped, auditable, append-only, and exposed to rou
  assert.equal(evidence.assignments[0].scoreInputs[0].history[0].value,92.4);
 }));
 
-test('round evidence repository clears its required screenshot blocker only after accepted linked evidence',async()=>withSetup(async({opened,game})=>{
+test('round evidence repository clears its required screenshot blocker only after accepted linked evidence',async()=>withSetup(async({opened,game,actor})=>{
+ opened.repositories.eventGames.assign({submissionId:'s1',gameId:game.gameId,actor,evidenceReference:'Synthetic team screenshot dispute',assignedAt:time});
+ const conflict={submissionIds:['s1'],fields:['kills','damage'],replayRunId:'test-run',gameId:game.gameId};
+ opened.db.prepare("INSERT INTO submissions(submission_id,event_id,participant_id,idempotency_key,status,received_at,event_metadata_json) VALUES('contest','e1','p1','contest','review_required',?,?)")
+   .run(time,JSON.stringify({automatic_acceptance_assessment:{reason_code:'same_battle_conflict',conflict}}));
+ const view=readReplayDispute(opened,'contest');
+ assert.equal(view.claims[0].values[0].screenshot.kind,'team_score');
+ assert.equal(view.claims[0].values[0].screenshot.status,'required');
+ const request={action:'request_screenshot',revision:view.revision,originalId:'s1',field:'kills'};
+ await assert.rejects(requestDisputeEvidence(opened,'contest',actor,{...request,field:'damage'}));
+ await assert.rejects(requestDisputeEvidence(opened,'contest',{role:'participant'},request));
+ const result=await requestDisputeEvidence(opened,'contest',actor,request);
+ assert.notEqual(result.dispute.revision,view.revision);
+ await assert.rejects(requestDisputeEvidence(opened,'contest',actor,request));
+ assert.deepEqual(participantEvidenceRequests(opened,'e1','p1'),[{round:1,game:1,kind:'team_score',field:'kills',gameId:null,submissionId:'s1'}]);
+ assert.deepEqual(participantEvidenceRequests(opened,'e1','other'),[]);
+ assert.deepEqual(participantEvidenceRequests(opened,'other','p1'),[]);
  const evidence=opened.repositories.eventGames.getRoundEvidence({eventId:'e1',roundNumber:1});
  assert.ok(evidence.assignments[0].evidenceBlockers.some(item=>item.code==='required_screenshot_missing'&&item.category==='team_score'));
  assert.equal(evidence.assignments[0].evidenceStatuses.team_score,'required');
@@ -341,6 +391,7 @@ test('round evidence repository clears its required screenshot blocker only afte
   privacyAcknowledged:true,relatedSubmissionId:'s1'});
  assert.equal(screenshot.evidenceStatus,'required');
  assert.equal(screenshot.imageRecognitionPerformed,false);
+ assert.deepEqual(participantEvidenceRequests(opened,'e1','p1'),[]);
  const pending=opened.repositories.eventGames.getRoundEvidence({eventId:'e1',roundNumber:1});
  assert.ok(pending.assignments[0].evidenceBlockers.some(item=>item.code==='required_screenshot_pending_review'&&item.category==='team_score'));
  await screenshotService.review({uploadId:screenshot.uploadId,actor:{identity:'host-admin',role:'administrator'},decision:'accepted',reason:'Synthetic screenshot checked.'});
@@ -351,7 +402,7 @@ test('round evidence repository clears its required screenshot blocker only afte
  assert.equal(stored.reviewState,'accepted');
  assert.equal(opened.db.prepare('SELECT COUNT(*) AS n FROM ocr_runs').get().n,0);
  assert.equal(opened.db.prepare('SELECT COUNT(*) AS n FROM provider_requests').get().n,0);
-},{teamScoreStatus:'required'}));
+},{teamScoreStatus:'required',assignFirst:false}));
 
 test('accepted Base XP claim with required Team Score evidence reaches round evidence as an audited human correction',async()=>withSetup(async({opened})=>{
  opened.db.prepare("UPDATE events SET status='active' WHERE event_id='e1'").run();
@@ -648,7 +699,7 @@ test('every score-eligible manual metric passes seven persisted screenshot-backe
     if(index>0){
      const occurrence=opened.repositories.eventGames.create({eventId:'e1',configurationId,roundNumber:1,gameNumber:index+1,scoreKind:metric.id,
       startsAt:new Date(Date.parse(time)+index*60000).toISOString(),endsAt:new Date(Date.parse(time)+(index+1)*60000).toISOString(),mapName:'Synthetic map',battleMode:'Random Battle',
-      actor:adminActor,reason:'Synthetic round occurrence',createdAt:time});
+      actor:adminActor,reason:'Synthetic round occurrence',createdAt:'2026-11-10T10:00:00.000Z'});
      gameId=occurrence.gameId;
      opened.repositories.eventGames.transition({gameId,nextStatus:'open',actor:adminActor,reason:'Synthetic round open',occurredAt:time});
     }

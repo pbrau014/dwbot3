@@ -1,4 +1,5 @@
 import { isSupportedPrimaryMetric } from '../scoring/metric-catalog.js';
+import { assignedScoreInputs } from '../persistence/game-measurements.js';
 const IDS = /^[A-Za-z0-9_-]{1,100}$/;
 const UTC = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
 const LOG_FIELD_BY_CLAIM = Object.freeze({ credits: 'credits', ship_xp: 'ship_xp', freeXp: 'freeXp', damage: 'damage', kills: 'kills' });
@@ -11,6 +12,11 @@ const SCREENSHOT_BY_METRIC = Object.freeze({ credits: 'credits_xp', ship_xp: 'cr
   artillery_damage:'detailed_report',he_hits:'detailed_report',he_damage:'detailed_report',ap_hits:'detailed_report',ap_damage:'detailed_report',
   battle_duration:'detailed_report',time_spent_in_battle:'detailed_report',distance_traveled:'detailed_report' });
 const TRAINING_ZERO_REWARD_METRICS = new Set(['credits','ship_xp','freeXp']);
+
+// Use the same screenshot category for a disputed core field and a manual claim.
+export function claimScreenshotKind(field) {
+  return field === 'result' ? 'personal_score' : SCREENSHOT_BY_METRIC[field === 'xp' ? 'base_xp' : field] ?? null;
+}
 
 export function createParticipantManualRewardClaimReviewService({ opened, simulationMode = false, now = () => new Date() } = {}) {
   const claims = opened?.repositories?.participantManualRewardClaims;
@@ -111,7 +117,8 @@ export function createParticipantManualRewardClaimReviewService({ opened, simula
       return Object.freeze({ ...claim, directManual: readerOwner, ...publicComparison, requiredScreenshotKind: screenshotKind || null, screenshotRequired, acceptedScreenshot: Boolean(acceptedScreenshot),
         trainingRewardMustBeZero, trainingRewardViolation,
         canAcceptForScore: !trainingRewardViolation && claim.scoreEligible !== false && claim.metricCode !== 'ship_xp' &&
-          (claim.metricCode === 'base_xp' || !isSupportedPrimaryMetric(claim.metricCode) || (assignedGame || simulationGame)?.primary_metric === claim.metricCode) &&
+          (claim.metricCode === 'base_xp' || !isSupportedPrimaryMetric(claim.metricCode) || (assignedGame || simulationGame)?.primary_metric === claim.metricCode ||
+            (assignedGame?.score_kind==='grand' && assignedScoreInputs(opened.db,claim.submissionId,claim.eventId).includes(claim.metricCode))) &&
           evidenceStatusAllowedForScoring(items, screenshotKind) && (!screenshotRequired || Boolean(acceptedScreenshot)) });
     }));
   }
@@ -163,8 +170,8 @@ export function createParticipantManualRewardClaimReviewService({ opened, simula
       if (isSupportedPrimaryMetric(claim.metricCode) && claim.sourceKind === 'participant_entered_claim') {
         if (decision !== 'rejected' && evidenceStatus === 'not_collected') throw Object.assign(new Error('This metric is not collected for the active occurrence.'), { code: 'claim_metric_not_collected' });
         if (decision === 'accepted_for_score' && !(simulationMode && actor.identity.startsWith('windows:'))) {
-          const assigned = opened.db.prepare('SELECT g.primary_metric FROM submission_game_assignments a JOIN event_games g ON g.game_id=a.game_id WHERE a.submission_id=? AND g.event_id=?').get(claim.submissionId,claim.eventId);
-          if (!assigned || assigned.primary_metric !== claim.metricCode) throw Object.assign(new Error('This claim is not the selected primary metric for its scheduled occurrence.'), { code: 'claim_not_selected_primary_metric' });
+          if (!assignedScoreInputs(opened.db,claim.submissionId,claim.eventId).includes(claim.metricCode))
+            throw Object.assign(new Error('This claim is not a selected input for its scheduled occurrence.'), { code: 'claim_not_selected_primary_metric' });
         }
         const screenshotAccepted = screenshotKind && opened.db.prepare("SELECT 1 AS ok FROM participant_screenshot_evidence p WHERE p.related_submission_id=? AND p.screenshot_kind=? AND p.review_state='accepted' AND (? IS NULL OR EXISTS (SELECT 1 FROM evidence_occurrence_links l WHERE l.evidence_submission_id=p.submission_id AND l.game_id=?)) LIMIT 1").get(claim.submissionId,screenshotKind,expectedGameId,expectedGameId);
         if (decision !== 'rejected' && evidenceStatus === 'required' && !screenshotAccepted) throw Object.assign(new Error(`Required ${screenshotKind} screenshot evidence must be accepted before this claim can be accepted.`), { code: 'required_screenshot_not_accepted' });

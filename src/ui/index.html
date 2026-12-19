@@ -161,6 +161,7 @@
         <summary>Replay watcher and inbound intake</summary>
         <p>On Windows, the organizer checks the standard Games and Steam locations. Place the ReplayShark CLI and its companion files in <code>tools/replayshark</code> under the organizer data directory. For other locations, set <code>DWBOT_WOWS_GAME_DIR</code> and <code>DWBOT_REPLAYSHARK_EXECUTABLE</code> to absolute paths. Restart the organizer after making changes.</p>
         <p>Place approved build-specific game definitions and provenance in <code>game-data</code> under the organizer data directory, or set <code>DWBOT_GAME_DATA_ROOT</code> to the absolute path to that folder. The organizer checks the source hash and provenance before use.</p>
+        <p>For offline replay parsing, place the verified <code>battle-results-constants.source.json</code> in the matching build folder under <code>game-data</code>. Use <code>DWBOT_REQUIRE_LOCAL_CONSTANTS=1</code> to prevent online lookup. If the build is missing or unsupported, keep the replay for review and update the game data before retrying.</p>
         <p id="discord-replay-watcher-status" role="status">Watcher readiness has not been checked.</p>
         <p>For inbound intake, set <code>DWBOT_ENABLE_DISCORD_REPLAY_INTAKE=1</code>, <code>DWBOT_DISCORD_GUILD_ID</code>, <code>DWBOT_DISCORD_REPLAY_INTAKE_CHANNEL_ID</code>, and <code>DWBOT_DISCORD_REPLAY_INTAKE_WEBHOOK_ID</code>, then restart. Outbound forwarding remains on hold.</p>
         <button type="button" id="verify-discord-replay-intake" class="button secondary">Verify inbound channel and webhook</button>
@@ -308,7 +309,7 @@
             <p class="help">Evidence lookup and score review for the selected submission. The local service checks your role and submission access again.</p>
             <form id="admin-ocr-form" class="form-stack">
               <label for="admin-submission-id">Submission ID</label>
-              <input id="admin-submission-id" name="submissionId" maxlength="36" pattern="[A-Fa-f0-9-]{36}" required disabled aria-describedby="admin-ocr-help">
+              <input id="admin-submission-id" name="submissionId" maxlength="100" pattern="[A-Za-z0-9_\-]{1,100}" required disabled aria-describedby="admin-ocr-help">
               <p class="help" id="admin-ocr-help">Use the submission ID from an authorized local record. Loading evidence does not change the participant’s claim or calculated score.</p>
               <button type="submit" class="button secondary" id="load-admin-ocr" disabled>Load submission evidence</button>
             </form>
@@ -478,6 +479,7 @@
               <p class="help">Review the saved destinations, delivery status, and published versions for this tournament.</p>
               <button type="button" class="button secondary" id="refresh-publication-targets" disabled>Refresh delivery history</button>
               <ul id="publication-target-list" class="event-list"></ul>
+              <div id="publication-recovery" class="form-stack" hidden></div>
               <p id="publication-targets-status" class="help" role="status" aria-live="polite">Choose an event and load its configured destinations.</p>
             </div>
           <details class="status-box">

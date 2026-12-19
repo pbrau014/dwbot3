@@ -410,6 +410,7 @@ export function createReplayArtifactsRepository(opened) {
         `).all(replayRunId,run.event_id,run.participant_id,run.submission_id,metadata.arenaUniqueId,currentScheduleAssessment.matchedGameId);
         if (conflicts.length) {
           return recordAcceptanceFailure('same_battle_conflict',currentScheduleAssessment.matchingGameCount,{
+            replayRunId, gameId:currentScheduleAssessment.matchedGameId,
             submissionIds:[...new Set(conflicts.map(row=>row.submission_id))],
             fields:[...new Set(conflicts.map(row=>row.game_id && row.game_id!==currentScheduleAssessment.matchedGameId ? 'occurrence' : row.field_name))]
           });

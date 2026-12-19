@@ -9,10 +9,10 @@ export function getParticipantScoringSummary({ eventGamesRepository, eventId, pa
   if (context.scoreKind === 'race') return Object.freeze({ scoringNightKey: context.scoringNightKey,
     formulaFamily: 'race_inverse_time', metricCode: 'race_elapsed_seconds', metricLabel: 'Race time (shorter is better)', formulaVersion: SCORING_VERSION });
   if (context.scoreKind === 'grand') return Object.freeze({ scoringNightKey: context.scoringNightKey,
-    formulaFamily: 'grand_multi_metric_final', metricCode: null, metricLabel: 'Damage, Kills, and race time', formulaVersion: SCORING_VERSION });
+    formulaFamily: 'grand_multi_metric_final', metricCode: null, metricLabel: context.scoreLabel || 'Damage, Kills, and race time', formulaVersion: SCORING_VERSION });
   const metricCode = context.primaryMetric || context.scoreKind;
   const metric = METRIC_CATALOG.find((item) => item.id === metricCode && item.scoreEligible === true);
   if (!metric) return null;
   return Object.freeze({ scoringNightKey: context.scoringNightKey, formulaFamily: 'single_metric',
-    metricCode, metricLabel: metric.label, formulaVersion: SCORING_VERSION });
+    metricCode, metricLabel: context.scoreLabel || metric.label, formulaVersion: SCORING_VERSION });
 }

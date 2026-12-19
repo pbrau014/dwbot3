@@ -33,7 +33,10 @@ function resolveStoragePath(root, storageKey) {
 
 function hash(bytes) { return createHash('sha256').update(bytes).digest('hex'); }
 
+const originalLog = key => /^(?:participant-logs|battle-logs)\/|\.log$/i.test(key);
+
 function addFileEntry(map, storageKey, sha256, byteLength = null) {
+  if (originalLog(storageKey)) return;
   if (!validStorageKey(storageKey) || typeof sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(sha256)) {
     throw new Error('Database contains invalid backup evidence metadata.');
   }
@@ -55,7 +58,7 @@ export function listStoredFiles(db) {
   for (const row of replayRows) addFileEntry(files, row.storage_key, row.sha256, row.byte_length);
   const replayOutputs = db.prepare("SELECT r.output_storage_key AS storage_key, r.output_sha256 AS sha256, r.output_byte_length AS byte_length FROM replay_parse_runs r JOIN replay_artifacts a ON a.replay_artifact_id=r.replay_artifact_id WHERE a.deletion_state='present' AND r.output_storage_key IS NOT NULL ORDER BY r.output_storage_key").all();
   for (const row of replayOutputs) addFileEntry(files, row.storage_key, row.sha256, row.byte_length);
-  const evidenceRows = db.prepare("SELECT storage_key, content_sha256, byte_length FROM evidence_records WHERE storage_key IS NOT NULL AND deletion_state='present' ORDER BY storage_key").all();
+  const evidenceRows = db.prepare("SELECT storage_key, content_sha256, byte_length FROM evidence_records WHERE evidence_type<>'participant_python_log' AND storage_key IS NOT NULL AND deletion_state='present' ORDER BY storage_key").all();
   for (const row of evidenceRows) {
     if (deletedKeys.has(row.storage_key) && !files.has(row.storage_key)) continue;
     addFileEntry(files, row.storage_key, row.content_sha256, row.byte_length);
@@ -188,10 +191,21 @@ export async function createDataBackupBundle({ opened, destinationPath, applicat
 }
 
 export async function readDataBackupManifest(bundlePath, { verifyFiles = true } = {}) {
+  return readBackup(bundlePath,verifyFiles,false);
+}
+
+async function readBackup(bundlePath,verifyFiles,restore) {
   const info = await fs.lstat(bundlePath);
   if (!info.isDirectory() || info.isSymbolicLink()) throw new Error('Backup folder is unsafe.');
   const bytes = await readRegularFile(path.join(bundlePath, 'manifest.json'), 16 * 1024 * 1024);
-  const manifest = validateManifest(JSON.parse(bytes.toString('utf8')));
+  let manifest = validateManifest(JSON.parse(bytes.toString('utf8')));
+  if (manifest.artifacts.some(item=>originalLog(item.storageKey))) {
+    // Do not place historical bundles in the scheduler's rotation, copy or
+    // expiry lists. Restore verifies and extracts only the permitted files.
+    if(!restore)throw new Error('Legacy backup reserved for isolated restore.');
+    const artifacts=manifest.artifacts.filter(item=>!originalLog(item.storageKey));
+    manifest={...manifest,artifacts,artifactCount:artifacts.length};
+  }
   if (verifyFiles) {
     const databaseBytes = await readRegularFile(path.join(bundlePath, manifest.database.fileName));
     if (databaseBytes.length !== manifest.database.byteLength || hash(databaseBytes) !== manifest.database.sha256) throw new Error('Backup database failed its hash check.');
@@ -215,7 +229,7 @@ export async function restoreDataBackupBundle({ bundlePath, targetDataDir } = {}
   if (isWithin(finalTarget, await fs.realpath(repositoryRoot)) || isWithin(finalTarget, bundleRoot)) throw new Error('Restore destination must be separate from the source checkout and backup folder.');
   try { await fs.lstat(finalTarget); throw new Error('Restore destination already exists; refusing to overwrite it.'); }
   catch (error) { if (error.code !== 'ENOENT') throw error; }
-  const manifest = await readDataBackupManifest(bundleRoot);
+  const manifest = await readBackup(bundleRoot,true,true);
   const stagingPath = path.join(parent, '.dwbot-restore-' + randomUUID());
   let databaseOpened;
   try {

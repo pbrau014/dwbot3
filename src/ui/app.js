@@ -11,13 +11,14 @@ import { renderAdminPythonLogCandidateReconciliation } from './admin-python-log-
 import { renderAdminManualClaimReview } from './admin-manual-claim-review-view.js';
 import { renderAdminAppealCases } from './admin-appeal-cases-view.js';
 import { adminCorrectionTargets, reviewedScoreMessage, showReviewedScoreAction } from './admin-correction-targets.js';
+import { installTournamentActivity } from './tournament-activity.js';
 import { renderAdminSubmissionSearch } from './admin-submission-search-view.js';
 import { renderAdminPersistenceHealth } from './admin-health-view.js';
 import { renderAdminParticipantActionHistory } from './admin-participant-action-history-view.js';
 import { renderAdminOperationRelayHealth } from './admin-operation-relay-health-view.js';
 import { renderAdminAuditHistory, renderAdminRecentLogs } from './admin-audit-history-view.js';
 import { renderPublicationRefreshPreview, renderPublicProjectionPreview } from './admin-publication-refresh-view.js';
-import { publicationTargetStatus, renderAdminPublicationTargets } from './admin-publication-targets-view.js';
+import { publicationTargetStatus, renderAdminPublicationTargets, renderPublicationRecovery } from './admin-publication-targets-view.js';
 import { listReplayFilesFromDirectory, listReplayFilesFromFileList } from './replay-folder-picker.js';
 import {
   collectQuestionnaireBundleAnswers,
@@ -523,23 +524,43 @@ function clearPublicationPreview() {
   byId('publication-refresh-confirm').checked = false;
   updatePublicationRefreshControls();
 }
+let publicationLoad=0;
 async function loadPublicationTargets() {
+  const revision=++publicationLoad;
   const eventId = byId('publication-event').value;
+  const current=()=>publicationLoad===revision && byId('publication-event').value===eventId;
   const targetList = byId('publication-target-list');
   targetList.replaceChildren();
+  const recovery=byId('publication-recovery');
+  recovery.hidden=true;
+  recovery.replaceChildren();
+  byId('refresh-publication-targets').disabled = !sessionToken;
   if (!eventId) { statusText('publication-targets-status', 'Choose an event first.', 'error'); return; }
   statusText('publication-targets-status', 'Loading configured publication destinations…');
   byId('refresh-publication-targets').disabled = true;
   try {
-    const payload = await requestJson('/api/events/' + encodeURIComponent(eventId) + '/publication-targets');
+    const base='/api/events/'+encodeURIComponent(eventId);
+    const payload = await requestJson(base+'/publication-targets');
+    if (!current()) return;
     const count = renderAdminPublicationTargets(targetList, payload);
     statusText('publication-targets-status', count ? 'Loaded ' + countLabel(count, 'active Discord destination') + '.' : 'No active Discord publication destinations are configured for this event. Held feed destinations are not displayed or used.');
     const hasEnabledDestination = payload.targets.some((item) => item?.destination === 'discord' && item.enabled === true);
     statusText('publication-status', publicationTargetStatus(payload), hasEnabledDestination ? 'success' : '');
+    try {
+      const status=await requestJson(base+'/publication-status');
+      if (!current() || status.eventId!==eventId) return;
+      const count=renderPublicationRecovery(recovery,status,body=>{
+        if (!current() || !sessionToken) throw Error('publication_scope_changed');
+        return requestJson(base+'/publication-reconciliation',{method:'POST',body:JSON.stringify(body)});
+      });
+      if (count) statusText('publication-status','Review Discord delivery history before sending another update.','error');
+    } catch {
+      if (current()) statusText('publication-targets-status','Destinations loaded. Refresh to check the latest delivery receipts.','error');
+    }
   } catch (error) {
-    statusText('publication-targets-status', userFacingError(error.message), 'error');
+    if (current()) statusText('publication-targets-status', userFacingError(error.message), 'error');
   } finally {
-    byId('refresh-publication-targets').disabled = !sessionToken;
+    if (revision===publicationLoad) byId('refresh-publication-targets').disabled = !sessionToken;
   }
 }
 function updateSubmitState() {
@@ -817,6 +838,7 @@ function labeledControl(id) {
 const adminGeneralPanel = byId('admin-panel-general');
 byId('admin-tab-general').textContent = 'Tournament Setup & Roster';
 byId('admin-tab-live').textContent = 'Live Tournament';
+const activityPanel=addAdminPanel('activity','Activity');
 const adminScoringPanel = addAdminPanel('scoring', 'Scoring & Pools');
 const adminEvidencePanel = addAdminPanel('evidence', 'Evidence & Corrections');
 const adminPublicationPanel = addAdminPanel('publication', 'Publication & Archives');
@@ -946,6 +968,66 @@ function renderSeparatedAdminGames(target, payload, eventId) {
 }
 let organizerEventScope=null;
 let publicationEventScope = '';
+const tournamentActivity=installTournamentActivity({
+  panel:activityPanel,live:byId('admin-panel-live'),requestJson,
+  eventId:()=>sessionToken?byId('admin-tournament-select').value:'',onPanel:setAdminPanel,
+  async openControl(item,id){
+    if(item.control==='roster'){setAdminPanel('roster');await showAdminRoster(id);return byId('roster-title');}
+    if(item.control==='reader'){setAdminPanel('direct-comms');await refreshDirectCommunicationControls();return directCommunicationRefresh;}
+    if(item.control==='discord'||item.control==='setup'){setAdminPanel('system');return byId('open-application-maintenance');}
+    if(item.control==='publication'){
+      const selected=byId('publication-event');
+      if (selected.value!==id) {
+        if (![...selected.options].some(o=>o.value===id) || !adminFormState.confirmDiscard(byId('publication-form')))return null;
+        selected.value=id;
+        selectPublicationScope(id);
+      }
+      setAdminPanel('publication');
+      await loadPublicationTargets();
+      if (selected.value!==id || byId('admin-tournament-select').value!==id) return null;
+      const panel=byId('publication-recovery');
+      if (item.outboxId) {
+        const hold=[...panel.children].find(c=>c.dataset.receipt===item.outboxId);
+        return hold?.querySelector('input')||hold||byId('refresh-publication-targets');
+      }
+      return item.code==='failed_publication'&&!panel.hidden?panel:byId('preview-publication-refresh');
+    }
+    if(item.control==='schedule'){setAdminPanel('general');return byId('admin-event-schedule-submit');}
+    setAdminPanel('live');
+    const game=byId('admin-game-choice');
+    if(item.gameId&&[...game.options].some(o=>o.value===item.gameId)){
+      game.value=item.gameId;game.dispatchEvent(new Event('change'));
+    }
+    if(item.control==='screenshots'){
+      await loadPendingScreenshotQueue();
+      return [...byId('admin-screenshot-review-list').children].find(c=>c.dataset.submissionId===item.submissionId&&c.dataset.kind===item.field)||
+        byId('load-pending-screenshots');
+    }
+    if(item.control==='claims'){
+      await loadPendingRewardClaims(id,item.claimId);
+      return [...byId('admin-reward-claim-review-list').children].find(c=>c.dataset?.claimId===item.claimId)||byId('load-pending-reward-claims');
+    }
+    if(item.control==='assignment'){
+      byId('admin-search-event').value=id;
+      byId('admin-search-query').value=item.name||'';
+      return byId('admin-search-query');
+    }
+    if(item.control==='evidence'&&item.submissionId){
+      byId('admin-submission-id').value=item.submissionId;
+      byId('admin-ocr-form').requestSubmit();
+      return byId('admin-submission-id');
+    }
+    const target=byId('event-list').querySelector('[data-event-games-list]');
+    if(!target||!adminFormState.confirmDiscard(target))return game;
+    const payload=await requestJson('/api/events/'+encodeURIComponent(id)+'/games');
+    if(id!==byId('admin-tournament-select').value||!target.isConnected)return null;
+    renderSeparatedAdminGames(target,payload,id);
+    const transition=[...target.querySelectorAll('[data-game-transition]')].find(n=>n.dataset.gameTransition===item.gameId);
+    const action=[...target.querySelectorAll('[data-round-action]')]
+      .find(n=>n.dataset.roundNumber===String(item.round)&&n.dataset.roundAction===item.control&&n.dataset.roundEvent===id);
+    return action||transition?.querySelector('input,textarea,button')||game;
+  }
+});
 function setAdminPanel(name) {
   const roster = name === 'roster';
   const nextTab=roster?null:byId('admin-tab-'+name);
@@ -964,6 +1046,7 @@ function setAdminPanel(name) {
   const url = new URL(location.href);
   url.searchParams.set('panel', name);
   history.replaceState(null, '', url);
+  if(name==='activity'||name==='live')void tournamentActivity.refresh();
 }
 let adminGameEventId = null;
 let adminSelectedGameId = '';
@@ -1187,6 +1270,7 @@ async function loadEvents({ quiet = false, background = false, eventScope = orga
   selector.disabled = !chosen;
   byId('open-admin-roster').disabled = !chosen;
   eventRows = chosen ? [chosen] : [];
+  tournamentActivity.select(chosen?.eventId||'');
   void refreshAdminGames(chosen);
   if ((chosen?.eventId || '') !== decisionEventId) void loadDecisions(chosen?.eventId || '');
   if ((background && unchanged) || (preserveOperations && chosen?.eventId===priorEvent?.eventId && chosen)) {
@@ -2416,7 +2500,8 @@ async function loadDiscordReplayReadiness({ verify = false } = {}) {
     const { watcherReadiness: watcher, watcherGuildConfigured, replayIntake: intake } = await requestJson(
       '/api/admin/post-match-replays?statusOnly=1' + (verify ? '&verifyIntake=1' : ''),
     );
-    const settings = { missing: 'missing', invalid: 'invalid or inaccessible', ready: 'ready' };
+    const settings = { missing: 'missing', invalid: 'invalid or inaccessible', ready: 'ready',
+      incompatible:'use the standalone ReplayShark CLI with battle-results support, then restart the organizer' };
     watchStatus.textContent = watcher.simulationMode ? 'Watcher commands are disabled in simulation.'
       : (watcher.ready ? (watcherGuildConfigured ? 'Watcher ready for /submit-replay and /match-status in the configured server.'
         : 'Watcher ready locally. Set DWBOT_DISCORD_GUILD_ID and restart to select the Discord server for watcher commands.')
@@ -2774,7 +2859,7 @@ async function loadPilotSetupPage() {
   const saved = document.createElement('section');
   saved.hidden = true;
   root.replaceChildren(saved, setup);
-  const openAdministration = async (eventId,title) => {
+  const openAdministration = async (eventId,title,panel='live') => {
     const previousScope = organizerEventScope;
     await openSavedTournament({
       eventId,
@@ -2782,7 +2867,7 @@ async function loadPilotSetupPage() {
       commit: () => {
         organizerEventScope=eventId;
         const url = new URL(location.href); url.searchParams.set('tournament',eventId); history.replaceState(null,'',url);
-        setAdminPanel('live');
+        setAdminPanel(panel);
         void showAdminRoster(eventId);
         byId('administrator-title').textContent=title+' administration';
         byId('event-form').hidden=false;
@@ -3663,6 +3748,7 @@ async function renderAdminScreenshotReviewControls(evidence) {
   const items = Array.isArray(evidence.participantScreenshots) ? evidence.participantScreenshots : [];
   for (const item of items) {
     const card = document.createElement('section'); card.className = 'screenshot-review-item';
+    card.dataset.submissionId=item.relatedSubmissionId||'';card.dataset.kind=item.screenshotKind;
     const heading = document.createElement('h4'); heading.textContent = `${item.screenshotKind.replaceAll('_', ' ')} · ${item.reviewState}`;
     const metadata = document.createElement('p'); metadata.textContent = `${item.eventCode || ''} · ${item.eventName || ''} · ${item.participantName || item.participantId || ''} · ${item.filename} · ${item.width} × ${item.height} px · ${item.byteLength} bytes · SHA-256 ${item.requestSha256} · received ${item.receivedAt}`;
     const previewStatus = document.createElement('p'); previewStatus.className = 'help'; previewStatus.textContent = 'Loading the stored original screenshot preview…';
@@ -3725,10 +3811,12 @@ function renderManualRewardClaimQueue(items) {
   });
 }
 
-async function loadPendingRewardClaims() {
+async function loadPendingRewardClaims(eventId='',claimId='') {
   const button = byId('load-pending-reward-claims'); if (button) button.disabled = true;
   statusText('reward-claim-queue-status','Loading private participant score claims…');
-  try { const queue = await requestJson('/api/participant-reward-claims'); const items = Array.isArray(queue.items)?queue.items:[];
+  try { const queue = await requestJson('/api/participant-reward-claims'+(eventId?'?eventId='+encodeURIComponent(eventId):''));
+    const items = Array.isArray(queue.items)?[...queue.items]:[];
+    if(claimId)items.sort((a,b)=>Number(b.claimId===claimId)-Number(a.claimId===claimId));
     renderManualRewardClaimQueue(items);
     const pending = items.filter(item=>item.reviewState==='pending_review').length;
     statusText('reward-claim-queue-status', pending ? countLabel(pending,'claim')+' awaiting review. Scoring fields can be accepted as audited corrections; Detailed Report metrics remain supplemental and never enter the score formula.' : 'No claims await review. New participant claims appear here after submission; reload to check again.','success');
@@ -3919,7 +4007,8 @@ function renderOrganizerLogReview(evidence) {
 
 function populateAdminCorrectionTargets(evidence) {
   const panel = byId('admin-correction-panel');
-  showReviewedScoreAction(evidence.submission,panel,{requestJson,sessionToken});
+  showReviewedScoreAction(evidence.submission,panel,{requestJson,sessionToken,
+    onChanged:()=>document.dispatchEvent(new CustomEvent('dwbot-activity-changed'))});
   const select = byId('admin-correction-target');
   select.replaceChildren(new Option('Choose a reconciled field', ''));
   for (const target of adminCorrectionTargets(evidence)) select.add(new Option(target.label, target.value));
@@ -4153,19 +4242,22 @@ byId('event-form').addEventListener('submit', async (event) => {
     statusText('event-form-status', userFacingError(error.message), 'error');
   } finally { byId('create-event').disabled = !sessionToken; }
 });
+function selectPublicationScope(eventId) {
+  publicationEventScope = eventId;
+  clearPublicationPreview();
+  signedViewerCompactText = ''; byId('signed-viewer-update-text').value = '';
+  statusText('signed-viewer-update-status', 'Select an active event to create a signed update.');
+  statusText('admin-reader-recovery-status', 'Select a tournament to retrieve signed recovery history.');
+  updateParticipantPackageControls();
+}
 byId('publication-event').addEventListener('change', event => {
   const field = event.currentTarget;
   if (field.value !== publicationEventScope && !adminFormState.confirmDiscard(byId('publication-form'))) {
     field.value = publicationEventScope;
     return;
   }
-  publicationEventScope = field.value;
-  clearPublicationPreview();
-  signedViewerCompactText = ''; byId('signed-viewer-update-text').value = '';
-  statusText('signed-viewer-update-status', 'Select an active event to create a signed update.');
-  statusText('admin-reader-recovery-status', 'Select a tournament to retrieve signed recovery history.');
+  selectPublicationScope(field.value);
   void loadPublicationTargets();
-  updateParticipantPackageControls();
 });
 byId('download-participant-viewer-package').addEventListener('click', downloadParticipantViewerPackage);
 byId('export-participant-roster').addEventListener('click', () => { void saveParticipantRosterExport(); });
@@ -4381,7 +4473,14 @@ byId('administrator-view').addEventListener('click',async event=>{
   else if(loadCoefficients){const target=loadCoefficients.parentElement.querySelector('[data-scoring-coefficients-for]');if(!adminFormState.confirmDiscard(target))return;const eventId=loadCoefficients.dataset.scoringCoefficientEvent;const round=loadCoefficients.dataset.scoringCoefficientRound;const payload=await requestJson('/api/events/'+encodeURIComponent(eventId)+'/rounds/'+encodeURIComponent(round)+'/scoring-coefficients');if(!target.isConnected)return;payload.eventId=eventId;payload.roundNumber=Number(round);adminFormState.clean(target);renderScoringCoefficientControls(target,payload);}
   else if(adjustCoefficient){const form=adjustCoefficient.closest('form[data-scoring-coefficient-round]');const input=form?.elements.namedItem(adjustCoefficient.dataset.coefficientGroup+'__'+adjustCoefficient.dataset.coefficientKey);if(input){adminFormState.remember(input);input.value=String(Math.max(Number(input.min),Math.min(Number(input.max),Math.round((Number(input.value)+Number(adjustCoefficient.dataset.coefficientDirection)*0.1)*10)/10)));invalidateScorePreview(form);}}
   else if(resetCoefficients){const form=resetCoefficients.closest('form[data-scoring-coefficient-round]');for(const input of form?.querySelectorAll('input[type="number"]')||[]){if(!input.name.endsWith('__pool')){adminFormState.remember(input);input.value='1';}}invalidateScorePreview(form,'All adjustable coefficients are reset to the neutral value 1.0. The base award pool is unchanged. Preview before saving.');}
-  else if(previewCoefficients){const form=previewCoefficients.closest('form[data-scoring-coefficient-round]');invalidateScorePreview(form,'Preparing impact preview…');for(const field of form.querySelectorAll('input[type="number"]'))if(!field.reportValidity())return;const fingerprint=scorePreviewFingerprint(form);const values=new FormData(form);const settings={},classWeights={};for(const [key,value] of values.entries()){if(key.startsWith('setting__'))settings[key.slice(9)]=Number(value);if(key.startsWith('classWeight__'))classWeights[key.slice(13)]=Number(value);}const result=await requestJson('/api/events/'+encodeURIComponent(form.dataset.scoringCoefficientEvent)+'/rounds/'+encodeURIComponent(form.dataset.scoringCoefficientRound)+'/scoring-coefficients/preview',{method:'POST',body:JSON.stringify({settings,classWeights,expectedVersion:Number(form.dataset.scoringCoefficientVersion)})});if(!form.isConnected||!sessionToken)return;if(fingerprint!==scorePreviewFingerprint(form)){invalidateScorePreview(form);return;}const impact=form.querySelector('[data-scoring-coefficient-impact]');impact.replaceChildren();if(!result.ready){form.dataset.scoringCoefficientPreviewToken='';form.querySelector('button[type="submit"]').disabled=true;form.querySelector('[role="status"]').textContent='Preview is blocked: '+result.blockers.map(item=>item.code.replaceAll('_',' ')).join('; ');}else{form.dataset.scoringCoefficientPreviewToken=result.previewToken;form.dataset.reviewedScoreFingerprint=fingerprint;const list=document.createElement('ul');for(const item of result.impact){const row=document.createElement('li');row.textContent=item.participantId+': '+String(item.priorScore)+' → '+String(item.proposedScore)+' (change '+String(item.delta)+')';list.append(row);}impact.append(list);form.querySelector('button[type="submit"]').disabled=false;form.querySelector('[role="status"]').textContent='Impact preview is current. Saving records an audited profile version; updated scores still need round recalculation and separate publication.';}}
+  else if(previewCoefficients){const form=previewCoefficients.closest('form[data-scoring-coefficient-round]');invalidateScorePreview(form,'Preparing impact preview…');for(const field of form.querySelectorAll('input[type="number"]'))if(!field.reportValidity())return;const fingerprint=scorePreviewFingerprint(form);const values=new FormData(form);const settings={},classWeights={};for(const [key,value] of values.entries()){if(key.startsWith('setting__'))settings[key.slice(9)]=Number(value);if(key.startsWith('classWeight__'))classWeights[key.slice(13)]=Number(value);}const result=await requestJson('/api/events/'+encodeURIComponent(form.dataset.scoringCoefficientEvent)+'/rounds/'+encodeURIComponent(form.dataset.scoringCoefficientRound)+'/scoring-coefficients/preview',{method:'POST',body:JSON.stringify({settings,classWeights,expectedVersion:Number(form.dataset.scoringCoefficientVersion)})});if(!form.isConnected||!sessionToken)return;if(fingerprint!==scorePreviewFingerprint(form)){invalidateScorePreview(form);return;}const impact=form.querySelector('[data-scoring-coefficient-impact]');impact.replaceChildren();if(!result.ready){form.dataset.scoringCoefficientPreviewToken='';form.querySelector('button[type="submit"]').disabled=true;form.querySelector('[role="status"]').textContent='Preview is blocked: '+result.blockers.map(item=>item.code.replaceAll('_',' ')).join('; ');}else{form.dataset.scoringCoefficientPreviewToken=result.previewToken;form.dataset.reviewedScoreFingerprint=fingerprint;const list=document.createElement('ul');if(result.preplay) {
+    for(const [before,after] of [[result.priorSettings,result.settings],[result.priorClassWeights,result.classWeights]]){
+      for(const [key,value] of Object.entries(after))if(before[key]!==value){
+        const row=document.createElement('li');row.textContent=key+' · '+before[key]+' → '+value;list.append(row);
+      }
+    }
+  }
+  for(const item of result.impact){const row=document.createElement('li');row.textContent=item.participantId+': '+String(item.priorScore)+' → '+String(item.proposedScore)+' (change '+String(item.delta)+')';list.append(row);}impact.append(list);form.querySelector('button[type="submit"]').disabled=false;form.querySelector('[role="status"]').textContent=result.preplay?'No match has been played. These settings will apply when scoring begins.':'Preview is current. After saving, recalculate and publish the updated scores.';}}
   else{const endpoint='/api/events/'+encodeURIComponent(action.dataset.roundEvent)+'/rounds/'+action.dataset.roundNumber;const status=action.parentElement.querySelector('[role="status"]');
    if(action.dataset.roundAction==='readiness'){const value=await requestJson(endpoint+'/scoring-readiness');status.textContent=!value.cohort.complete?'Round cohort is incomplete: '+value.cohort.blockers.map(item=>item.code.replaceAll('_',' ')).join('; '):value.authoritativeScoreAvailable?'Current authoritative scores are already saved for '+value.storedParticipantCount+' of '+value.participantCount+' participants. Last calculated '+value.scoreCalculatedAt+'.':value.calculationReady?'Inputs are ready; no current authoritative score is saved for this exact evidence. Choose Calculate and save to store scores.':'Assignments exist, but scoring is blocked: '+value.calculationBlockers.map(item=>item.code.replaceAll('_',' ')).join('; ');}
    else{const preview=await requestJson(endpoint+'/scoring-preview',{method:'POST',body:'{}'});if(!preview.ready){status.textContent='Round is not ready: '+preview.blockers.map(item=>item.code.replaceAll('_',' ')).join('; ');return;}const value=await requestJson(endpoint+'/calculate',{method:'POST',body:'{}'});status.textContent=value.stored?'Confirmed scores saved for '+countLabel(value.results.length,'participant')+'. Refresh tournament information to publish the updated standings.':'Round is not ready: '+value.blockers.map(item=>item.code.replaceAll('_',' ')).join('; ');}
@@ -4452,7 +4551,32 @@ byId('administrator-view').addEventListener('submit',async event=>{
    return;
  }
  const policyForm=event.target.closest('form[data-occurrence-evidence-policy]');
- if(policyForm){event.preventDefault();const button=policyForm.querySelector('button[type="submit"]');const status=policyForm.querySelector('[role="status"]');button.disabled=true;try{const values=new FormData(policyForm);const items=['personal_score','team_score','detailed_report','credits_xp','replay','python_log'].map(id=>({id,status:String(values.get(id))}));const reason=String(values.get('reason')||'').trim();if(!reason)throw new Error();const result=await requestJson('/api/games/'+encodeURIComponent(policyForm.dataset.occurrenceEvidencePolicy)+'/evidence-policy',{method:'POST',body:JSON.stringify({items,reason})});status.textContent=result.reused?'Occurrence evidence policy v'+result.policyVersion+' was already saved; no new version or audit was created.':'Occurrence evidence policy v'+result.policyVersion+' saved and audited. Participants must refresh the event view to see its requirements.';button.textContent='Save occurrence policy v'+(result.policyVersion+1);adminFormState.clean(policyForm);}catch{status.textContent='Policy was not saved. Check all six choices, the reason, the confirmed configuration and whether the occurrence is still editable.';}finally{button.disabled=false;}return;}
+ if(policyForm){
+   event.preventDefault();
+   const button=policyForm.querySelector('button[type="submit"]');
+   const status=policyForm.querySelector('[role="status"]');
+   button.disabled=true;
+   try {
+     const values=new FormData(policyForm);
+     const items=['personal_score','team_score','detailed_report','credits_xp','replay','python_log']
+       .map(id=>({id,status:String(values.get(id))}));
+     const reason=String(values.get('reason')||'').trim();
+     const expectedVersion=Number(policyForm.dataset.expectedVersion);
+     if(!reason)throw new Error();
+     const result=await requestJson('/api/games/'+encodeURIComponent(policyForm.dataset.occurrenceEvidencePolicy)+'/evidence-policy',
+       {method:'POST',body:JSON.stringify({items,reason,expectedVersion})});
+     status.textContent=result.reused?'Evidence policy v'+result.policyVersion+' was already saved.':
+       'Evidence policy v'+result.policyVersion+' saved and audited. Participants must refresh the event view to see its requirements.';
+     policyForm.dataset.expectedVersion=String(result.policyVersion);
+     button.textContent='Save occurrence policy v'+(result.policyVersion+1);
+     adminFormState.clean(policyForm);
+   }catch(error){
+     status.textContent=error.message==='settings_locked'?'Settings locked. The saved requirements still apply.':
+       error.message==='settings_changed'?'Another organizer changed the policy. Reload it before making changes.':
+       'Policy was not saved. Check the six choices, reason and tournament settings.';
+   }finally{button.disabled=false;}
+   return;
+ }
  const form=event.target.closest('form[data-scoring-time-game]');if(!form)return;event.preventDefault();
  const button=form.querySelector('button[type="submit"]');const status=form.querySelector('[role="status"]');button.disabled=true;
  try{const values=new FormData(form);const input={participantId:form.dataset.scoringTimeParticipant,metricCode:form.dataset.scoringTimeMetric,value:Number(values.get('value')),reason:String(values.get('reason')||'').trim(),sourceReference:String(values.get('sourceReference')||'').trim()};const fingerprint=JSON.stringify(input);if(!form.dataset.scoringTimeIdempotencyKey||form.dataset.scoringTimeRequestFingerprint!==fingerprint)form.dataset.scoringTimeIdempotencyKey=crypto.randomUUID();form.dataset.scoringTimeRequestFingerprint=fingerprint;const value=await requestJson('/api/games/'+encodeURIComponent(form.dataset.scoringTimeGame)+'/scoring-time',{method:'POST',body:JSON.stringify({...input,idempotencyKey:form.dataset.scoringTimeIdempotencyKey})});adminFormState.clean(form);status.textContent=value.reused?'This timing entry was already saved; the earlier result was returned.':'Saved '+value.value+' seconds. The input was attributed to this participant, game and administrator; any earlier value remains in history.';if(!value.reused){form.dataset.scoringTimeIdempotencyKey='';form.dataset.scoringTimeRequestFingerprint='';}}

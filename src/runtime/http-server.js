@@ -1,4 +1,5 @@
 import { createPilotSetupService } from '../application/pilot-setup.js';
+import { scheduleDeadlines } from '../domain/settings-deadline.js';
 import { recordActiveLoopbackPort } from '../participant-viewer/stable-origin-port.js';
 import { createEvidenceRetentionService } from '../application/evidence-retention.js';
 import { createCorrectionService } from '../application/corrections.js';
@@ -54,6 +55,7 @@ import { createPublicTournamentProjectionService } from '../application/public-t
 import { createParticipantReadOnlyGateway } from '../application/participant-read-only-gateway.js';
 import { createDirectReplayIntake, createParticipantReplayDelivery, createReplayEvidenceAuthorizer } from '../application/participant-replay-delivery.js';
 import { createReaderMessages } from '../application/reader-messages.js';
+import { createReaderMatchReports } from '../application/reader-match-reports.js';
 import { createReaderMetricOperations } from '../application/participant-tournament-chat.js';
 import { createParticipantLogScoreIntake } from '../application/participant-log-score-intake.js';
 import { startParticipantReadOnlyGatewayServer } from './participant-read-only-gateway-server.js';
@@ -80,6 +82,9 @@ import { createRuntimeStore } from '../persistence/runtime-store.js';
 import { createTournamentGovernance } from '../application/tournament-governance.js';
 import { createPublishedFixtureService } from '../application/published-fixture-service.js';
 import { createTournamentCompletion } from '../application/tournament-completion.js';
+import { createTournamentActivity } from '../application/tournament-activity.js';
+import { openReplayArchive } from './replay-archive.js';
+import { readReplayDispute, requestDisputeEvidence } from '../application/replay-disputes.js';
 import { createPilotStarterPreparation } from '../application/pilot-starter-preparation.js';
 import { createOrganizerSetupReadinessService } from '../application/organizer-setup-readiness.js';
 import { createOrganizerSetupPrerequisitesProvider } from '../application/organizer-setup-prerequisites.js';
@@ -115,10 +120,12 @@ const STATIC_ASSETS = new Map([
   ['/assets/organizer-panel-state.js', { file: '../ui/organizer-panel-state.js', contentType: 'text/javascript; charset=utf-8' }],
   ['/domain/tournament-questionnaire-evaluator.js', { file: '../domain/tournament-questionnaire-evaluator.js', contentType: 'text/javascript; charset=utf-8' }],
   ['/domain/pilot-setup.js', { file: '../domain/pilot-setup.js', contentType: 'text/javascript; charset=utf-8' }],
+  ['/domain/settings-deadline.js', { file: '../domain/settings-deadline.js', contentType: 'text/javascript; charset=utf-8' }],
   ['/domain/four-night-beta.js', { file: '../domain/four-night-beta.js', contentType: 'text/javascript; charset=utf-8' }],
   ['/domain/participant-update-route-policy.js', { file: '../domain/participant-update-route-policy.js', contentType: 'text/javascript; charset=utf-8' }],
   ['/assets/admin-game-view.js', { file: '../ui/admin-game-view.js', contentType: 'text/javascript; charset=utf-8' }],
   ['/assets/admin-correction-targets.js', { file: '../ui/admin-correction-targets.js', contentType: 'text/javascript; charset=utf-8' }],
+  ['/assets/tournament-activity.js', { file: '../ui/tournament-activity.js', contentType: 'text/javascript; charset=utf-8' }],
   ['/assets/event-side-awards-controller.js', { file: '../ui/event-side-awards-controller.js', contentType: 'text/javascript; charset=utf-8' }],
   ['/assets/public-view-capabilities.js', { file: '../domain/public-view-capabilities.js', contentType: 'text/javascript; charset=utf-8' }],
   ['/domain/public-view-capabilities.js', { file: '../domain/public-view-capabilities.js', contentType: 'text/javascript; charset=utf-8' }],
@@ -570,6 +577,11 @@ export async function startLocalServer(options = {}) {
   const roundScoringPreview = createRoundScoringPreviewService({ eventGamesRepository: opened.repositories.eventGames, eventConfigurationsRepository: opened.repositories.eventConfigurations, eventScoringCoefficientsRepository: opened.repositories.eventScoringCoefficients });
   const roundScoringProfile = createRoundScoringProfileService({ eventGamesRepository: opened.repositories.eventGames, eventConfigurationsRepository: opened.repositories.eventConfigurations, eventScoringCoefficientsRepository: opened.repositories.eventScoringCoefficients });
   const roundScoringReadiness = createRoundScoringReadinessService({ eventGamesRepository: opened.repositories.eventGames, eventConfigurationsRepository: opened.repositories.eventConfigurations, eventScoringCoefficientsRepository: opened.repositories.eventScoringCoefficients, eventsRepository: opened.repositories.events, scoreResultsRepository: opened.repositories.scoreResults });
+  const tournamentActivity=createTournamentActivity({opened,readiness:roundScoringReadiness,connections:()=>({
+    readerEnabled:tunnelEnabled,discordEnabled,
+    reader:participantGatewayServer?.getStatus?.()?.routeState || (participantGatewayPublicUrl?'pending':'not_configured'),
+    discord:publicationRuntime?.discordGatewayStatus?.state || 'not_configured',
+  })});
   const tournamentPrizePoolSummary = createTournamentPrizePoolSummaryService({ eventGamesRepository: opened.repositories.eventGames, eventConfigurationsRepository: opened.repositories.eventConfigurations, eventScoringCoefficientsRepository: opened.repositories.eventScoringCoefficients });
   const tournamentPhasePoolProfile = createTournamentPhasePoolProfileService({ eventGamesRepository: opened.repositories.eventGames, eventConfigurationsRepository: opened.repositories.eventConfigurations, eventScoringCoefficientsRepository: opened.repositories.eventScoringCoefficients });
   const replaySubmissionService = createReplaySubmissionService({
@@ -817,6 +829,7 @@ export async function startLocalServer(options = {}) {
       return /^\d{17,20}$/.test(member?.discordUserId||'') && runtimeStore.publicHubChannels(eventId).length>0;
     },
     readerMessages: PARTICIPANT_LIVE_GATEWAY_ENABLED ? readerMessages : null,
+    readerReports: PARTICIPANT_LIVE_GATEWAY_ENABLED ? createReaderMatchReports(opened) : null,
     readerMetrics: PARTICIPANT_LIVE_GATEWAY_ENABLED ? createReaderMetricOperations({opened,correctionService:apiServices.corrections}) : null,
     acceptScreenshot: input => apiServices.screenshotEvidence.submit(input),
     readDiscordHistory: !discordEnabled ? null : async (eventId, eventCode) => {
@@ -926,6 +939,8 @@ export async function startLocalServer(options = {}) {
   if (!simulationMode && watcherReadiness.gameDirectoryState === 'ready') {
     const toolkit = watcherReadiness.ready ? options.postMatchToolkit ?? createToolkitResultsParser({
       executable, pythonExecutable: options.replayPythonExecutable ?? runtimeEnv.DWBOT_REPLAY_PYTHON_EXECUTABLE,
+      gameDataRoot:localReplayPaths.gameDataRoot,
+      requireLocalConstants:communication.active.mode==='offline' || runtimeEnv.DWBOT_REQUIRE_LOCAL_CONSTANTS==='1',
     }) : null;
     postMatchWatcher = createPostMatchWatcher({
       opened, gameDirectory, parser: options.postMatchReplayParser ?? replayParser,
@@ -1491,6 +1506,21 @@ export async function startLocalServer(options = {}) {
         } catch (error) { sendJson(response,error.status === 413 ? 413 : 409,{error:'Result action failed. Verify the replay, arena, decision and note.'}); }
         return;
       }
+      if (url.pathname === '/api/admin/open-replay-archive' && request.method === 'POST') {
+        const access=await resolveApiActor({options,request,expectedOrigin,sessionEstablished,sessionToken,
+          operation:'manage-post-match-replays',details:{}});
+        if(access.error||!await authorizeLocalAdministrator(access.actor)){
+          sendJson(response,403,{error:'not_authorized'});return;
+        }
+        try{
+          if(url.search||request.headers['content-type']?.split(';')[0].trim()!=='application/json'||
+            !hasOnlyKeys(await readJsonBody(request,128),[])){
+            sendJson(response,400,{error:'invalid_archive_request'});return;
+          }
+          sendJson(response,200,await openReplayArchive(opened.dataDir,options.openArchiveFolder));
+        }catch{sendJson(response,409,{error:'archive_unavailable'});}
+        return;
+      }
       if (url.pathname === '/api/admin/post-match-replays' && request.method === 'GET') {
         const statusOnly = url.searchParams.get('statusOnly') === '1';
         const access = await resolveApiActor({ options, request, expectedOrigin, sessionEstablished, sessionToken,
@@ -1970,10 +2000,16 @@ export async function startLocalServer(options = {}) {
         } catch { sendJson(response, 503, {error:'pilot_backup_pending'}); }
         return;
       }
-      if (['/api/setup/pilot','/api/setup/pilot/start','/api/setup/pilot/revise','/api/setup/pilot/new'].includes(url.pathname)) {
+      const rulebookMatch=/^\/api\/setup\/pilot\/rulebooks\/(pilot|season)$/.exec(url.pathname);
+      if (rulebookMatch || ['/api/setup/pilot','/api/setup/pilot/start','/api/setup/pilot/revise','/api/setup/pilot/new'].includes(url.pathname)) {
         const access = await resolveApiActor({ options, request, expectedOrigin, sessionEstablished, sessionToken,
           operation: 'manage-organizer-setup', details: {} });
         if (access.error) { sendJson(response, access.status, { error: access.error }); return; }
+        if(rulebookMatch) {
+          if(request.method!=='GET') { sendJson(response,405,{error:'method_not_allowed'});return; }
+          sendJson(response,200,pilotSetup.readRulebook(rulebookMatch[1]));
+          return;
+        }
         const createNext = url.pathname.endsWith('/new');
         const start = url.pathname.endsWith('/start');
         const revise = url.pathname.endsWith('/revise');
@@ -3357,7 +3393,7 @@ if (publicationTargetMatch && request.method === 'GET') {
             ?roundScoringProfile.preview({...body,eventId,roundNumber,actor:access.actor})
             :await opened.writeQueue.run(()=>roundScoringProfile.save({...body,eventId,roundNumber,actor:access.actor}));
           sendJson(response,action==='save'?201:200,result);
-        }catch(error){sendJson(response,409,{error:error?.code==='scoring_profile_preview_required'?'scoring_profile_preview_required':'scoring_coefficient_operation_rejected'});}
+        }catch(error){sendJson(response,409,{error:['settings_locked','scoring_profile_preview_required'].includes(error?.code)?error.code:'scoring_coefficient_operation_rejected'});}
         return;
       }
       const roundReadinessMatch=/^\/api\/events\/([A-Za-z0-9_-]{1,80})\/rounds\/([1-9][0-9]{0,5})\/scoring-readiness$/.exec(url.pathname);
@@ -3463,6 +3499,23 @@ if (publicationTargetMatch && request.method === 'GET') {
         } catch(error) {sendJson(response,error.status||500,{error:error.status===409?error.message:'fixture_request_failed'});}
         return;
       }
+      const activityRoute = /^\/api\/events\/([A-Za-z0-9_-]{1,80})\/activity$/.exec(url.pathname);
+      if (activityRoute && ['GET','POST'].includes(request.method)) {
+        const eventId=activityRoute[1];
+        const access=await resolveApiActor({options,request,expectedOrigin,sessionEstablished,sessionToken,
+          operation:'manage-event-configuration',details:{eventId}});
+        if(access.error||access.actor?.role!=='administrator'){
+          sendJson(response,access.status||403,{error:'not_authorized'});return;
+        }
+        if(url.search || (request.method==='POST' && request.headers['content-type']?.split(';')[0].trim()!=='application/json')){
+          sendJson(response,400,{error:'invalid_evening_action'});return;
+        }
+        try{
+          const body=request.method==='POST'?await readJsonBody(request,2048):undefined;
+          sendJson(response,200,await tournamentActivity.execute({eventId,actor:access.actor,body}));
+        }catch(error){sendJson(response,error.status||500,{error:error.status?error.code:'activity_unavailable'});}
+        return;
+      }
       const completionRoute = /^\/api\/events\/([A-Za-z0-9_-]{1,80})\/completion$/.exec(url.pathname);
       if (completionRoute && ['GET','POST'].includes(request.method)) {
         const eventId = completionRoute[1];
@@ -3564,13 +3617,19 @@ if (publicationTargetMatch && request.method === 'GET') {
         const access=await resolveApiActor({options,request,expectedOrigin,sessionEstablished,sessionToken,operation:'manage-event-games',details:{}});
         if(access.error){sendJson(response,access.status,{error:access.error});return;}
         if(request.method==='GET'){
-          sendJson(response,200,{games:opened.repositories.eventGames.list({eventId:eventGamesMatch[1]})});return;
+          const games=opened.repositories.eventGames.list({eventId:eventGamesMatch[1]});
+          const timezone=opened.repositories.events.getEventDetails({eventId:eventGamesMatch[1]})?.event?.timezone;
+          const {tournament,forGame}=scheduleDeadlines(games,undefined,timezone);
+          sendJson(response,200,{tournament,games:games.map(game=>({...game,...forGame(game)}))});return;
         }
         if(String(request.headers['content-type']||'').split(';')[0].trim().toLowerCase()!=='application/json'){sendJson(response,415,{error:'unsupported_content_type'});return;}
         try {
           const body=await readJsonBody(request,8192);
-          const keys=reviseNightMatch?['startsAt','operation']:gameEvidencePolicyMatch?['items','reason']:eventGamesMatch?['configurationId','roundNumber','gameNumber','scoreKind','startsAt','endsAt','mapName','battleMode','reason']:gameStatusMatch?['nextStatus','reason']:['gameId','evidenceReference'];
+          const keys=reviseNightMatch?['startsAt','operation','expectedStartsAt']:gameEvidencePolicyMatch?['items','reason','expectedVersion']:eventGamesMatch?['configurationId','roundNumber','gameNumber','scoreKind','startsAt','endsAt','mapName','battleMode','reason']:gameStatusMatch?['nextStatus','reason']:['gameId','evidenceReference'];
           if(!hasOnlyKeys(body,keys)){sendJson(response,400,{error:'invalid_event_game_request'});return;}
+          if(gameEvidencePolicyMatch && (!Number.isSafeInteger(body.expectedVersion)||body.expectedVersion<0)) {
+            sendJson(response,409,{error:'settings_changed'});return;
+          }
           const result=await opened.writeQueue.run(()=>eventGamesMatch
             ? opened.repositories.eventGames.create({...body,eventId:eventGamesMatch[1],actor:access.actor})
             : gameEvidencePolicyMatch?opened.repositories.eventGames.setOccurrenceEvidencePolicy({...body,gameId:gameEvidencePolicyMatch[1],actor:access.actor})
@@ -3578,7 +3637,7 @@ if (publicationTargetMatch && request.method === 'GET') {
             : gameStatusMatch?opened.repositories.eventGames.transition({...body,gameId:gameStatusMatch[1],actor:access.actor})
             : opened.repositories.eventGames.assign({...body,submissionId:gameAssignmentMatch[1],actor:access.actor}));
           sendJson(response,eventGamesMatch?201:200,result);
-        }catch{sendJson(response,409,{error:'event_game_operation_rejected'});}
+        }catch(error){sendJson(response,409,{error:['settings_locked','settings_changed'].includes(error?.code)?error.code:'event_game_operation_rejected'});}
         return;
       }
       const eventConfigMatch = /^\/api\/events\/([A-Za-z0-9_-]{1,80})\/configuration$/.exec(url.pathname);
@@ -3605,7 +3664,7 @@ if (publicationTargetMatch && request.method === 'GET') {
             return opened.repositories.eventConfigurations.activate({ eventId, confirmationId: body.confirmationId, artifacts: body.artifacts, reason: body.reason, actor: access.actor });
           });
           sendJson(response, 201, { configurationId: result.event_configuration_id, version: result.configuration_version, sha256: result.configuration_sha256 });
-        } catch (error) { sendJson(response, 409, { error: error.code === 'event_configuration_confirmation_not_current' ? error.code : 'event_configuration_activation_rejected' }); }
+        } catch (error) { sendJson(response, 409, { error: ['settings_locked','event_configuration_confirmation_not_current'].includes(error.code) ? error.code : 'event_configuration_activation_rejected' }); }
         return;
       }
       if (url.pathname === '/api/scoring/preview' && request.method === 'POST') {
@@ -3954,7 +4013,7 @@ if (publicationTargetMatch && request.method === 'GET') {
       }
 
       const reviewMatch = /^\/api\/submissions\/([A-Za-z0-9_-]{1,100})\/reviewed-score$/.exec(url.pathname);
-      if (reviewMatch && request.method === 'POST') {
+      if (reviewMatch && ['GET','POST'].includes(request.method)) {
         const submissionId = reviewMatch[1];
         const access = await resolveApiActor({options,request,expectedOrigin,sessionEstablished,sessionToken,
           operation:'reconcile-python-log-candidate',details:{submissionId}});
@@ -3962,17 +4021,24 @@ if (publicationTargetMatch && request.method === 'GET') {
           sendJson(response,403,{error:'not_authorized'});return;
         }
         try {
-          if(request.headers['content-type']?.split(';')[0].trim()!=='application/json' || url.search){
+          if(request.method==='GET' && !url.search){
+            const dispute=await opened.writeQueue.run(()=>readReplayDispute(opened,submissionId));
+            sendJson(response,200,{dispute});return;
+          }
+          if(request.method!=='POST'||request.headers['content-type']?.split(';')[0].trim()!=='application/json' || url.search){
             sendJson(response,415,{error:'review_json_required'});return;
           }
           const body=await readJsonBody(request,16384);
-          if(!hasOnlyKeys(body,['confirmed','originalId','reviewedIds']) || body.confirmed!==true ||
+          if(body?.action==='request_screenshot'){
+            sendJson(response,200,await requestDisputeEvidence(opened,submissionId,access.actor,body));return;
+          }
+          if(!hasOnlyKeys(body,['confirmed','originalId','reviewedIds','decision']) || body.confirmed!==true ||
             ('reviewedIds' in body && (!body.originalId || !Array.isArray(body.reviewedIds) ||
              body.reviewedIds.some(id=>typeof id!=='string'||!/^[A-Za-z0-9_-]{1,100}$/.test(id)))) ||
             ('originalId' in body && (typeof body.originalId!=='string'||!/^[A-Za-z0-9_-]{1,100}$/.test(body.originalId)))) {
             sendJson(response,400,{error:'invalid_review'});return;
           }
-          sendJson(response,200,await roundCalculation.refreshReviewed({submissionId,actor:access.actor,originalId:body.originalId,reviewedIds:body.reviewedIds}));
+          sendJson(response,200,await roundCalculation.refreshReviewed({submissionId,actor:access.actor,originalId:body.originalId,reviewedIds:body.reviewedIds,decision:body.decision}));
         } catch {sendJson(response,409,{error:'review_unavailable'});}
         return;
       }

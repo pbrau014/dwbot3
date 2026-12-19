@@ -46,13 +46,17 @@ const reviewBrowser=process.env.DWBOT_TEST_BROWSER || [
   'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
 ].find(existsSync);
 
-test('organizer browser confirms one of multiple originals through the local review endpoint',
+for(const typed of [false,true])test('organizer browser confirms one of multiple originals through the local review endpoint'+(typed?' and corrects a disputed field':''),
   {skip:reviewBrowser?false:'Set DWBOT_TEST_BROWSER to run Chromium'},async()=>withSetup(async({opened,dataDir})=>{
   const metadata={automatic_acceptance_assessment:{reason_code:'same_battle_conflict',
-    conflict:{fields:['damage'],submissionIds:['first','second']}}};
+    conflict:{fields:['damage'],submissionIds:['first','second'],...(typed?{replayRunId:'disputed-run'}:{})}}};
   for(const id of ['first','second','incoming']){
     opened.db.prepare("INSERT INTO submissions(submission_id,event_id,participant_id,idempotency_key,status,received_at,event_metadata_json) VALUES(?,'e1','p1',?,?,?,?)")
       .run(id,id,id==='incoming'?'review_required':'completed',new Date().toISOString(),JSON.stringify(id==='incoming'?metadata:{}));
+  }
+  if(typed){
+    opened.db.prepare("INSERT INTO reconciled_records(record_id,submission_id,record_schema_version,status,selected_at,reconciliation_method,reconciliation_version) VALUES('old','second','v1','complete',?,'synthetic','v1')").run(new Date().toISOString());
+    opened.db.exec("INSERT INTO reconciled_fields(record_id,field_name,selected_value_json,review_state) VALUES('old','damage','700','populated')");
   }
   const app=await startLocalServer({opened,dataDir,resolveLocalActor:async()=>({identity:'windows:'+os.userInfo().username,role:'administrator'})});
   const headers={origin:app.origin,'content-type':'application/json'};
@@ -65,7 +69,21 @@ test('organizer browser confirms one of multiple originals through the local rev
           import {showReviewedScoreAction} from '/assets/admin-correction-targets.js';
           const requestJson=async(url,options)=>{const r=await fetch(url,options);if(!r.ok)throw Error();return r.json()};
           const evidence=await requestJson('/api/submissions/incoming/evidence');
-          showReviewedScoreAction(evidence.submission,document.querySelector('#panel'),{sessionToken:true,requestJson});
+          await showReviewedScoreAction(evidence.submission,document.querySelector('#panel'),{sessionToken:true,requestJson});
+          if(${typed}){
+            const target=document.querySelector('select');
+            target.value='second';target.dispatchEvent(new Event('change'));
+            const choice=document.querySelector('[aria-label="Decision for damage"]');
+            choice.value='correct';choice.dispatchEvent(new Event('change'));
+            const value=document.querySelector('[aria-label="Corrected damage"]');
+            if(value.value!=='700'||value.type!=='number')throw Error();
+            value.value='0';
+            const form=document.querySelector('form');
+            if(form.checkValidity())throw Error();
+            form.querySelector('input[type="text"]').value='Zero confirmed by organizer';
+            window.confirm=()=>true;form.requestSubmit();
+            document.body.dataset.clicked='yes';
+          }else{
           const select=document.querySelector('select'),button=document.querySelector('button');
           if(!button.disabled)throw Error();
           select.value='second';select.dispatchEvent(new Event('change'));
@@ -73,6 +91,7 @@ test('organizer browser confirms one of multiple originals through the local rev
           window.confirm=()=>true;button.click();
           if(!select.disabled||!button.disabled)throw Error();
           document.body.dataset.clicked='yes';
+          }
         </script>`);return;
       }
       if(!['/assets/admin-correction-targets.js','/api/submissions/incoming/evidence','/api/submissions/incoming/reviewed-score'].includes(req.url)){
@@ -94,9 +113,14 @@ test('organizer browser confirms one of multiple originals through the local rev
       '--no-first-run','--disable-sync','--disable-gpu','--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1',
       '--user-data-dir='+path.join(dataDir,'review-browser'),'--virtual-time-budget=5000','--dump-dom',
       'http://127.0.0.1:'+proxy.address().port+'/'],{windowsHide:true,timeout:30000});
-    assert.deepEqual(calls,[{confirmed:true,originalId:'second',reviewedIds:['first','second']}]);
+    if(typed){
+      assert.equal(calls.length,1,stdout.slice(0,700));
+      assert.match(calls[0].decision.revision,/^[0-9a-f]{64}$/);
+      assert.deepEqual(calls[0].decision.choices,[{field:'damage',action:'correct',value:0}]);
+      assert.equal(opened.db.prepare("SELECT corrected_value_json FROM human_corrections WHERE record_id='old'").get().corrected_value_json,'0');
+    }else assert.deepEqual(calls,[{confirmed:true,originalId:'second',reviewedIds:['first','second']}]);
     assert.match(stdout,/data-clicked="yes"/);
-    assert.match(stdout,/Original retained. Assign the retained submission/);
+    assert.match(stdout,typed?/Decision recorded. Assign the retained submission/:/Original retained. Assign the retained submission/);
     assert.deepEqual(opened.db.prepare("SELECT submission_id FROM submissions WHERE status='completed'").all().map(row=>row.submission_id),['second']);
   }finally{proxy.close();await app.close();}
 }));
@@ -1192,7 +1216,7 @@ for (const scenario of [
         assert.equal(result.acceptanceReasonCode,scenario.reason);
         if (scenario.reason==='same_battle_conflict') {
           const saved=JSON.parse(db.prepare('SELECT event_metadata_json FROM submissions WHERE submission_id=?').get(submissionId).event_metadata_json);
-          assert.deepEqual(saved.automatic_acceptance_assessment.conflict,{fields:['damage'],submissionIds:['prior-result']});
+          assert.deepEqual(saved.automatic_acceptance_assessment.conflict,{fields:['damage'],submissionIds:['prior-result'],replayRunId:runId,gameId:'occurrence-match'});
           assert.equal(db.prepare("SELECT status FROM submissions WHERE submission_id='prior-result'").get().status,'completed');
         }
         const persisted=db.prepare('SELECT status,event_metadata_json FROM submissions WHERE submission_id=?').get(submissionId);

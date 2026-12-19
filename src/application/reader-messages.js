@@ -9,6 +9,7 @@ function clean(value) {
   return value.trim();
 }
 
+import { participantEvidenceRequests } from './replay-disputes.js';
 export function createReaderMessages(opened, discordFor = () => null) {
   const {db,writeQueue}=opened;
   const appeal=createReaderAppeal(opened);
@@ -47,7 +48,8 @@ export function createReaderMessages(opened, discordFor = () => null) {
         FROM participant_appeal_cases WHERE event_id=? AND participant_id=? AND rowid < ? ORDER BY rowid DESC LIMIT 21`)
         .all(eventId,participantId,cursor[1]);
       const next=[messages.length>50?messages[49].id:0,appeals.length>20?appeals[19].position:0];
-      return {...(discordFor(eventId,participantId)?{discordChat:true}:{}),messages:messages.slice(0,50),appeals:appeals.slice(0,20).map(({position,...row})=>row),
+      const requests=body.before ? [] : participantEvidenceRequests(opened,eventId,participantId);
+      return {...(requests.length?{requests}:{}),...(discordFor(eventId,participantId)?{discordChat:true}:{}),messages:messages.slice(0,50),appeals:appeals.slice(0,20).map(({position,...row})=>row),
         ...(next.some(Boolean)?{before:next}:{})};
     }
     const {kind,retryKey,reference}=body;

@@ -4,11 +4,11 @@ export function createRoundScoringReadinessService({eventGamesRepository,eventCo
  if(typeof eventGamesRepository?.getRoundEvidence!=='function') throw new Error('Round evidence repository is required.');
  if(typeof scoreResultsRepository?.getRoundCalculationStatus!=='function') throw new Error('Round score status repository is required.');
  const preview=createRoundScoringPreviewService({eventGamesRepository,eventConfigurationsRepository,eventScoringCoefficientsRepository});
- function get({eventId,roundNumber,actor}) {
+ function get({eventId,roundNumber,actor,insideTransaction=false}) {
   if(actor?.role!=='administrator') throw new Error('Round scoring readiness requires an administrator.');
-  const evidence=eventGamesRepository.getRoundEvidence({eventId,roundNumber});
+  const evidence=eventGamesRepository.getRoundEvidence({eventId,roundNumber,...(insideTransaction?{insideTransaction}: {})});
   const cohort=assessRoundCohort(evidence);
-  const scoring=cohort.complete?preview.previewConfirmed({eventId,roundNumber,actor}):null;
+  const scoring=cohort.complete?preview.previewConfirmed({eventId,roundNumber,actor,insideTransaction}):null;
   const blockers=[...(scoring?.blockers||cohort.blockers)];
   let scoreStatus=null;
   if(scoring?.ready===true){

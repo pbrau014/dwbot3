@@ -25,19 +25,37 @@ export function renderAdminGames(target,{games=[]}={},eventId){
     transition.append(label, submit, status);
     item.append(transition);
   }
-  const policyForm=document.createElement('form');policyForm.dataset.occurrenceEvidencePolicy=game.game_id;const policyTitle=document.createElement('h4');policyTitle.textContent='Evidence settings for this game';policyForm.append(policyTitle);
+  if (game.locksAt) {
+    const deadline=document.createElement('p');
+    deadline.textContent='Evening settings '+(game.locked?'locked ':'lock ')+game.locksAt+'.';
+    item.append(deadline);
+  }
+  if(game.status==='planned' && !game.locked && game.evidencePolicyVersion!=null) {
+  const policyForm=document.createElement('form');policyForm.dataset.occurrenceEvidencePolicy=game.game_id;
+  policyForm.dataset.expectedVersion=String(game.evidencePolicyVersion);
+  const policyTitle=document.createElement('h4');policyTitle.textContent='Evening evidence settings';policyForm.append(policyTitle);
   const policyScopeNote = document.createElement('p');
   policyScopeNote.textContent = 'The Participant Reader shows these settings only when the tournament uses per-game evidence overrides. With a tournament-wide policy, participants see the tournament checklist.';
   policyForm.append(policyScopeNote);
-  const categories=[['personal_score','Personal Score'],['team_score','Team Score'],['detailed_report','Detailed Report'],['credits_xp','Credits and XP'],['replay','Replay'],['python_log','python.log']];
+  const categories=[['personal_score','Personal Score'],['team_score','Team Score'],['detailed_report','Detailed Report'],['credits_xp','Credits and XP'],['replay','Replay'],['python_log','Local log measurements only']];
   const prior=new Map((Array.isArray(game.evidencePolicy)?game.evidencePolicy:[]).map(entry=>[entry.id,entry.status]));
   for(const [id,label] of categories){const wrapper=document.createElement('label');wrapper.textContent=label+' ';const select=document.createElement('select');select.name=id;for(const [value,text] of [['required','Required'],['optional','Optional'],['not_collected','Not collected']]){const option=document.createElement('option');option.value=value;option.textContent=text;select.append(option);}select.value=prior.get(id)||'not_collected';wrapper.append(select);policyForm.append(wrapper);}
   const reasonLabel=document.createElement('label');reasonLabel.textContent='Reason for this occurrence policy ';const reason=document.createElement('input');reason.name='reason';reason.maxLength=500;reason.required=true;reason.placeholder='For example: night two requires replay evidence and a score value';reasonLabel.append(reason);policyForm.append(reasonLabel);
   const save=document.createElement('button');save.type='submit';save.textContent=game.evidencePolicyVersion?'Save occurrence policy v'+(game.evidencePolicyVersion+1):'Set occurrence evidence policy';const policyStatus=document.createElement('p');policyStatus.setAttribute('role','status');policyForm.append(save,policyStatus);item.append(policyForm);
+  } else {
+    const note=document.createElement('p');
+    note.textContent=game.evidencePolicyVersion==null?'Uses the tournament evidence policy.':'Evidence requirements are frozen for this match.';
+    item.append(note);
+  }
   if(['race','grand'].includes(game.score_kind)){if(['open','closed'].includes(game.status)){const button=document.createElement('button');button.type='button';button.textContent='Load assigned players and timing';button.dataset.loadScoringInputs=game.game_id;button.dataset.scoringTimeEvent=eventId;const inputs=document.createElement('div');inputs.dataset.scoringInputsFor=game.game_id;item.append(button,inputs);}else{const note=document.createElement('p');note.textContent='Timing entry is available after this game is opened.';item.append(note);}}target.append(item);rounds.add(game.round_number);}
  for(const round of rounds){const item=document.createElement('li');
-  const profileButton=document.createElement('button');profileButton.type='button';profileButton.textContent='Load this night’s coefficient controls — round '+round;profileButton.dataset.loadScoringCoefficients='true';profileButton.dataset.scoringCoefficientEvent=eventId;profileButton.dataset.scoringCoefficientRound=String(round);item.append(profileButton);
+  const settingsLocked=games.some(game=>game.round_number===round && game.locked);
+  if(settingsLocked){
+    const message=document.createElement('p');message.textContent='Round '+round+' settings locked. Check readiness or recalculate after corrections.';item.append(message);
+  } else {
+    const profileButton=document.createElement('button');profileButton.type='button';profileButton.textContent='Load this night’s coefficient controls — round '+round;profileButton.dataset.loadScoringCoefficients='true';profileButton.dataset.scoringCoefficientEvent=eventId;profileButton.dataset.scoringCoefficientRound=String(round);item.append(profileButton);
   const profileTarget=document.createElement('div');profileTarget.dataset.scoringCoefficientsFor=String(round);item.append(profileTarget);
+  }
   for(const [action,label] of [['readiness','Check round readiness'],['calculate','Calculate and save confirmed round scores']]){const button=document.createElement('button');button.type='button';button.textContent=label+' — round '+round;button.dataset.roundEvent=eventId;button.dataset.roundNumber=String(round);button.dataset.roundAction=action;button.className=action==='calculate'?'button primary':'button secondary';item.append(button);}
   const status=document.createElement('p');status.setAttribute('role','status');item.append(status);target.append(item);
  }

@@ -1,8 +1,12 @@
 import { inspectOrganizerLogAssignment } from '../application/organizer-log-evidence.js';
+import { assertSettingsEditable } from './settings-deadline.js';
+import { readGameMeasurements } from './game-measurements.js';
+import { settingsDeadline,localNightKey } from '../domain/settings-deadline.js';
 import { matchesCurrentRoundEvidence, commonRoundEvidence, computeRoundAssignmentSha256, readRoundPolicySha256 } from './round-evidence-receipt.js';
 import { fourNightScoringRosterPredicate } from './scoring-roster.js';
 import { inspectRequiredReplay, inspectRequiredScreenshot } from './physical-evidence-integrity.js';
 import { readFrozenReplayIntakeAdmission } from './frozen-admission-policy.js';
+import {readTeamOutcome,reportScoringEvidence} from './team-outcomes.js';
 import { captureGameOpeningSnapshot, readGameOpeningSnapshot } from './game-opening-snapshot.js';
 import { resolveRoundOpeningAuthority, readClosedRoundOpeningAuthority, matchesRoundOpeningInputs } from './round-opening-authority.js';
 import { createHash, randomUUID } from 'node:crypto';
@@ -10,11 +14,6 @@ import { validateScoringGovernance } from '../scoring/governance.js';
 import { logScoreSourcePath, resolveMetricCollectionPolicyForNight, scoringFormulaKindForMetric } from '../scoring/metric-catalog.js';
 const ID=/^[A-Za-z0-9_-]{1,80}$/;
 function utc(value){return typeof value==='string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(value) && Number.isFinite(Date.parse(value)) && new Date(value).toISOString()===value;}
-function localNightKey(value,timeZone){
- const parts=new Intl.DateTimeFormat('en-CA',{timeZone,year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date(value));
- const fields=Object.fromEntries(parts.filter(part=>part.type!=='literal').map(part=>[part.type,part.value]));
- return `${fields.year}-${fields.month}-${fields.day}`;
-}
 function validNightKey(value){return typeof value==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(value)&&Number.isFinite(Date.parse(value+'T00:00:00.000Z'));}
 export function createEventGamesRepository({db,adminAudit,artifactsPath}) {
  function betaNight(eventId,roundNumber) {
@@ -74,13 +73,15 @@ export function createEventGamesRepository({db,adminAudit,artifactsPath}) {
  }
  function getParticipantScoringContextForSubmission({eventId,participantId,submissionId}) {
   if(!ID.test(eventId||'')||!ID.test(participantId||'')||!ID.test(submissionId||''))throw new Error('Invalid participant scoring-context identity.');
-  const row=db.prepare("SELECT g.scoring_night_key,g.score_kind,g.primary_metric,g.starts_at,e.timezone FROM submission_game_assignments a JOIN submissions s ON s.submission_id=a.submission_id JOIN event_games g ON g.game_id=a.game_id JOIN events e ON e.event_id=s.event_id WHERE s.submission_id=? AND s.event_id=? AND s.participant_id=? AND g.event_id=s.event_id AND s.status='completed' AND g.status IN ('open','closed')").get(submissionId,eventId,participantId);
+  const row=db.prepare("SELECT g.game_id,g.scoring_night_key,g.score_kind,g.primary_metric,g.starts_at,e.timezone FROM submission_game_assignments a JOIN submissions s ON s.submission_id=a.submission_id JOIN event_games g ON g.game_id=a.game_id JOIN events e ON e.event_id=s.event_id WHERE s.submission_id=? AND s.event_id=? AND s.participant_id=? AND g.event_id=s.event_id AND s.status='completed' AND g.status IN ('open','closed')").get(submissionId,eventId,participantId);
   if(!row)return null;
   const nightKey=row.scoring_night_key||localNightKey(row.starts_at,row.timezone||'UTC');
   if(!validNightKey(nightKey)||!['damage','kills','race','grand'].includes(row.score_kind))return null;
-  return Object.freeze({scoringNightKey:nightKey,scoreKind:row.score_kind,primaryMetric:row.primary_metric||null});
+  const selected=readGameMeasurements(db,row.game_id);
+  return Object.freeze({scoringNightKey:nightKey,scoreKind:row.score_kind,primaryMetric:row.primary_metric||null,
+    ...(selected?.custom?{scoreLabel:selected.label}:{})});
  }
- function setOccurrenceEvidencePolicy({gameId,items,actor,reason,updatedAt=new Date().toISOString()}) {
+ function setOccurrenceEvidencePolicy({gameId,items,actor,reason,expectedVersion,updatedAt=new Date().toISOString()}) {
   const ids=['personal_score','team_score','detailed_report','credits_xp','replay','python_log'];
   if(actor?.role!=='administrator'||typeof actor.identity!=='string'||!actor.identity.trim()||actor.identity.length>100||!ID.test(gameId||'')||!utc(updatedAt)||typeof reason!=='string'||!reason.trim()||reason.length>500||!Array.isArray(items)||items.length!==ids.length)throw new Error('Invalid occurrence evidence policy.');
   const map=new Map(items.map(item=>[item?.id,item?.status]));
@@ -109,6 +110,8 @@ export function createEventGamesRepository({db,adminAudit,artifactsPath}) {
        !identical||JSON.stringify(snapshot.occurrencePolicy)!==JSON.stringify({version:before.policyVersion,items:before.items}))throw new Error('Occurrence evidence policy is frozen or unverified.');
    }else throw new Error('Occurrence evidence policy cannot be changed.');
    if(identical){db.exec('COMMIT');return Object.freeze({gameId,policyVersion:before.policyVersion,items:Object.freeze(normalized.map(Object.freeze)),reused:true});}
+   if(expectedVersion!==undefined && expectedVersion!==(before.policyVersion??0)) throw Object.assign(new Error('Evidence settings changed.'),{code:'settings_changed'});
+   assertSettingsEditable(db,{eventId:game.event_id,gameId,at:updatedAt});
    const version=(before.policyVersion||0)+1;
    if(!Number.isSafeInteger(version))throw new Error('Occurrence policy version is invalid.');
    db.prepare('INSERT INTO event_game_evidence_policies(game_id,statuses_json,policy_version,updated_by,updated_at,reason) VALUES(?,?,?,?,?,?) ON CONFLICT(game_id) DO UPDATE SET statuses_json=excluded.statuses_json,policy_version=excluded.policy_version,updated_by=excluded.updated_by,updated_at=excluded.updated_at,reason=excluded.reason')
@@ -160,7 +163,7 @@ export function createEventGamesRepository({db,adminAudit,artifactsPath}) {
  function create({eventId,configurationId,roundNumber,gameNumber,scoreKind,startsAt,endsAt,mapName,battleMode,tournamentPhase='single_event',scoringNightKey=null,actor,reason,createdAt=new Date().toISOString()}) {
   if(actor?.role!=='administrator') throw new Error('Game configuration requires an administrator.');
   const formulaKind=['race','grand'].includes(scoreKind)?scoreKind:scoringFormulaKindForMetric(scoreKind);
-  const primaryMetric=formulaKind&&!['race','grand'].includes(formulaKind)?scoreKind:null;
+  let primaryMetric=formulaKind&&!['race','grand'].includes(formulaKind)?scoreKind:null;
   if(!ID.test(eventId||'') || !ID.test(configurationId||'') || !Number.isSafeInteger(roundNumber) || roundNumber<1 || !Number.isSafeInteger(gameNumber) || gameNumber<1 || !formulaKind || !['pilot','single_event','regular_season','postseason','final_grand_yolo','custom'].includes(tournamentPhase) || !utc(startsAt) || !utc(endsAt) || endsAt<startsAt || !utc(createdAt) || (scoringNightKey!==null&&!validNightKey(scoringNightKey))) throw new Error('Invalid game configuration.');
   if(typeof mapName!=='string' || !mapName.trim() || mapName.length>240 || typeof battleMode!=='string' || !battleMode.trim() || battleMode.length>100 || typeof reason!=='string' || !reason.trim() || reason.length>500) throw new Error('Map, mode and configuration reason are required.');
   db.exec('BEGIN IMMEDIATE');
@@ -171,6 +174,7 @@ export function createEventGamesRepository({db,adminAudit,artifactsPath}) {
    if(!event) throw new Error('Event not found.');
    let nightKey=scoringNightKey;
    try{nightKey ||= localNightKey(startsAt,event.timezone);}catch{throw new Error('Event timezone is invalid for scoring-night assignment.');}
+   assertSettingsEditable(db,{eventId,nightKey,at:createdAt});
    const configuration=JSON.parse(current.configuration_json);
    const manifest=configuration.participantViewManifest||{};
    const plannedNight=betaNight(eventId,roundNumber);
@@ -182,9 +186,16 @@ export function createEventGamesRepository({db,adminAudit,artifactsPath}) {
        ? 'The final Grand YOLO phase must use the fixed Grand YOLO formula.'
        : 'Unsupported scoring governance configuration.');
    const metricPolicy=configuration?.rulePackage?.metricCollectionPolicy;
-   if(metricPolicy && primaryMetric) {
+   if(metricPolicy && (primaryMetric || plannedNight)) {
     const selected=resolveMetricCollectionPolicyForNight(metricPolicy,nightKey);
-    if(selected.primaryMetric!==primaryMetric) throw new Error(`Scheduled metric ${primaryMetric} does not match the host-selected primary ${selected.primaryMetric} for scoring night ${nightKey}.`);
+    if(selected.formulaInputs) {
+     const slots=formulaKind==='grand'?['damage','kills']:[formulaKind];
+     if(!plannedNight || slots.length!==Object.keys(selected.formulaInputs).length ||
+       slots.some(slot=>!selected.formulaInputs[slot] || selected.formulaInputs[slot] !== (plannedNight.formulaInputs?.[slot]??slot)))
+       throw new Error('The scheduled equation differs from its approved workbook inputs.');
+     if(primaryMetric)primaryMetric=selected.formulaInputs[formulaKind];
+    } else if(plannedNight?.formulaInputs) throw new Error('Saved workbook inputs are missing for this night.');
+    if(primaryMetric && selected.primaryMetric!==primaryMetric) throw new Error(`Scheduled metric ${primaryMetric} does not match the host-selected primary ${selected.primaryMetric} for scoring night ${nightKey}.`);
    }
    const scheduled=db.prepare('SELECT scoring_night_key,starts_at,score_kind,primary_metric FROM event_games WHERE event_id=?').all(eventId);
    for(const game of scheduled){
@@ -208,12 +219,17 @@ export function createEventGamesRepository({db,adminAudit,artifactsPath}) {
    db.exec('COMMIT');return Object.freeze({gameId,status:'planned'});
   } catch(error){db.exec('ROLLBACK');throw error;}
  }
- function reviseNight({gameId,operation,startsAt,actor,occurredAt=new Date().toISOString()}) {
-  if(actor?.role!=='administrator' || !utc(startsAt) || startsAt<=occurredAt || !['postpone','replace'].includes(operation)) throw new Error('Choose a future match time.');
+ function reviseNight({gameId,operation,startsAt,expectedStartsAt,actor,occurredAt=new Date().toISOString()}) {
+  if(actor?.role!=='administrator' || !utc(occurredAt) || !utc(startsAt) || startsAt<=occurredAt || !['postpone','replace'].includes(operation)) throw new Error('Choose a future match time.');
   db.exec('BEGIN IMMEDIATE');
   try {
    const game=db.prepare('SELECT g.*,e.status AS event_status FROM event_games g JOIN events e USING(event_id) WHERE game_id=?').get(gameId);
    if(!game || !['active','paused'].includes(game.event_status) || !betaNight(game.event_id,game.round_number)) throw new Error('An active four-night tournament is required.');
+   if(expectedStartsAt!==game.starts_at) throw Object.assign(new Error('The schedule has changed.'),{code:'settings_changed'});
+   if(operation==='postpone') {
+    assertSettingsEditable(db,{eventId:game.event_id,gameId,at:occurredAt});
+    if(startsAt<=game.starts_at) throw new Error('Postponement must move a match later.');
+   }
    const endsAt=new Date(Date.parse(startsAt)+Date.parse(game.ends_at)-Date.parse(game.starts_at)).toISOString();
    const others=list({eventId:game.event_id}).filter(g=>g.game_id!==gameId && g.status!=='void');
    if(others.some(g=>g.round_number===game.round_number || (g.round_number<game.round_number ? g.ends_at>=startsAt : g.starts_at<=endsAt))) throw new Error('Keep the match between its neighboring nights.');
@@ -229,7 +245,8 @@ export function createEventGamesRepository({db,adminAudit,artifactsPath}) {
    } else throw new Error('Only planned games can be postponed and only void games can be replaced.');
    db.prepare('UPDATE events SET ends_at=CASE WHEN ends_at<? THEN ? ELSE ends_at END WHERE event_id=?').run(endsAt,endsAt,game.event_id);
    adminAudit.insertInTransaction({actor,action:'event.game.'+operation,targetType:'event_game',targetId:resultId,occurredAt,before:{gameId,startsAt:game.starts_at},after:{gameId:resultId,startsAt,endsAt}});
-   db.exec('COMMIT');return {gameId:resultId,startsAt,endsAt};
+   const deadline=settingsDeadline(startsAt,occurredAt);
+   db.exec('COMMIT');return {gameId:resultId,startsAt,endsAt,...deadline};
   } catch(error){db.exec('ROLLBACK');throw error;}
  }
  function transition({gameId,nextStatus,actor,reason,occurredAt=new Date().toISOString()}) {
@@ -322,6 +339,11 @@ export function createEventGamesRepository({db,adminAudit,artifactsPath}) {
     db.prepare("SELECT 1 FROM pilot_starter_preparations WHERE starter_id='owner-authorized-v1' AND event_id=? AND started_at IS NOT NULL").get(eventId);
    const scheduledNight=accepted?.format==='four_night_beta'
      ? accepted.nights?.find(night=>night.roundNumber===roundNumber) : null;
+   const occurrence=config.rulePackage?.metricCollectionPolicy?.occurrences?.find(item=>item.occurrenceId===scoringNightKey);
+   if(occurrence?.formulaInputs) {
+    const {formulaInputs}=resolveMetricCollectionPolicyForNight(config.rulePackage.metricCollectionPolicy,scoringNightKey);
+    for(const game of games) game.formulaInputs=formulaInputs;
+   }
    const openingAuthority=resolveRoundOpeningAuthority({db,eventId,roundNumber,games});
    const participants=openingAuthority.participants;
    const evidenceByGame=new Map();
@@ -338,9 +360,18 @@ export function createEventGamesRepository({db,adminAudit,artifactsPath}) {
     const validPolicy=['tournament_wide','per_occurrence_override'].includes(scope)&&statuses.size===expected.length&&expected.every(id=>['required','optional','not_collected'].includes(statuses.get(id)));
     evidenceByGame.set(game.game_id,{scope,items,validPolicy});
    }
+   const disputed = new Set(db.prepare(`SELECT DISTINCT other.value AS id FROM submissions pending,
+      json_each(pending.event_metadata_json,'$.automatic_acceptance_assessment.conflict.submissionIds') other
+      JOIN submissions original ON original.submission_id=other.value AND original.event_id=pending.event_id
+        AND original.participant_id=pending.participant_id
+      WHERE pending.event_id=? AND pending.status='review_required'
+      AND json_extract(pending.event_metadata_json,'$.automatic_acceptance_assessment.reason_code')='same_battle_conflict'`)
+      .all(eventId).map(row=>row.id));
+   const outcomes=new Map(games.map(g=>[g.game_id,readTeamOutcome(db,eventId,g.game_id)]));
    const assignments=db.prepare("SELECT a.game_id,a.submission_id,a.assignment_method,a.evidence_reference,s.participant_id,s.event_metadata_json,r.record_id,r.status AS record_status,r.selected_at,r.required_fields_json FROM submission_game_assignments a JOIN event_games g ON g.game_id=a.game_id JOIN submissions s ON s.submission_id=a.submission_id JOIN reconciled_records r ON r.record_id=(SELECT latest.record_id FROM reconciled_records latest WHERE latest.submission_id=s.submission_id ORDER BY latest.selected_at DESC,latest.record_id DESC LIMIT 1) WHERE g.event_id=? AND g.round_number=? AND s.status='completed' AND r.status IN ('complete','corrected') AND NOT EXISTS (SELECT 1 FROM reconciled_records competing WHERE competing.submission_id=r.submission_id AND competing.record_id<>r.record_id AND competing.selected_at>=r.selected_at) ORDER BY s.participant_id,g.game_number").all(eventId,roundNumber).map(row=>{
     const policy=evidenceByGame.get(row.game_id)||{};const statuses=new Map(Array.isArray(policy.items)?policy.items.map(item=>[item?.id,item?.status]):[]);
     const metadata=JSON.parse(row.event_metadata_json||'{}');const blockers=[],physicalEvidence=[];
+    if(disputed.has(row.submission_id)) blockers.push({code:'same_battle_conflict',submissionId:row.submission_id,gameId:row.game_id});
     for(const item of Array.isArray(policy.items)?policy.items:[]){
      if(item?.status!=='required')continue;
      let receipt=null,reason='required_evidence_integrity_unavailable';
@@ -373,6 +404,7 @@ export function createEventGamesRepository({db,adminAudit,artifactsPath}) {
       }
      }
     }catch{blockers.push({code:'organizer_log_evidence_changed',submissionId:row.submission_id,gameId:row.game_id});}
+    reportScoringEvidence({db,assignment,eventId,gameId:row.game_id,outcome:outcomes.get(row.game_id)});
     return {...assignment,scoringAuthoritySha256:computeRoundAssignmentSha256(assignment)};
    });
    const configurationIds=[...new Set(games.filter(game=>game.status!=='void').map(game=>game.event_configuration_id))];

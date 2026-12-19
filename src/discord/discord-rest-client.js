@@ -99,6 +99,10 @@ export function createDiscordRestClient({ botToken, fetchImpl = globalThis.fetch
         }
         throw Object.assign(new Error('Discord publication request was rejected.'), {
           code: `discord_http_${response.status}`, status: response.status, retryable, retryAfterMs,
+          // A durable mutation never retries a transport or server failure.
+          // Only a definitive rejection of this attempt can clear its intent.
+          ...(postingChannel && !allowTransientRetry && !transientRetries &&
+            [401,403,404,429].includes(response.status) ? {deliveryRejected:true} : {}),
         });
       }
       if (postingChannel && recentPostingDenials.delete(postingChannel)) postingCache = undefined;
@@ -196,7 +200,16 @@ export function createDiscordRestClient({ botToken, fetchImpl = globalThis.fetch
         throw Object.assign(new Error('Discord returned a receipt that does not match the prepared publication.'), {code:'discord_publication_receipt_mismatch',retryable:false});
       }
     };
-    const bot=durableReceipt?await getCurrentUser():null;
+    let bot;
+    if (durableReceipt) {
+      try { bot=await getCurrentUser(); }
+      catch (error) {
+        throw Object.assign(new Error('Discord account verification failed before publication.'), {
+          deliveryRejected:true,status:error?.status,retryable:error?.retryable!==false,
+          retryAfterMs:error?.retryAfterMs,code:'discord_identity_unavailable',
+        });
+      }
+    }
     // An ambiguous durable mutation is reconciled by observation only. Never
     // automatically replace a missing edited message or repeat a 5xx mutation.
     const mutationOptions={allowTransientRetry:!durableReceipt};

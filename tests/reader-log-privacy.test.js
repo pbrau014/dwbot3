@@ -64,6 +64,27 @@ test('economic preview is battle scoped, distinct from Base XP and excluded from
 import {METRIC_CATALOG} from '../src/scoring/metric-catalog.js';
 import {waitForBattleMeasurement} from '../src/participant-viewer/log-score-extract.js';
 
+test('opted-in rotation monitoring waits for readable results and rejects a conflicting copy',async()=>{
+  const signal=new AbortController().signal;
+  const missing=()=>{throw new DOMException('Missing','NotFoundError');};
+  const requested=new Set();
+  let current=0;
+  const folder={getFileHandle:async name=>{
+    requested.add(name);
+    if(!['python.log','python_4.log'].includes(name))missing();
+    return {getFile:async()=>{
+      if(!current)throw new DOMException('Game is writing','NotReadableError');
+      return new File([name==='python_4.log'?line(42,0):current===1?line(41,2):line(42,1)],name);
+    }};
+  }};
+  const collect=()=>waitForBattleMeasurement(folder,'42','kills',signal,async()=>{current++;},true,{includeRotated:true,maxChecks:2});
+  assert.deepEqual(await collect(),{damage:123,kills:0});
+  assert.deepEqual([...requested],['python.log','python_1.log','python_2.log','python_3.log','python_4.log','python_5.log']);
+  current++;
+  await assert.rejects(collect(),/Conflicting/);
+  await assert.rejects(waitForBattleMeasurement({getFileHandle:missing},'42','kills',signal,async()=>{},true,{maxChecks:2}),/timed out/);
+});
+
 test('automatic collection skips existing battles, handles rotation, and never guesses between new results',async()=>{
   const monitor=async(...versions)=>{
     const controller=new AbortController();

@@ -11,7 +11,7 @@ async function firstFile(candidates) {
   }
 }
 
-export async function resolveLocalReplayPaths({ dataDir, env, platform = process.platform }) {
+export async function resolveLocalGameDirectory({env=process.env,platform=process.platform}={}) {
   const drive = env.SystemDrive;
   const gameRoots = platform === 'win32' && /^[a-z]:$/i.test(drive ?? '')
     ? [path.join(drive + '/', 'Games', 'World_of_Warships'),
@@ -20,8 +20,12 @@ export async function resolveLocalReplayPaths({ dataDir, env, platform = process
   const game = env.DWBOT_WOWS_GAME_DIR == null
     ? await firstFile(gameRoots.map(root => path.join(root, 'WorldOfWarships.exe')))
     : undefined;
+  return env.DWBOT_WOWS_GAME_DIR ?? (game && path.dirname(game));
+}
+
+export async function resolveLocalReplayPaths({ dataDir, env, platform = process.platform }) {
   return {
-    gameDirectory: env.DWBOT_WOWS_GAME_DIR ?? (game && path.dirname(game)),
+    gameDirectory: await resolveLocalGameDirectory({env,platform}),
     executable: env.DWBOT_REPLAYSHARK_EXECUTABLE ?? await firstFile([
       path.join(dataDir, 'tools', 'replayshark', platform === 'win32' ? 'replayshark.exe' : 'replayshark'),
     ]),

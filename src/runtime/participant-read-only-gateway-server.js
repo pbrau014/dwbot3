@@ -68,16 +68,19 @@ export async function startParticipantReadOnlyGatewayServer({ gateway, host = '1
     if (requestHost !== localHostHeader && !allowed.has(requestHost)) { send(response, 421, { error: 'unexpected_host' }); return; }
     const origin = request.headers.origin;
     const localOrigin = 'http://' + localHostHeader;
-    const browser = ((request.method === 'GET' && ['/reader.js','/reader-values.js','/reader-log.js','/reader-package.js'].includes(request.url)) ||
+    const browser = ((request.method === 'GET' && ['/reader.js','/reader-match.js','/match-request.js','/match-delivery.js','/reader-values.js','/reader-log.js','/reader-package.js'].includes(request.url)) ||
       (request.headers['x-dwbot-reader'] === '1' &&
-      (['/v1/viewer-sessions','/v1/registration-requests','/v1/measurements','/v1/manual-metrics','/v1/messages','/v1/receipt-status','/v1/corrections','/v1/my-submissions'].includes(request.url) ||
+      (['/v1/viewer-sessions','/v1/registration-requests','/v1/measurements','/v1/manual-metrics','/v1/messages','/v1/match-reports','/v1/receipt-status','/v1/corrections','/v1/my-submissions'].includes(request.url) ||
         /^\/v1\/events\/[A-Z0-9_-]+\/(screenshot-evidence|replay-submissions)$/.test(request.url)))) &&
       (origin === localOrigin || [...allowed].some(host => origin === 'https://' + host));
     if (origin && !browser) { send(response, 403, { error: 'browser_origin_not_allowed' }); return; }
-    if (request.method === 'GET' && ['/reader','/reader.js','/reader-values.js','/reader-log.js','/reader-package.js'].includes(request.url)) {
+    if (request.method === 'GET' && ['/reader','/reader.js','/reader-match.js','/match-request.js','/match-delivery.js','/reader-values.js','/reader-log.js','/reader-package.js'].includes(request.url)) {
       const script = request.url !== '/reader';
       try {
         const data = await readFile(new URL(request.url === '/reader-package.js' ? '../participant-viewer/evidence-recovery.js' :
+          request.url === '/reader-match.js' ? '../participant-viewer/reader-match.js' :
+          request.url === '/match-request.js' ? '../participant-viewer/match-request.js' :
+          request.url === '/match-delivery.js' ? '../participant-viewer/match-delivery.js' :
           request.url === '/reader-values.js' ? '../participant-viewer/reader-values.js' :
           request.url === '/reader-log.js' ? '../participant-viewer/log-score-extract.js' :
           script ? '../participant-viewer/browser-transport.js' :

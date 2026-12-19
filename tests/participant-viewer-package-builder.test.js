@@ -24,6 +24,7 @@ async function fixture() {
   for (const relative of [
     'package-lock.json', 'node_modules/ws',
     'src/config/runtime-feature-state.js',
+    'src/runtime/open-local-folder.js', 'src/replay/local-replay-paths.js',
     'src/persistence/local-data-path.js',
     'src/application/direct-communication-foundation.js',
     'src/runtime/participant-viewer.js', 'src/runtime/participant-viewer-host.js', 'src/runtime/launcher.js', 'src/runtime/rotating-log-writer.js', 'src/persistence/atomic-file.js',
@@ -82,7 +83,7 @@ test('builds a self-contained participant viewer bundle with only non-secret eve
     execFileSync(process.execPath, ['--input-type=module', '--eval', "await import('./src/participant-viewer/server.js')"], {
       cwd: f.outputPath, env: { ...process.env, NODE_PATH: '', NODE_OPTIONS: '' }, timeout: 15_000, windowsHide: true,
     });
-    for (const required of ['node/node.exe', 'participant-config.json', 'participant-event-profile.json', 'src/runtime/participant-viewer.js', 'src/runtime/participant-viewer-host.js', 'src/runtime/rotating-log-writer.js', 'src/persistence/local-data-path.js', 'src/participant-viewer/stable-origin-port.js', 'src/participant-viewer/diagnostics-log.js', 'src/participant-viewer/browser-diagnostics.js', 'src/participant-viewer/evidence-tab-sync.js', 'src/participant-viewer/public-standings.js', 'src/participant-viewer/viewer.html', 'src/participant-viewer/session-recovery.js', 'src/participant-viewer/log-score-extract.js', 'src/participant-viewer/reader-values.js']) assert.ok(paths.has(required), required);
+    for (const required of ['node/node.exe', 'participant-config.json', 'participant-event-profile.json', 'src/runtime/participant-viewer.js', 'src/runtime/participant-viewer-host.js', 'src/runtime/rotating-log-writer.js', 'src/persistence/local-data-path.js', 'src/participant-viewer/stable-origin-port.js', 'src/participant-viewer/diagnostics-log.js', 'src/participant-viewer/browser-diagnostics.js', 'src/participant-viewer/evidence-tab-sync.js', 'src/participant-viewer/public-standings.js', 'src/participant-viewer/viewer.html', 'src/participant-viewer/session-recovery.js', 'src/participant-viewer/log-score-extract.js', 'src/participant-viewer/reader-values.js', 'src/participant-viewer/reader-match.js', 'src/participant-viewer/match-request.js','src/participant-viewer/match-delivery.js']) assert.ok(paths.has(required), required);
     assert.equal(paths.has('src/participant-viewer/data-migration.js'), false, 'automatic legacy migration must not ship with DWBot3 Reader');
     assert.equal([...paths].some((item) => /(?:discord|credential|database|admin|\.env|one-use)/i.test(item)), false);
     for (const resource of [

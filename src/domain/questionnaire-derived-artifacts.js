@@ -252,8 +252,8 @@ export function buildQuestionnaireDerivedArtifacts({
     items: Object.freeze(evidenceQuestionMap.map(([id, questionId]) => Object.freeze({ id, status: answers[questionId]?.choiceId || null }))),
     status: evidenceScope === 'per_occurrence_override' ? 'host_selected_policy_occurrence_enforced' : 'host_selected_policy_tournament_wide',
     screenshotUploadSupported: true,
-    pairedReplayLogUploadSupported: true,
-    independentReplayLogUploadSupported: true,
+    pairedReplayLogUploadSupported: false,
+    independentReplayLogUploadSupported: false,
     occurrenceOverrideEnforced: true,
   });
   const scoreFieldPolicy = createScoreFieldPolicy({ requiredCoreFields: requiredScoreFields, formulaRequiredFields, optionalMetricGroups, optionalManualScreenshotMetrics });

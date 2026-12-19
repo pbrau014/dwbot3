@@ -13,6 +13,24 @@ function fixture() {
   return {service:createRoundScoringProfileService({eventGamesRepository,eventConfigurationsRepository,eventScoringCoefficientsRepository}),evidence,configuration,getStored:()=>stored};
 }
 
+test('unplayed nights preview the selected settings and reject a stale schedule before save',()=>{
+  const {service,evidence,getStored}=fixture();
+  const id={eventId:'event1',roundNumber:1,actor:{role:'administrator',identity:'organizer'}};
+  evidence.games=evidence.games.map(game=>({...game,status:'planned',starts_at:'2026-11-10T22:00:00.000Z'}));
+  evidence.assignments=[];
+  const current=service.get(id);
+  const change={...id,settings:{...current.settings,multiplier:2},classWeights:current.classWeights,expectedVersion:0};
+  const preview=service.preview(change);
+  assert.equal(preview.preplay,true);
+  assert.deepEqual(preview.impact,[]);
+  assert.equal(preview.priorSettings.multiplier,current.settings.multiplier);
+  evidence.games[0].starts_at='2026-11-10T22:15:00.000Z';
+  assert.throws(()=>service.save({...change,previewToken:preview.previewToken}),{code:'scoring_profile_preview_required'});
+  assert.equal(getStored(),null);
+  service.save({...change,previewToken:service.preview(change).previewToken,reason:'Reviewed the schedule'});
+  assert.equal(getStored().settings.multiplier,2);
+});
+
 test('occurrence coefficient preview is scoped, impact-bearing and required before an audited save',()=>{
   const {service,getStored}=fixture(); const actor={role:'administrator',identity:'owner'};
   const current=service.get({eventId:'event1',roundNumber:1,actor});
