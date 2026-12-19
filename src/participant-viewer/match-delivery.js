@@ -7,7 +7,14 @@ const refused=new Set(['check_measurements','assignment_changed','battle_mismatc
 const hash=value=>typeof value==='string' && /^[0-9a-f]{64}$/.test(value);
 const key=value=>typeof value==='string' && /^[A-Za-z0-9_-]{1,100}$/.test(value);
 const receipt=(data,gameId)=>data?.gameId===gameId && ['received','action_needed'].includes(data.status) &&
-  key(data.reportId) && key(data.submissionId) && typeof data.receivedAt==='string' && Number.isFinite(Date.parse(data.receivedAt));
+  key(data.reportId) && key(data.submissionId) && typeof data.receivedAt==='string' &&
+  /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,3})?(?:Z|[+-]\d\d:\d\d)$/.test(data.receivedAt) &&
+  Number.isFinite(Date.parse(data.receivedAt));
+
+function received({gameId,reportId,submissionId,receivedAt,status,needsScreenshot}) {
+  return {phase:'received',receipt:{gameId,reportId,submissionId,receivedAt,status,
+    ...(needsScreenshot===true?{needsScreenshot:true}:{})}};
+}
 
 // Drafts are strictly numeric game data. Session credentials, source lines,
 // file handles and display names never become part of a saved report.
@@ -60,7 +67,7 @@ export function matchStorage(storage,scope,eventCode) {
     if (raw===null) return null;
     const data=JSON.parse(raw);
     if (data?.phase==='draft') return cleanDraft(data);
-    if (data?.phase==='received' && receipt(data.receipt,id)) return data;
+    if (data?.phase==='received' && receipt(data.receipt,id)) return received(data.receipt);
     const body=matchRequest(data?.body);
     if (retryable.has(data?.phase) && body?.confirmed && body.eventCode===eventCode && body.gameId===id)
       return {phase:data.phase,body};
@@ -104,11 +111,7 @@ export function matchStorage(storage,scope,eventCode) {
       }
       if (!answer && same() && current()) answer=await send(body);
       if (!same()) return read(id);
-      if (receipt(answer,id)) {
-        const {gameId,reportId,submissionId,receivedAt,status}=answer;
-        return write(id,{phase:'received',receipt:{gameId,reportId,submissionId,receivedAt,status,
-          ...(answer.needsScreenshot===true?{needsScreenshot:true}:{})}});
-      }
+      if (receipt(answer,id)) return write(id,received(answer));
       if (refused.has(answer?.error)) return write(id,reopen(body,answer.error));
       return item;
     } catch { return read(id); }

@@ -1,3 +1,4 @@
+import {containsLog} from '../participant-viewer/match-request.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { FIELD_NAMES } from '../domain/field-candidate-parser.js';
 import { METRIC_CATALOG, scoreMeasurementLabel, isGrandMeasurementLabel } from '../scoring/metric-catalog.js';
@@ -95,6 +96,7 @@ export function validateParticipantOperationEnvelope(value) {
       !PARTICIPANT_OPERATION_IDS.has(value.operationId) || value.schemaVersion !== 1 || !ID.test(value.idempotencyKey || '')) {
     throw invalid('invalid_participant_operation');
   }
+  if (Object.values(value.payload ?? {}).some(containsLog)) throw invalid('invalid_participant_operation');
   return Object.freeze({ operationId: value.operationId, schemaVersion: 1, idempotencyKey: value.idempotencyKey,
     payload: normalizedPayload(value.operationId, value.payload) });
 }

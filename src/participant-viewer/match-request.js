@@ -1,5 +1,13 @@
 // Shared by the hosted Reader, the installed loopback proxy and the organizer.
 // Reconstruct a small, closed message. No File, log text, paths, arbitrary metadata or identity fields.
+// Reject pasted game records before the Reader sends any free-text operation.
+export function containsLog(value) {
+  if (typeof value !== 'string') return false;
+  return /\[(?:SysMessagesFactory|BattleReplay)\]|['"]arenaUniqueID['"]\s*:|['"]type['"]\s*:\s*['"]BattleResults['"]/i.test(value) ||
+    /(?:^|\n)\s*\d{4}[-.]\d{2}[-.]\d{2}\s+\d{2}:\d{2}:\d{2}(?:[.,]\d+)?\s*:?\s*(?:\[|(?:INFO|DEBUG|WARNING|ERROR|NOTICE)\b)/i.test(value) ||
+    /(?:[a-z]:\\|\/(?:Users|home)\/)[^\r\n]*[\\/]python(?:_\d+)?\.log\b/i.test(value);
+}
+
 const token = /^[a-zA-Z0-9_-]{16,80}$/;
 const gameKey = /^[a-zA-Z0-9_-]{1,100}$/;
 const sha = /^[a-f0-9]{64}$/;

@@ -62,12 +62,14 @@ def observe(report, mode, players):
     for player in players:
         for path, field in report["fields"].items():
             counts = field["modes"].setdefault(mode, {"missing": 0, "zero": 0, "positive": 0, "invalid": 0})
-            value = player.get("server_results")
+            value = player.get("server_results") if isinstance(player, dict) else None
             for key in path.split("."):
                 value = value.get(key) if isinstance(value, dict) else None
             if value is None:
                 status = "missing"
-            elif (type(value) not in (float, int) or not math.isfinite(value) or value < 0
+            # Check the JS safe range before any int-to-float conversion.
+            elif (type(value) not in (float, int) or value < 0 or value > 2**53 - 1
+                  or not math.isfinite(value)
                   or (field["type"] == "integer" and type(value) is not int)):
                 status = "invalid"
             else:

@@ -5,6 +5,11 @@ import {join,resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 
 export const requiredFiles=[
+  'src/discord/participant-viewer-gateway.js',
+  'src/domain/tournament-policy.js',
+  'src/persistence/participant-session-store.js',
+  'src/ui/admin-state-preservation.js',
+  'src/ui/organizer-setup-view.js',
   'scripts/participant-viewer-package.js',
   'package-lock.json',
   'package.json',
@@ -43,6 +48,7 @@ export const requiredFiles=[
   'src/domain/participant-endpoint.js',
   'src/participant-viewer/browser-reader.html',
   'src/participant-viewer/browser-transport.js',
+  'src/participant-viewer/public-standings.js',
   'src/participant-viewer/evidence-recovery.js',
   'src/participant-viewer/log-score-extract.js', 'src/participant-viewer/reader-values.js',
   'src/participant-viewer/reader-recovery.js',

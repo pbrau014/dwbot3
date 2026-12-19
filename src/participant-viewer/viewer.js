@@ -1,10 +1,10 @@
 import { allowsPairedReplayUpload, buildEvidencePolicyInstructions, evidenceChecklistEntries, evidenceItemsForOccurrence, hasScreenshotEvidenceChoice } from './evidence-policy.js';
 import { clearAllParticipantDrafts, loadParticipantDraft, saveParticipantDraft, monitorReaderConnection } from './session-recovery.js';
 import { scoreDeliveryFailure, buildReplayUpload, clearPendingEvidence, decodeReplayUploadPackage, loadPendingEvidence, loadPendingEvidenceQueue, markPendingEvidenceQueued, savePendingEvidence } from './evidence-recovery.js';
-import { waitForBattleMeasurement, measurementLabels, extractBattleMeasurements, extractScoreFromLog } from './log-score-extract.js';
+import { waitForBattleMeasurement, monitoringAdvice, measurementLabels, extractBattleMeasurements, extractScoreFromLog } from './log-score-extract.js';
 import { installParticipantBrowserDiagnostics } from './browser-diagnostics.js';
 import { createEvidenceTabSync } from './evidence-tab-sync.js';
-import { publicStandingColumns, visiblePublicStandingFields } from './public-standings.js';
+import { standingColumns, visiblePublicStandingFields, formatScore, submissionScore } from './public-standings.js';
 
 const statusNode = document.querySelector('#status');
 const connectionIndicator = document.querySelector('#connection-indicator');
@@ -236,8 +236,8 @@ function setReadOnlyGatewayMode(enabled) {
   readOnlyGatewayMode = Boolean(enabled);
   if (readOnlyGatewayNotice) readOnlyGatewayNotice.hidden = !enabled;
   if (participantDraftNotice) participantDraftNotice.textContent = enabled
-    ? 'Use the event’s Discord server for participant actions unless the organizer has enabled battle file uploads here.'
-    : 'Draft text and unresolved requests are kept in this browser profile for up to 24 hours. If you opt in below, selected battle files are saved unencrypted in this browser and on this PC until the private intake confirms delivery. Choosing “Find allowed battle files and send” starts the upload. Sign-out clears text drafts but keeps unconfirmed uploads for recovery; clearing browser data removes the browser copy.';
+    ? 'Use the enabled Reader controls below for reports, messages and evidence. Choose a replay only if required and confirm before uploading. Keep python.log on this device.'
+    : 'Draft text and unresolved requests are kept in this browser profile for up to 24 hours. If you opt in below, selected battle files are saved unencrypted in this browser and on this PC until the private intake confirms delivery. Choose “Select replay for organizer parsing” and confirm the upload. The original python.log stays on this device. Sign-out clears text drafts but keeps unconfirmed uploads for recovery; clearing browser data removes the browser copy.';
   for (const selector of ['.participant-chat-card', '.participant-support-card', '.participant-reward-card',
     '.participant-correction-card', '.participant-result-card', '#screenshot-evidence-card']) {
     const node = document.querySelector(selector);
@@ -246,7 +246,7 @@ function setReadOnlyGatewayMode(enabled) {
 }
 import {bindReaderValues} from './reader-values.js';
 import {bindReaderMatch} from './reader-match.js';
-import {requestedEvidenceAvailable} from './match-request.js';
+import {containsLog, requestedEvidenceAvailable} from './match-request.js';
 const directValues=bindReaderValues({
   el:id=>document.getElementById('direct-'+id),
   getSession:()=>directSession,
@@ -320,7 +320,7 @@ if(directInbox){
       for(const item of result.items){
         const row=document.createElement('li');
         row.textContent=[new Date(item.receivedAt).toLocaleString(),item.submissionId,item.submissionStatus.replaceAll('_',' '),
-          item.scoreStatus==='current'&&Number.isSafeInteger(item.totalMicrounits)?'Score '+item.totalMicrounits/1000000:'No current score'].join(' · ');
+          submissionScore(item)].join(' · ');
         if(directSession&&item.submissionStatus==='completed'){
           const use=document.createElement('button');
           use.type='button';
@@ -408,6 +408,9 @@ if(directInbox){
     event.preventDefault();
     if(form.inert||!inboxEvent)return;
     const generation=inboxGeneration,kind=fields.audience.value;
+    if(containsLog(fields.content.value)||(kind==='appeal'&&containsLog(fields.reference.value))){
+      notice.textContent='Remove copied log records. Use the local measurement picker for python.log.';return;
+    }
     form.inert=true;
     try{
       inboxRetry??=crypto.randomUUID();
@@ -835,8 +838,7 @@ if(watchBattle && typeof window.showDirectoryPicker==='function'){
       firstScoreStatus.textContent='Battle '+battle+' · '+preview+'. Monitoring stopped. Only '+measurementLabels[metric]+' will be sent. Review before sending.';
       updateEvidenceCloseWarning();
     }catch(error){
-      if(!watch.signal.aborted)firstScoreStatus.textContent=error.message==='Multiple new battles. Enter the battle ID.'?
-        'Multiple new battles found. Enter the matching battle ID and retry.':'Monitoring stopped. Select the local file manually or try again.';
+      if(!watch.signal.aborted)firstScoreStatus.textContent=monitoringAdvice(error);
     }finally{if(battleWatch===watch)stopBattleWatch();}
   };
 }
@@ -1281,7 +1283,6 @@ function showConnection(nextMessage = connectionMessage) {
   if (connectionIndicator.textContent !== message) connectionIndicator.textContent = message;
   connectionIndicator.hidden = !message;
 }
-function score(value) { return (value / 1_000_000).toLocaleString(undefined, { maximumFractionDigits: 2 }); }
 function render(snapshot, lastRefreshedAt, stale, source = null, staleReason = null, sessionActive = false, canUploadReplay = false) {
   const previousOccurrence = renderedSnapshot?.eventCode === snapshot.event.eventCode ? evidenceOccurrence.value : '';
   renderedSnapshot = { eventCode: snapshot.event.eventCode, sourceVersion: snapshot.sourceVersion, lastRefreshedAt, sessionActive, stale };
@@ -1343,15 +1344,7 @@ function render(snapshot, lastRefreshedAt, stale, source = null, staleReason = n
   const standings = document.querySelector('#standings'); standings.replaceChildren();
   for (const row of snapshot.standings) {
     const tr = document.createElement('tr');
-    const battleScores = row.battleScores.length ? row.battleScores.map((item) => score(item.scoreMicrounits)).join(' · ') : '—';
-    const roundScores = Array.isArray(row.roundScores) && row.roundScores.length
-      ? row.roundScores.map((item) => `Round ${item.roundNumber}: ${score(item.scoreMicrounits)}`).join(' · ')
-      : '—';
-    const columns = publicStandingColumns({ pageIds: snapshot.view.pageIds, publicFieldIds: snapshot.view.publicFieldIds, values: {
-      overall_standing: row.rank ?? '—', player_display_name: row.displayName ?? '—', team_label: row.team ?? '—',
-      total_score: row.scoreTotalMicrounits === null ? '—' : score(row.scoreTotalMicrounits),
-      published_battle_score: battleScores, published_round_score: roundScores,
-    } });
+    const columns = standingColumns(snapshot.view,row);
     for (const { value } of columns) {
       const td = document.createElement('td'); td.textContent = String(value); tr.append(td);
     }
@@ -1497,7 +1490,7 @@ async function loadParticipantChatCapabilities() {
     const result = await api('/api/participant-operations/capabilities');
     if (result.readOnlyGateway === true) {
       for (const status of [participantChatStatus, participantSupportStatus, participantCorrectionStatus, participantRewardStatus, participantResultStatus]) {
-        if (status) status.textContent = 'This live tournament connection is display-only. Use the event’s Discord server for participant actions.';
+        if (status) status.textContent = 'Use the enabled Reader controls for this tournament. Contact the organizer privately for unavailable actions.';
       }
       return;
     }
@@ -1681,7 +1674,7 @@ function renderParticipantStatus(value) {
   participantResultSummary.textContent = `Submission ${submissionStates[value.submissionStatus] || 'Status unavailable'} · ${resultStates[value.resultStatus] || 'Result status unavailable'} · received ${safeDate(value.receivedAt)}`;
   renderActiveScoring(value.activeScoring);
   if (value.score?.status === 'current' && Number.isSafeInteger(value.score.totalMicrounits)) {
-    participantResultScore.textContent = `Current stored score: ${score(value.score.totalMicrounits)} · calculated ${safeDate(value.score.calculatedAt)}`;
+    participantResultScore.textContent = `Current stored score: ${formatScore(value.score.totalMicrounits)} · calculated ${safeDate(value.score.calculatedAt)}`;
   } else if (value.score?.status === 'needs_review') {
     participantResultScore.textContent = `Score is awaiting review. The last stored calculation was ${safeDate(value.score.calculatedAt)} and is not shown as current.`;
   } else {
@@ -2573,7 +2566,8 @@ document.querySelector('#registration-request')?.addEventListener('click', async
   const name = document.querySelector('#registration-name').value.trim();
   const realm = document.querySelector('#registration-realm').value;
   const eventCode = eventCodeInput.value.trim().toUpperCase();
-  if (!/^[a-zA-Z0-9_]{1,40}$/.test(name)) { status('Enter your game name.'); return; }
+  if (!/^[A-Z0-9][A-Z0-9_-]{0,39}$/.test(eventCode)) { status('Enter the tournament event code.'); eventCodeInput.focus(); return; }
+  if (!/^[a-zA-Z0-9_]{1,40}$/.test(name)) { status('Enter your game name using letters, digits or underscores.'); return; }
   button.disabled = true;
   try {
     await api('/api/registration-requests',{method:'POST',body:JSON.stringify({eventCode,name,realm})});

@@ -4,6 +4,19 @@ import { readFile } from 'node:fs/promises';
 
 const source = await readFile(new URL('../src/participant-viewer/viewer.js', import.meta.url), 'utf8');
 
+test('both Readers explain durable registration and name the current replay action', async()=>{
+  for (const file of ['viewer.html','browser-reader.html']) {
+    const html=await readFile(new URL('../src/participant-viewer/'+file,import.meta.url),'utf8');
+    assert.match(html,/30 minutes across organizer restarts/);
+    assert.doesNotMatch(html,/Find allowed battle files and send/);
+    if (file==='viewer.html') {
+      assert.match(html,/id="reader-backup-file" aria-label=/);
+      assert.match(html,/id="choose-replay"[^>]*>Select replay for organizer parsing/);
+    }
+  }
+  assert.doesNotMatch(source,/Use the event’s Discord server for participant actions|Find allowed battle files and send/);
+});
+
 test('clears the saved-upload notice after the final queued upload is confirmed', () => {
   assert.match(source, /if \(cleared && !remainingQueue\.length && currentEvent === submissionEvent && participantDraftNotice\) \{\s*participantDraftNotice\.textContent = '';/);
 });

@@ -441,4 +441,9 @@ for(const source of ['0107','0109','0110','0111'])test(source+' to 0112 preserve
   const changed=new DatabaseSync(retained);
   try{changed.exec('UPDATE score_results SET score_total_microunits=1');}finally{changed.close();}
   assert.throws(()=>verifyUpgrade(paths),/score_results/);
+  const altered=new DatabaseSync(restoredPath);
+  try{altered.exec("UPDATE events SET name='Unexpected change'");}finally{altered.close();}
+  // Use intact migrated copies so this failure is specific to the rollback.
+  await copyFile(repeat,retained);
+  assert.throws(()=>verifyUpgrade(paths),/rollback differs/);
 });

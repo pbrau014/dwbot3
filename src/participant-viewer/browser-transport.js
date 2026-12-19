@@ -1,6 +1,7 @@
+import {standingColumns, submissionScore} from './public-standings.js';
 import {bindReaderValues} from './reader-values.js';
 import {bindReaderMatch} from './reader-match.js';
-import {requestedEvidenceAvailable} from './match-request.js';
+import {containsLog, requestedEvidenceAvailable} from './match-request.js';
 const decode = text => Uint8Array.from(atob(text.replaceAll('-', '+').replaceAll('_', '/')), c => c.charCodeAt(0));
 
 export async function verifyBrowserUpdate(envelope, key, eventCode, previous) {
@@ -73,9 +74,10 @@ async function start() {
         if(controller.signal.aborted)return;
         const {waitForBattleMeasurement,measurementLabels}=await import('/reader-log.js');
         if(controller.signal.aborted)return;
-        el('preview').textContent='Checking python.log locally every 10 seconds.';
+        const includeRotated=el('watch-rotated').checked;
+        el('preview').textContent='Checking selected logs locally every 10 seconds.';
         const metric=game.logScoreMetric;
-        const values=await waitForBattleMeasurement(dir,id,metric,controller.signal,undefined,true);
+        const values=await waitForBattleMeasurement(dir,id,metric,controller.signal,undefined,true,{includeRotated});
         if(!values||controller.signal.aborted||!session?.replayUploadAvailable)return;
         const arenaId=id||values.arenaId;
         el('arena').value=arenaId;
@@ -85,8 +87,9 @@ async function start() {
           .map(([key,value])=>measurementLabels[key]+' '+value).join(' · ')+'. Review before sending. Only '+measurementLabels[metric]+' will be sent.';
         el('submit-score').disabled=false;
       }catch(error){
-        if(!controller.signal.aborted)el('preview').textContent=error.message==='Multiple new battles. Enter the battle ID.'?
-          'Multiple new battles. Enter the matching battle ID.':'Monitoring stopped. Choose the local file manually or try again.';
+        const parser=await import('/reader-log.js').catch(()=>null);
+        if(!controller.signal.aborted)el('preview').textContent=parser?.monitoringAdvice(error) ??
+          'Reconnect and refresh the Reader before monitoring again.';
       }finally{if(watch===controller)stopWatching();}
     };
   }
@@ -211,8 +214,7 @@ async function start() {
     const current=session;
     if(!current||compose.inert)return;
     const kind=el('audience').value;
-    const rawResult=/\[SysMessagesFactory\]|\[BattleReplay\]|['"]arenaUniqueID['"]\s*:|['"]type['"]\s*:\s*['"]BattleResults['"]/i;
-    if(rawResult.test(el('message-body').value)||rawResult.test(el('case-reference').value)){
+    if(containsLog(el('message-body').value)||containsLog(el('case-reference').value)){
       el('message-status').textContent='Remove copied log records. Use the local measurement picker for python.log.';
       return;
     }
@@ -365,8 +367,7 @@ async function start() {
       if (current !== session) return;
       const list = items.slice(0,10).map(item => {
         const row = document.createElement('li');
-        const score = item.scoreStatus === 'current' && Number.isSafeInteger(item.totalMicrounits)
-          ? 'Score ' + item.totalMicrounits / 1000000 : 'No current score';
+        const score = submissionScore(item);
         row.textContent = [new Date(item.receivedAt).toLocaleString(),item.submissionId,
           item.submissionStatus.replaceAll('_',' '),score].join(' · ');
         if (current.replayUploadAvailable && item.submissionStatus === 'completed') {
@@ -417,8 +418,7 @@ async function start() {
       if (receipt.status === 'pending') { output.textContent = 'Pending confirmation. Keep this reference and check again.'; return; }
       if (receipt.status === 'score_rejected') { output.textContent = 'Score declined. Check the scheduled game with the organizer.'; return; }
       if (!['replay_received','score_received'].includes(receipt.status) || !receipt.recordId) throw Error('Invalid receipt');
-      const score = receipt.scoreStatus === 'current' && Number.isSafeInteger(receipt.totalMicrounits)
-        ? 'Score ' + receipt.totalMicrounits / 1000000 : 'No current score';
+      const score = submissionScore(receipt);
       output.textContent = [receipt.status === 'replay_received' ? 'Replay received' : 'Measurement received',
         'Organizer submission '+receipt.recordId,receipt.submissionStatus.replaceAll('_',' '),score].join(' · ');
     } catch (error) {
@@ -466,8 +466,7 @@ async function start() {
       failures = 0;
       el('results').replaceChildren(...snapshot.standings.map(row => {
         const item = document.createElement('li');
-        item.textContent = [row.rank, row.displayName, row.team,
-          row.scoreTotalMicrounits == null ? null : row.scoreTotalMicrounits / 1e6].filter(v => v != null).join(' · ');
+        item.textContent = standingColumns(snapshot.view,row).map(column=>column.value).join(' · ');
         return item;
       }));
       report(current.eventCode + ' · Verified update ' + signedSnapshot.updateSequence +
@@ -509,7 +508,12 @@ async function start() {
         el('connected').hidden = false;
         await refresh();
       }
-    } catch { report('Check your event code, invitation and connection, then try again.'); }
+    } catch (error) {
+      if (id==='register') report(error.status===429?
+        'Registration is busy. Wait and try again or contact the organizer privately.':
+        'Request failed. Check the event code, game name, realm and connection, then try again.');
+      else report('Check your event code, invitation and connection. Ask for a fresh code if it expired or was already used.');
+    }
     finally { el('access').inert = false; }
   };
   el('refresh').onclick = refresh;

@@ -559,8 +559,15 @@ test('browser-only Reader registers, redeems, verifies signed standings, rejects
     el('arena').value='42';
     await el('measurement').onsubmit({preventDefault(){}});
     if (!el('preview').textContent.includes('Ship XP 72')) return;
-    window.testDirectory={getFileHandle:async()=>({getFile:async()=>selectedLog})};
+    window.testDirectory={getFileHandle:async()=>{throw new DOMException('private path','NotAllowedError');}};
     if(!el('watch-log').getClientRects().length)return;
+    await el('watch-log').onclick();
+    if(!el('preview').textContent.includes('Folder access denied')||!el('submit-score').disabled)return;
+    el('watch-rotated').checked=true;
+    window.testDirectory={getFileHandle:async name=>{
+      if(name!=='python_2.log')throw new DOMException('Missing','NotFoundError');
+      return {getFile:async()=>new File([selectedLog],name)};
+    }};
     await el('watch-log').onclick();
     if(!el('preview').textContent.includes('Ship XP 72')||!el('preview').textContent.includes('Only Damage'))return;
     await el('submit-score').onclick();

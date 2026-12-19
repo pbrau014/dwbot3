@@ -30,6 +30,16 @@ def test_game_only_coverage_counts_zero_missing_and_unusable_measurements_separa
     assert all(value not in json.dumps(report) for value in ("333333", "never-send-this", "account_id"))
 
 
+def test_inventory_distinguishes_missing_rows_from_values_unsafe_for_the_reader():
+    module = runpy.run_path(str(Path(__file__).resolve().parents[2] / "scripts/qualify-replay-measurements.py"))
+    report = module["empty_report"]()
+    players = [None] + [{"server_results": {"damage": n}} for n in
+                        (0, 2**53 - 1, 2**53, 10**400, float("nan"), float("inf"))]
+    module["observe"](report, "training", players)
+    assert report["fields"]["damage"]["modes"]["training"] == {
+        "positive": 1, "zero": 1, "missing": 1, "invalid": 4}
+
+
 def test_replay_parser_uses_exact_build_data_without_remote_resolution(tmp_path, monkeypatch):
     module = runpy.run_path(str(Path(__file__).resolve().parents[2] / "src/replay/python/wows_ingestion.py"))
     monkeypatch.setenv("DWBOT_GAME_DATA_ROOT", str(tmp_path))

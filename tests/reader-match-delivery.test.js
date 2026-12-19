@@ -17,6 +17,43 @@ function local() {
 }
 const receipt={gameId,status:'received',receivedAt:'2026-12-19T00:00:00.000Z',submissionId:'match-submission',reportId:'rpt'};
 
+test('receipt recovery rejects non-date metadata and strips unexpected fields on write and reopen',async()=>{
+  const {target,body,open,data}=local();
+  target.accept(body);
+  await target.deliver(gameId,async()=>({...receipt,receivedAt:'2026-12-19 (private)',raw:'private'}));
+  assert.equal(target.read(gameId).phase,'checking');
+  await open().deliver(gameId,async()=>({...receipt,raw:'private'}));
+  const [key,stored]=[...data][0];
+  assert.doesNotMatch(stored,/private/);
+  data.set(key,JSON.stringify({phase:'received',raw:'private',receipt:{...receipt,raw:'private'}}));
+  assert.deepEqual(open().read(gameId),{phase:'received',receipt});
+});
+
+test('forty confirmed games recover interrupted responses without resending stored results',async()=>{
+  const {open}=local(), accepted=new Set();
+  for(let i=0;i<40;i++){
+    const id='game-'+i,reader=open();
+    const draft=reader.draft(id,{revision,arenaId:String(500+i),outcome:'win',values:{kills:0,damage:i}});
+    const body=prepareReport({eventCode,match:{...match,gameId:id},draft,retryKey:randomUUID()});
+    reader.accept(body);
+    const deliveries=[];
+    await reader.deliver(id,async request=>{
+      deliveries.push(request);
+      accepted.add(request.retryKey);
+      throw Error('reply lost');
+    });
+    const saved=await open().deliver(id,async request=>{
+      deliveries.push(request);
+      return {...receipt,gameId:id,submissionId:'submission-'+i};
+    });
+    assert.equal(saved.phase,'received');
+    assert.deepEqual(deliveries,[body,{eventCode,gameId:id,retryKey:body.retryKey}]);
+    await open().deliver(id,async()=>deliveries.push('duplicate'));
+    assert.equal(deliveries.length,2);
+  }
+  assert.equal(accepted.size,40);
+});
+
 test('prefilled result and verified zero cannot be silently overridden or attributed to local extraction',()=>{
   const {target,draft}=local();
   const scoped={...match,verifiedOutcome:'draw',arenaId:'100',inputs:[{id:'kills',verified:0},{id:'damage'}]};

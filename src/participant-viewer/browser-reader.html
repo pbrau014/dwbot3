@@ -8,6 +8,8 @@
   main{max-width:40rem;margin:6vh auto;padding:1.4rem}small{color:#65d9cf;letter-spacing:.13em}
   form,details,section{background:#132c41;padding:1.2rem;border-radius:.7rem;margin:1rem 0}
   input,select,button{display:block;box-sizing:border-box;font:inherit;padding:.6rem;border:1px solid #567189;border-radius:.35rem}
+  input[type=checkbox]{display:inline-block;width:auto;margin-right:.5rem}
+  main{overflow-wrap:anywhere}button{max-width:100%}
   input,select{width:100%;margin:.3rem 0 1rem;background:#0b1b2a}
   button{background:#65d9cf;color:#081928;font-weight:600;margin:.8rem 0;cursor:pointer}
   summary{cursor:pointer}button:disabled{opacity:.5}li{padding:.5rem}#status{color:#bfe7ff}
@@ -22,7 +24,7 @@
       <button>Connect to tournament</button>
     </form>
     <details><summary>Need an invitation?</summary>
-      <p>Send your game name and realm for organizer approval. Contact the organizer privately for your code. Requests expire after 30 minutes or an organizer restart.</p>
+      <p>Send your game name and realm for organizer approval. Contact the organizer privately for your code. Requests remain pending for up to 30 minutes across organizer restarts. An unused code may need to be reissued after a restart.</p>
       <form id="register">
         <label>Game name<input id="name" pattern="[A-Za-z0-9_]{1,40}" required></label>
         <label>Realm<select id="realm"><option>NA</option><option>EU</option><option>ASIA</option></select></label>
@@ -69,7 +71,10 @@
       <label>Local python.log or replay<input id="file" type="file" accept=".log,.wowsreplay" required></label>
       <button>Preview locally</button>
       <button type="button" id="watch-log" hidden>Watch a folder for this battle</button>
-      <p id="watch-help" hidden>Leave Battle ID blank to watch for a new result. Keep this page open. Monitoring stops at preview and never sends automatically.</p>
+      <div id="watch-help" hidden>
+        <p>Leave Battle ID blank before a new battle. For a finished battle, enter its ID. Keep this page open. Monitoring stops at preview and never sends automatically.</p>
+        <label><input type="checkbox" id="watch-rotated"> Also check python_1.log through python_5.log in this folder</label>
+      </div>
       <output id="preview"></output>
       <button type="button" id="submit-score" disabled>Send reviewed value</button>
     </form>

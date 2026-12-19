@@ -10,6 +10,23 @@ function openSnapshot(path) {
   return new DatabaseSync(pathToFileURL(path).href+'?immutable=1',{readOnly:true});
 }
 
+// Compare every application table on the three same-version snapshots. The
+// upgraded database has a different schema, so compare its stable records below.
+function rollbackFingerprint(db) {
+  const hash=createHash('sha256');
+  const schema=db.prepare("SELECT type,name,tbl_name,sql FROM sqlite_schema WHERE name NOT GLOB 'sqlite_*' ORDER BY type,name").all();
+  hash.update(JSON.stringify(schema));
+  for(const entry of schema){
+    if(entry.type!=='table')continue;
+    const query=db.prepare('SELECT * FROM "'+entry.name.replaceAll('"','""')+'"');
+    query.setReadBigInts(true);
+    const rows=query.all().map(row=>createHash('sha256').update(JSON.stringify(row,
+      (_,v)=>typeof v==='bigint'?{integer:String(v)}:v)).digest('hex')).sort();
+    hash.update(JSON.stringify([entry.name,rows]));
+  }
+  return hash.digest('hex');
+}
+
 function inspect(path,version) {
   const db=openSnapshot(path);
   try{
@@ -37,7 +54,7 @@ function inspect(path,version) {
       records.signedReceipts={hash:createHash('sha256').update(JSON.stringify(receipts)).digest('hex')};
       if(receipts.some(row=>row.snapshot_sha256!==null||row.snapshot_at!==null))throw Error('Unexpected signed receipt during disconnected upgrade');
     }
-    return {ledger,records};
+    return {ledger,records,rollback:version<112?rollbackFingerprint(db):null};
   }finally{db.close();}
 }
 
@@ -57,6 +74,8 @@ export function verifyUpgrade(paths){
     if(!i)continue;
     const migrated=i>=2&&i<=4;
     const current=inspect(file,migrated?112:version);
+    if(!migrated && current.rollback!==before.rollback)
+      throw Error('Backup or rollback differs from the original database at snapshot '+i);
     const expected=migrated&&upgraded?upgraded:before;
     if(JSON.stringify(current.ledger.slice(0,expected.ledger.length))!==JSON.stringify(expected.ledger))
       throw Error('Ledger changed at snapshot '+i);

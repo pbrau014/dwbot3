@@ -37,6 +37,19 @@ export async function extractScoreFromLog(file, metric, arenaId) {
 
 const discoverBattle=Symbol('local battle discovery');
 
+export function monitoringAdvice(error) {
+  if(error?.name==='NotAllowedError'||error?.name==='SecurityError')
+    return 'Folder access denied. Select the folder again and allow read access, or choose a local file manually.';
+  if(error?.name==='AbortError')return 'Folder selection cancelled. Nothing was sent.';
+  if(error?.message==='Monitoring timed out')
+    return 'No matching result yet. Check the battle ID and folder. If the game restarted, include rotated logs and try again.';
+  if(error?.message==='Multiple new battles. Enter the battle ID.')
+    return 'Multiple new battles found. Enter the matching battle ID and retry.';
+  if(/conflicting/i.test(error?.message||''))
+    return 'Conflicting values found. Verify the battle ID and check the result with the organizer before submitting.';
+  return 'Monitoring stopped. Select the local file manually or try again.';
+}
+
 // Session-only folder access. Never enumerate entries or send file data.
 export async function waitForBattleMeasurement(directory,arenaId,metric,signal,
   pause=()=>new Promise(resolve=>setTimeout(resolve,10000)),preview=false,

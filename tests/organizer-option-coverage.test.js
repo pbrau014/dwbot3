@@ -9,6 +9,26 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {isPublicViewSelectionSupported} from '../src/domain/public-view-capabilities.js';
 
+// A changed rulebook paragraph alone cannot prove propagation into operational settings.
+function expectedConsumers(id) {
+  if (/^score_(damage|kills|race|class)_/.test(id)) return ['compiledScoringProfile'];
+  if (/^evidence_(requirement_|policy_scope$)/.test(id))
+    return ['evidenceCollectionPolicy','reader.evidenceRequirements'];
+  if (['participant_python_log_retention','replay_retention_period','evidence_appeal_window'].includes(id))
+    return ['evidenceRetentionPolicy'];
+  if (['prize_policy','prize_pool_schedule'].includes(id)) return ['prizeConfiguration'];
+  return ({
+    timezone:['reader.timezone'], uses_training_room:['reviewFlags'], registration_method:['reviewFlags'],
+    required_score_fields:['scoreFieldPolicy','reader.requiredScoreFieldIds'],
+    optional_battleresults_groups:['scoreFieldPolicy'], optional_manual_screenshot_metrics:['scoreFieldPolicy'],
+    metric_collection_policy:['metricCollectionPolicy','reader.metricCollectionPolicy'],
+    wants_participant_viewer:['reader.participantReaderEnabled','reader.deliveryPriority'],
+    participant_view_pages:['reader.pageIds'], participant_public_fields:['reader.publicFieldIds'],
+    participant_viewer_sync_methods:['reader.deliveryMethods','reader.deliveryPriority','reader.refreshPolicy'],
+    participant_connection_mode:['reader.liveConnectionMode'], signed_update_formats:['reader.signedUpdateFormats'],
+  })[id] ?? [];
+}
+
 test('organizer questionnaire round trips every enabled case and accounts for every gated case',async()=>{
   const now='2026-12-01T10:00:00.000Z';
 
@@ -130,9 +150,8 @@ test('organizer questionnaire round trips every enabled case and accounts for ev
      if(item.result==='selection_unavailable_in_this_build') {
        assert.equal(item.eligible && isPublicViewSelectionSupported(row.question,item.id),false,row.question);
      }
-     const expected = {timezone:'reader.timezone',participant_view_pages:'reader.pageIds',
-       participant_public_fields:'reader.publicFieldIds',uses_training_room:'reviewFlags'}[row.question];
-     if(expected && item.result==='compiled') assert.ok(item.changed?.includes(expected),row.question+' '+item.id);
+     if(item.result==='compiled') for(const target of expectedConsumers(row.question))
+       assert.ok(item.changed?.includes(target),row.question+' '+item.id+' should change '+target);
      if(item.result==='outside_active_paths') assert.ok(['season-structure','advancement','scoring-side-prizes','scoring-coefficients-grand','streaming'].includes(row.screen),row.question);
      if(item.result==='hidden') assert.equal(row.question,'streaming_enabled');
    }

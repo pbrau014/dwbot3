@@ -12,7 +12,7 @@ import { validateParticipantOperationEnvelope } from '../feed/participant-operat
 import { publicSnapshotSha256, validatePublicTournamentSnapshot } from '../feed/public-feed-contract.js';
 import { verifySignedPublicSnapshot, decodeCompactPublicSnapshot, signedSnapshotLimits, expandSignedSnapshotTransfer } from '../feed/signed-public-snapshot.js';
 import { recoveryLimit } from './reader-recovery.js';
-import {matchRequest} from './match-request.js';
+import {containsLog, matchRequest} from './match-request.js';
 import { normalizeParticipantEventProfile, participantPublicKeyPem } from './event-profile.js';
 import { createProtocolV1ReaderClient } from './protocol-v1-reader-client.js';
 import { PARTICIPANT_DIAGNOSTIC_EVENT_TYPES, readParticipantDiagnosticHistory } from './diagnostics-log.js';
@@ -1072,7 +1072,7 @@ export async function startParticipantViewer({ gatewayUrl = null, eventCode = nu
           typeof data.content==='string'&&data.content.trim()&&data.content.length<=1200&&
           typeof data.retryKey==='string'&&/^[a-zA-Z0-9_-]{16,80}$/.test(data.retryKey)&&
           (data.kind!=='appeal'||(typeof data.reference==='string'&&data.reference.length<=100))&&
-          !/\[SysMessagesFactory\]|\[BattleReplay\]|['"]arenaUniqueID['"]\s*:|['"]type['"]\s*:\s*['"]BattleResults['"]/i.test(data.content+' '+(data.reference||''));
+          !containsLog(data.content) && !containsLog(data.reference);
         if(session!==active||active.eventCode!==data?.eventCode||(!validRead&&!validWrite)){
           send(response,400,{error:'invalid_message'});return;
         }

@@ -1,9 +1,7 @@
 import {createHash} from 'node:crypto';
 import {createReaderAppeal} from './participant-tournament-chat.js';
 
-function containsLog(value){
-  return /\[SysMessagesFactory\]|\[BattleReplay\]|['"]arenaUniqueID['"]\s*:|['"]type['"]\s*:\s*['"]BattleResults['"]/i.test(value);
-}
+import {containsLog} from '../participant-viewer/match-request.js';
 function clean(value) {
   if(typeof value!=='string'||!value.trim()||containsLog(value)||value.length>1200||/[\x00-\x08\x0b-\x1f]/.test(value)) throw new Error('Invalid message');
   return value.trim();

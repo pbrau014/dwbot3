@@ -18,6 +18,22 @@ test('one local stream returns only supported battle measurements and rejects co
     /conflicting scores/);
 });
 
+import {containsLog} from '../src/participant-viewer/match-request.js';
+import {validateParticipantOperationEnvelope} from '../src/feed/participant-operation-relay.js';
+
+test('copied log lines and paths cannot enter chat or a support reference',()=>{
+  const request={schemaVersion:1,idempotencyKey:'reader-privacy-test-100',operationId:'send-tournament-chat'};
+  for(const text of ['[BattleReplay] example','2026-12-10 10:30:01.123: [Engine] sample',
+    'C:\\Games\\profile\\python_2.log','/home/example/profile/python.log','"arenaUniqueID":123']){
+    assert.ok(containsLog(text));
+    assert.throws(()=>validateParticipantOperationEnvelope({...request,payload:{message:text}}));
+    assert.throws(()=>validateParticipantOperationEnvelope({...request,operationId:'submit-support-request',
+      payload:{reference:text,message:'Please help',category:'technical'}}));
+  }
+  const message='Where do I select python.log for round 2?';
+  assert.equal(validateParticipantOperationEnvelope({...request,payload:{message}}).payload.message,message);
+});
+
 import { inspectLog } from '../src/replay/post-match-watcher.js';
 
 test('watcher keeps only typed battle values and ignores player identifiers', () => {
@@ -83,6 +99,25 @@ test('opted-in rotation monitoring waits for readable results and rejects a conf
   current++;
   await assert.rejects(collect(),/Conflicting/);
   await assert.rejects(waitForBattleMeasurement({getFileHandle:missing},'42','kills',signal,async()=>{},true,{maxChecks:2}),/timed out/);
+});
+
+test('forty consecutive previews ignore prior battles across rotations and interrupted reads',async()=>{
+  let history=line(100,1);
+  for(let i=1;i<=40;i++){
+    let attempt=0;
+    const next=line(100+i,i%5);
+    const directory={getFileHandle:async name=>{
+      if(name!=='python.log')throw new DOMException('Missing','NotFoundError');
+      return {getFile:async()=>{
+        if(attempt===1)throw new DOMException('Interrupted','NotReadableError');
+        return new File([history,attempt===2?next:''],'python.log');
+      }};
+    }};
+    const preview=await waitForBattleMeasurement(directory,'','kills',new AbortController().signal,
+      async()=>{attempt++;},false,{includeRotated:true,maxChecks:3});
+    assert.deepEqual(preview,{arenaId:String(100+i),kills:i%5});
+    history=i%5===0?'':history+next;
+  }
 });
 
 test('automatic collection skips existing battles, handles rotation, and never guesses between new results',async()=>{

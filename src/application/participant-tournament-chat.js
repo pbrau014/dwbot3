@@ -1,3 +1,4 @@
+import {containsLog} from '../participant-viewer/match-request.js';
 import { createHash } from 'node:crypto';
 import { validateParticipantOperationEnvelope } from '../feed/participant-operation-relay.js';
 import { deriveRequiredManualRewardMetrics } from '../domain/manual-reward-requirements.js';
@@ -540,7 +541,7 @@ function createOperations({ opened, discordClient, correctionService = null, gui
       return Object.freeze({ status: 'declined', result: Object.freeze({ reasonCode: 'workspace_unavailable' }) });
     }
 
-    if (/\[SysMessagesFactory\]|\[BattleReplay\]|['"]arenaUniqueID['"]\s*:|['"]type['"]\s*:\s*['"]BattleResults['"]/i.test(request.payload.message+' '+(request.payload.reference||''))) {
+    if (containsLog(request.payload.message) || containsLog(request.payload.reference)) {
       return Object.freeze({status:'declined',result:Object.freeze({reasonCode:'invalid_request'})});
     }
     const content = isChat
