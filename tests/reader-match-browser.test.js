@@ -55,7 +55,6 @@ async function drive(installed) {
     el(id).value=String(value);el(id).dispatchEvent(new Event(type,{bubbles:true}));
   };
   if(!root.getClientRects().length)throw Error('hidden report');
-  const realOnline=navigator.onLine;
   Object.defineProperty(navigator,'onLine',{configurable:true,value:false});
   set('match-arena','2092681662513669');
   const data=new DataTransfer();
@@ -76,9 +75,14 @@ async function drive(installed) {
   const check=await (await fetch('/before')).text();
   if(check!=='empty')throw Error('premature');
   click('Accept and Send');
-  Object.defineProperty(navigator,'onLine',{configurable:true,value:realOnline});
-  window.dispatchEvent(new Event('online'));
+  function reconnect() {
+    Object.defineProperty(navigator,'onLine',{configurable:true,value:true});
+    window.dispatchEvent(new Event('online'));
+  }
+  if (installed) reconnect();
+  else click('Check delivery'); // Loopback can work even when Windows reports offline.
   await wait(()=>document.body.dataset.lost==='yes','response was suppressed');
+  if (!installed) reconnect();
   // The installed helper can reconcile automatically on its next heartbeat.
   await wait(()=>find('Check delivery')||find('Review a correction'),'receipt recovery');
   if (find('Cancel and reopen draft')) throw Error('unsafe cancellation');

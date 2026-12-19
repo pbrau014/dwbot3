@@ -75,8 +75,8 @@ export function bindReaderMatch({root,request,loadParser,openEvidence,openCorrec
     notice.setAttribute('role','alert');
   };
   const present=()=>view?.matches.find(m=>m.gameId===matchId);
-  async function deliver(gameId) {
-    if (!navigator.onLine || !queue || inFlight.has(queueKey(gameId))) return;
+  async function deliver(gameId,manual=false) {
+    if ((!manual && !navigator.onLine) || !queue || inFlight.has(queueKey(gameId))) return;
     const target=session,scope=view.scope,pending=queueKey(gameId);
     const current=()=>session===target && view?.scope===scope;
     inFlight.add(pending);
@@ -129,7 +129,7 @@ export function bindReaderMatch({root,request,loadParser,openEvidence,openCorrec
       if (unsent) button(root,'Cancel and reopen draft',()=>{
         try{queue.cancel(id);draw();}catch{report('Delivery may have started. Check the receipt before editing.');}
       });
-      button(root,'Check delivery',()=>deliver(id));
+      button(root,'Check delivery',()=>deliver(id,true));
       return;
     }
     report(states[match.state]);
