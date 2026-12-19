@@ -1,6 +1,6 @@
 # Communication changes — installer and Windows VM acceptance
 
-Use an independently verified candidate including migration 0110 and the shared Reader forms. The Windows Reader package export test is separate from organizer installation. Workflow 138 covers the earlier e00a9a2 only.
+Step 8 used unsigned development packages at the revisions listed below. The organizer and Reader have separate hashes. Workflow 147 verified d5cd57d only.
 
 ## Package evidence
 
@@ -70,11 +70,20 @@ Use one row per scenario and platform. Leave unobserved checks open. A local fix
 
 | Scenario | Candidate SHA | Package SHA-256 | OS and snapshot | Expected vs observed | Evidence reference | Status |
 |---|---|---|---|---|---|---|
-| Clean install and first launch | — | — | Windows guest | — | — | NOT RUN |
-| Upgrade, second startup and rollback | — | — | Windows guest | — | — | NOT RUN |
-| Keep-data uninstall and reinstall | — | — | Windows guest | — | — | NOT RUN |
-| Reader, route, session and provider recovery | — | — | Independent network | — | — | NOT RUN |
-| Mixed tournament and signed publication | — | — | Live destinations | — | — | NOT RUN |
+| Clean install and first launch | aecd3d6 | A | Windows 11 VM | Wizard, PROCESS_RUNNING, loopback and restored registration | local.json | PASSED |
+| Upgrade, second startup and rollback | d5cd57d | D | Windows 11 VM | 0107, 0109 and 0110 rollback boots. 0111 data restoration only | guest/run-new-f004aea4.log | PASSED in stated scope |
+| Keep-data uninstall and reinstall | d5cd57d | D | Windows 11 VM | Markers preserved and loopback recovered | guest/run-new-f004aea4.log | PASSED |
+| Reader, route, session and provider recovery | aecd3d6 | A + R | Windows 11 VM and host | Cellular drop and recovery in VM. Separate host Reader survived organizer process restart | local.json and combined.json | PASSED with substitutes |
+| Mixed tournament and signed publication | aecd3d6 | A + R | Host and VM Discord | 40 original and 40 revised Excel matches, two signed imports, one Discord message | combined.json | PASSED in stated scope |
+| R11 offline tournament | aecd3d6 | A | Isolated Windows host installation | One selected Discord publication after reviewed reconnect. No excluded or repeat delivery | r11.json | PASSED |
+
+Package SHA-256 keys
+
+- A — organizer db2b372d0361e08cb472fbbc7f358b5b3ebb7a9f5a92017ee327deb23564261f
+- R — Reader 766e28926c00d90eb79ba5d566106270b15f8d0bd62abef14253d3411ffce218
+- D — earlier organizer 3be549297e3ca9ea663377c2bd52f2fdd69b4bf8fc7e41e0d46bddbe4cea313b
+
+JSON receipts are in build/receipts/Step8-aecd3d6. Guest logs are relative to .tmp-test-db/acceptance-d5cd57d. The VM was DWBOT-Win11-Clean on B14-before-guest-acceptance. The older upgrade results remain specific to D. See docs/MASTER_PLAN.md Step 8 for the limits of each scenario.
 
 ## Closeout
 
