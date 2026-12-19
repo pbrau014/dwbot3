@@ -89,11 +89,11 @@ export function installTournamentActivity({panel,live,requestJson,eventId,openCo
       }
     }
     const d=view.final.destinations;
-    const audiences=[d.reader?'authorized Readers':'',...d.discord.map(p=>'Discord '+p),d.feed?'participant feed':''].filter(Boolean).join(', ');
+    const audiences=[d.offline?'offline distribution by signed file':'',d.reader?'authorized Readers':'',...d.discord.map(p=>'Discord '+p),d.feed?'participant feed':''].filter(Boolean).join(', ');
     if(view.final.canPublish){
       add(content,'p','Review final standings for '+audiences+'.');
-      button(content,'Publish Final Results',()=>save(view.event.id,{action:'publish',revision:view.final.revision},
-        'Publish this final revision for '+audiences+'?')).dataset.action='publish';
+      button(content,d.offline?'Approve Offline Results':'Publish Final Results',()=>save(view.event.id,{action:'publish',revision:view.final.revision},
+        d.offline?'Approve these results for offline distribution? Download, share and confirm the signed file under Publication & Archives.':'Publish this final revision for '+audiences+'?')).dataset.action='publish';
     }else if(view.final.approved)add(content,'p','Approved for publication '+view.final.publishedAt+'. Check delivery under Publication & Archives.');
     else add(content,'p','Final publication requires current scores, finished evenings and an enabled destination.');
     const decisions=add(content,'details');add(decisions,'summary','Dispute decisions ('+(view.decisions.length+(view.outcomeDecisions?.length||0))+')');

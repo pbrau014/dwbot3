@@ -373,7 +373,8 @@
             </div>
           </form>
           <section class="status-box">
-            <h4>Signed updates for Discord</h4><p class="help">Share the signed file or text in <code>#tournament-information</code>. Participants import it using the event profile you gave them.</p>
+            <h4>Signed updates for Discord and Offline mode</h4><p class="help">Share the signed update in <code>#tournament-information</code> or distribute the full file offline. Participants import it using their event profile. Offline organizers must confirm distribution before closing, then share and confirm the closed update before archiving.</p>
+            <button type="button" id="confirm-offline-delivery" hidden>Confirm offline distribution</button>
             <label for="signed-update-base">Reader’s saved update sequence (leave blank for a full update)</label>
             <input id="signed-update-base" type="number" min="1" step="1">
             <div class="action-row"><button type="button" id="download-signed-viewer-update" class="button secondary" disabled>Download signed update file</button><button type="button" id="copy-signed-viewer-update" class="button secondary" disabled>Copy compact update text</button><button type="button" id="download-reader-history" class="button secondary" disabled>Download Discord recovery history</button></div>
@@ -445,7 +446,7 @@
               <select id="admin-event-closeout-status" required disabled><option value="">Choose an event state</option><option value="paused">Paused</option><option value="closed">Closed / begin final appeal window</option><option value="archived">Archived / lock final event record</option></select>
               <label for="admin-event-closeout-reason">Reason</label><textarea id="admin-event-closeout-reason" maxlength="500" required disabled></textarea>
               <button type="submit" class="button secondary danger-action" id="admin-event-closeout-submit" disabled>Apply guarded event action</button>
-              <p id="admin-event-closeout-status-message" class="help" role="status" aria-live="polite">Closing requires completed or voided games, actual end times and a current official Discord publication. Archiving also requires resolved appeals.</p>
+              <p id="admin-event-closeout-status-message" class="help" role="status" aria-live="polite">Closing requires completed or voided games, actual end times and current published standings. Archiving also requires a closed update and resolved appeals.</p>
             </form>
         </footer>
       </section>

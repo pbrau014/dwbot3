@@ -148,7 +148,8 @@ export function createTournamentActivity({opened,now=tournamentDate,connections=
     const enabledDiscord=publication.discord.filter(d=>d.enabled&&d.visibility==='public');
     const destinations={reader:Boolean(route.readerEnabled),discord:route.discordEnabled?enabledDiscord.map(d=>d.purpose):[],
       feed:Boolean(route.readerEnabled&&publication.feed?.enabled)};
-    const hasDestination=destinations.reader || destinations.discord.length>0;
+    if (route.manualPublication && !route.readerEnabled && !route.discordEnabled) destinations.offline = true;
+    const hasDestination=destinations.reader || destinations.discord.length>0 || destinations.offline === true;
     const canPublish=Boolean(event.status!=='archived'&&allClosed&&final.allPlayed&&!final.approved&&rows.standings.length&&
       !rows.pendingRoundRevisions.length&&hasDestination&&!publication.reconciliationHolds.length);
     if(allClosed&&!final.approved&&!hasDestination)add('offline_publication','publication','Choose a connection, then review synchronization before publishing');

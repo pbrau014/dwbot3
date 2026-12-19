@@ -421,9 +421,12 @@ async function downloadParticipantEventProfile() {
 }
 let signedViewerUpdateBusy = false;
 let signedViewerCompactText = '';
+let offlineDownload = null;
 function updateSignedViewerUpdateControls() {
   const ready = Boolean(sessionToken && health?.database === 'ready' && byId('publication-event')?.value && !signedViewerUpdateBusy);
   byId('download-signed-viewer-update').disabled = !ready;
+  const delivery = byId('confirm-offline-delivery');
+  if (delivery) delivery.hidden = !ready || offlineDownload?.eventId !== byId('publication-event').value;
   if (byId('download-reader-history')) byId('download-reader-history').disabled = !ready;
   byId('copy-signed-viewer-update').disabled = !ready || !signedViewerCompactText;
 }
@@ -436,6 +439,7 @@ async function downloadSignedViewerUpdate() {
   if (baseSequence !== undefined && !Number.isSafeInteger(baseSequence)) {
     statusText('signed-viewer-update-status', 'Enter a positive whole update sequence.', 'error'); return;
   }
+  offlineDownload = null;
   signedViewerUpdateBusy = true; signedViewerCompactText = ''; byId('signed-viewer-update-text').value = '';
   updateSignedViewerUpdateControls(); statusText('signed-viewer-update-status', 'Creating and signing the current participant-safe update…');
   try {
@@ -452,6 +456,11 @@ async function downloadSignedViewerUpdate() {
     if (hash !== update.sha256) throw new Error('invalid_signed_update_hash');
     const link = document.createElement('a'); link.href = URL.createObjectURL(new Blob([fileText], { type: 'application/json' })); link.download = update.fileName; link.hidden = true; document.body.append(link); link.click();
     setTimeout(() => { URL.revokeObjectURL(link.href); link.remove(); }, 0);
+    if (update.confirmOfflineDelivery && byId('publication-event').value === eventId) {
+      offlineDownload = { eventId, hash, fileName: update.fileName };
+      statusText('signed-viewer-update-status', 'Distribute ' + update.fileName + ' to participants. Confirm only after sharing it. Downloading alone does not publish standings.');
+      return;
+    }
     signedViewerCompactText = typeof update.compactText === 'string' ? update.compactText : '';
     byId('signed-viewer-update-text').value = signedViewerCompactText;
     statusText('signed-viewer-update-status', signedViewerCompactText
@@ -3555,7 +3564,7 @@ async function submitEventTransition(event, prefix, allowed) {
     await loadAdminAppealCases();
   }catch(error){
     const code=error?.message;
-    statusText(messageId,code==='appeal_window_open'?'The configured appeal window has not expired yet.':code==='unresolved_appeals'?'Resolve all open formal appeal cases before archiving.':code==='participant_hub_not_current'?'In Direct mode, refresh the signed standings in a connected Reader. Otherwise publish the current participant hub. Resolve pending score revisions before closing or archiving.':code==='event_schedule_not_ready'?'Scheduling requires a current approved rules review, event start and end times, and at least one planned game that fits the event window.':code==='games_not_closed'?'Close or void each scheduled game and record its actual end before closing the event.':code==='event_status_transition_rejected'?'The current event status does not allow that transition.':'Event status was not changed. Check current game, publication, and appeal readiness.','error');
+    statusText(messageId,code==='appeal_window_open'?'The configured appeal window has not expired yet.':code==='unresolved_appeals'?'Resolve all open formal appeal cases before archiving.':code==='participant_hub_not_current'?'In Offline mode, download a full signed update, distribute it and confirm delivery. In Direct mode, refresh signed standings in a connected Reader. Otherwise publish the current participant hub. Resolve pending score revisions before closing or archiving.':code==='event_schedule_not_ready'?'Scheduling requires a current approved rules review, event start and end times, and at least one planned game that fits the event window.':code==='games_not_closed'?'Close or void each scheduled game and record its actual end before closing the event.':code==='event_status_transition_rejected'?'The current event status does not allow that transition.':'Event status was not changed. Check current game, publication, and appeal readiness.','error');
   }finally{eventTransitionBusy=false;syncEventTransitionControls();}
 }
 byId('admin-event-progression-form').addEventListener('submit', event => submitEventTransition(event,'admin-event-progression',['active']));
@@ -4264,6 +4273,24 @@ byId('download-participant-viewer-package').addEventListener('click', downloadPa
 byId('export-participant-roster').addEventListener('click', () => { void saveParticipantRosterExport(); });
 byId('download-participant-event-profile').addEventListener('click', downloadParticipantEventProfile);
 byId('download-signed-viewer-update').addEventListener('click', downloadSignedViewerUpdate);
+byId('confirm-offline-delivery')?.addEventListener('click', async () => {
+  const saved = offlineDownload;
+  if (!saved || signedViewerUpdateBusy || saved.eventId !== byId('publication-event').value) return;
+  if (!window.confirm('Have you distributed ' + saved.fileName + ' to all participants? This records publication and can affect the appeal deadline.')) return;
+  signedViewerUpdateBusy = true;
+  updateSignedViewerUpdateControls();
+  try {
+    const response = await fetch('/api/events/' + encodeURIComponent(saved.eventId) + '/participant-viewer-update', {
+      method: 'POST', headers: { 'content-type': 'application/json', 'x-dwbot-session-token': sessionToken },
+      body: JSON.stringify({ confirmDelivery: saved.hash }),
+    });
+    if (!response.ok || !(await response.json()).deliveredAt) throw new Error('Delivery unconfirmed');
+    offlineDownload = null;
+    statusText('signed-viewer-update-status', 'Offline distribution recorded for ' + saved.fileName + '.', 'success');
+  } catch {
+    statusText('signed-viewer-update-status', 'Could not confirm distribution. Check the event and session. If results changed, download and share a fresh full update.', 'error');
+  } finally { signedViewerUpdateBusy = false; updateSignedViewerUpdateControls(); }
+});
 byId('download-reader-history')?.addEventListener('click', async () => {
   const eventId = byId('publication-event').value;
   if (!eventId || signedViewerUpdateBusy) return;

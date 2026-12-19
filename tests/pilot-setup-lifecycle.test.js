@@ -15,6 +15,9 @@ import {createPublicTournamentProjectionService} from '../src/application/public
 import {createTournamentPublicationWorker} from '../src/application/tournament-publication-worker.js';
 import {createParticipantSnapshotSigningService} from '../src/application/participant-snapshot-signing.js';
 import {createParticipantViewerUpdateExportService} from '../src/application/participant-viewer-update-export.js';
+import {communicationResume} from '../src/runtime/communication-resume.js';
+import {startLocalServer} from '../src/runtime/http-server.js';
+import {tournamentTimeMs} from '../src/context/tournament-clock.js';
 import {startParticipantViewer} from '../src/participant-viewer/server.js';
 import {createFourNightSchedule} from '../src/domain/four-night-beta.js';
 
@@ -40,9 +43,9 @@ function reviewedScore({opened,eventId,game,person,index,actor}) {
   return id;
 }
 
-async function approveResults({opened,eventId,actor,now}) {
+async function approveResults({opened,eventId,actor,now,manual=false}) {
   const service=createTournamentActivity({opened,now:()=>new Date(now()),connections:()=>({
-    readerEnabled:true,reader:'ready',discordEnabled:true,discord:'connected'})});
+    manualPublication:manual,readerEnabled:!manual,reader:'ready',discordEnabled:!manual,discord:'connected'})});
   const state=()=>service.execute({actor,eventId});
   const save=body=>service.execute({actor,eventId,body:{confirmed:true,...body}});
   assert.throws(()=>opened.repositories.events.transitionStatus({eventId,nextStatus:'closed',actor,reason:'Too early',occurredAt:now()}),/Publish the current/);
@@ -280,4 +283,103 @@ test('four-night Pilot preserves selected workbook inputs from settings through 
       assert.equal(imported.snapshot.standings.length,2);
     } finally {await viewer.close();}
   } finally {opened.close();await fs.rm(dir,{recursive:true,force:true});}
+});
+
+test('offline final standings require confirmed full distribution before close and archive',async t=>{
+  const dir=await fs.mkdtemp(path.join(os.tmpdir(),'synthetic-single-page-'));
+  const opened=openDatabase({dataDir:dir});
+  const actor={identity:'synthetic-admin',role:'administrator'};
+  configureReviewedScores(opened);
+  let instant='2026-11-23T16:30:00.000Z';
+  const now=()=>instant;
+  const setup=createOrganizerSetupDraftService({repository:opened.repositories.organizerSetupDrafts,writeQueue:opened.writeQueue,authorize:()=>true,now});
+  const readiness=createOrganizerSetupReadinessService({setupDraftService:setup,repository:opened.repositories.organizerSetupReadiness,authorize:()=>true,now,
+    prerequisitesProvider:()=>({checks:[{id:'discord-workspace',label:'Synthetic Discord',required:true,status:'not_applicable'}]})});
+  const pilot=createPilotSetupService({opened,setup,readiness,discordEnabled:false,applicationReadiness:{getStatus:async()=>({ready:true})},now,checkAccess:async()=>assert.fail('Discord offline'),
+    provisionWorkspace:async()=>assert.fail('Discord offline')});
+  try {
+    let state=await pilot.get(actor);
+    assert.equal(opened.db.prepare('SELECT COUNT(*) n FROM events').get().n,0);
+    const draft=state.draft;
+    draft.name='Synthetic Single-Page Pilot';
+    draft.teamSize=1; draft.roster=draft.roster.filter(p=>p.slot.endsWith('1')).map(p=>({...p,sample:false}));
+    state=await pilot.save(actor,{revision:state.revision,draft});
+    assert.deepEqual(state.issues.map(i=>i.field),[]);
+    assert.ok(state.artifacts);
+    const launch={revision:state.revision,reviewKey:state.reviewKey};
+    await assert.rejects(pilot.start(actor,{...launch,reviewKey:'invalid'}),/pilot_revision_changed/);
+    const mode=(mode,revision)=>{const active={mode,revision,offline:mode==='offline'};return communicationResume({opened,settings:{active,read:async()=>active},simulationMode:false})};
+    mode('offline',1);
+    await pilot.start(actor,launch);
+    const eventId=opened.db.prepare('SELECT event_id FROM pilot_setup').get().event_id;
+    const game=opened.repositories.eventGames.list({eventId})[0];instant=game.ends_at;
+    const repositories=opened.repositories;
+    const clock=()=>new Date(now());
+    const scores=createRoundCalculationService({opened,now:clock});
+    const participants=repositories.events.getEventDetails({eventId}).participants.filter(p=>['participant','captain'].includes(p.eventRole));
+    const calculate=()=>scores.calculate({eventId,roundNumber:game.round_number,actor});
+    assert.ok(participants.length>=2);
+    assert.equal((await calculate()).stored,false);
+    for(const [index,person] of participants.entries())reviewedScore({opened,eventId,game,person,index,actor});
+    repositories.eventGames.transition({gameId:game.game_id,nextStatus:'closed',actor,reason:'Synthetic game complete',occurredAt:now()});
+    const result=await calculate();
+    assert.equal(result.stored,true,JSON.stringify(result));
+    t.mock.timers.enable({apis:['Date'],now:Date.parse(instant)});
+    const origin = performance.now() - tournamentTimeMs();
+    t.mock.method(performance,'now',()=>origin + Date.now() + 10);
+    await approveResults({opened,eventId,actor,now,manual:true});
+    const projection=createPublicTournamentProjectionService({repository:repositories.publicTournamentProjection});
+    const store=new Map();
+    const signer=createParticipantSnapshotSigningService({store:{async get(key){return store.get(key);},async set(key,value){store.set(key,value);}}});
+    const app=await startLocalServer({opened,dataDir:dir,port:0,env:{},participantSnapshotSigner:signer,resolveLocalActor:async()=>actor});
+    let first,delivered;
+    try {
+      const headers={origin:app.origin,'content-type':'application/json'};
+      const post=(url,body)=>fetch(app.origin+'/api/'+url,{method:'POST',headers,body:JSON.stringify(body)});
+      const session=await post('session',{launchToken:app.launchToken});
+      headers['x-dwbot-session-token']=(await session.json()).sessionToken;
+      const route='events/'+eventId+'/participant-viewer-update';
+      const first=await (await post(route,{})).json();
+      assert.equal(first.confirmOfflineDelivery,true);
+      const transition=nextStatus=>post('events/'+eventId+'/status',{nextStatus,reason:'Offline lifecycle'});
+      const confirm=confirmDelivery=>post(route,{confirmDelivery});
+      assert.equal((await confirm('0'.repeat(64))).status,409);
+      assert.equal((await (await transition('closed')).json()).error,'participant_hub_not_current');
+      const response=await confirm(first.sha256);
+      assert.equal(response.status,200);
+      const receipt=await response.json();
+      assert.ok(receipt.deliveredAt);
+      assert.deepEqual(await (await confirm(first.sha256)).json(),receipt);
+      const closed=await (await transition('closed')).json();
+      assert.equal(closed.event?.status,'closed',JSON.stringify(closed));
+      assert.equal((await confirm(first.sha256)).status,409);
+      assert.equal((await (await transition('archived')).json()).error,'appeal_window_open');
+      instant=closed.event.appealDeadlineAt;
+      t.mock.timers.setTime(Date.parse(instant));
+      assert.equal((await (await transition('archived')).json()).error,'participant_hub_not_current');
+      const second=await (await post(route,{})).json();
+      assert.equal((await confirm(second.sha256)).status,200);
+      assert.equal((await (await transition('archived')).json()).event.status,'archived');
+    } finally { await app.close(); }
+    assert.equal(opened.db.prepare('SELECT COUNT(*) n FROM discord_publications').get().n,0);
+    repositories.publicationOutbox.configureDiscordPublication({
+      publicationId:'offline-test',eventId,channelId:'333333333333333333',now:instant
+    });
+    const pending=mode('discord',2);
+    assert.equal(pending.held,true);
+    const review=await pending.describe();
+    assert.equal(review.review.targets.length,1);
+    await assert.rejects(pending.approve(actor,'stale'),/Review changed/);
+    await pending.approve(actor,review.review.digest);
+    assert.equal(mode('discord',2).held,false);
+    let sends=0;
+    const worker=createTournamentPublicationWorker({opened,projectionService:projection,clock,
+      discordClient:{async publishMessage(){sends++;return {messageId:'44444444444444444'};}}});
+    await worker.publishPending();
+    await worker.publishPending();
+    assert.equal(sends,1);
+    const publication=opened.db.prepare('SELECT status,source_version,published_version FROM discord_publications WHERE event_id=?').get(eventId);
+    assert.equal(publication.status,'published');
+    assert.equal(publication.source_version,publication.published_version);
+  } finally { opened.close(); await fs.rm(dir,{recursive:true,force:true}); }
 });

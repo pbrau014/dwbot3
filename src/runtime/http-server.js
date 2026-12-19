@@ -76,7 +76,7 @@ import { createTailscaleAvailabilityChecker } from './tailscale-availability-che
 import { createCloudflaredAvailabilityChecker } from './cloudflared-availability-checker.js';
 import { createLocalNetworkPreflight } from './local-network-preflight.js';
 import { buildDirectPortForwardGuidance } from '../application/direct-port-forward-guidance.js';
-import { createParticipantViewerUpdateExportService } from '../application/participant-viewer-update-export.js';
+import { createParticipantViewerUpdateExportService, offlinePublication } from '../application/participant-viewer-update-export.js';
 import { createOrganizerSetupDraftService } from '../application/organizer-setup-drafts.js';
 import { createRuntimeStore } from '../persistence/runtime-store.js';
 import { createTournamentGovernance } from '../application/tournament-governance.js';
@@ -533,6 +533,7 @@ export async function startLocalServer(options = {}) {
   }
   const resume=communicationResume({opened,settings:communication,publicOrigin:participantGatewayPublicUrl,simulationMode});
   const { discord: discordEnabled, tunnel: tunnelEnabled, offline } = resume.held?{discord:false,tunnel:false,offline:true}:communication.active;
+  const manualPublication = offline && !simulationMode && communication.active.mode === 'offline';
   if (!tunnelEnabled) participantGatewayPublicUrl = null;
   if (!discordEnabled) options.publicationCredentialStore = null;
   if (offline) {
@@ -578,7 +579,7 @@ export async function startLocalServer(options = {}) {
   const roundScoringProfile = createRoundScoringProfileService({ eventGamesRepository: opened.repositories.eventGames, eventConfigurationsRepository: opened.repositories.eventConfigurations, eventScoringCoefficientsRepository: opened.repositories.eventScoringCoefficients });
   const roundScoringReadiness = createRoundScoringReadinessService({ eventGamesRepository: opened.repositories.eventGames, eventConfigurationsRepository: opened.repositories.eventConfigurations, eventScoringCoefficientsRepository: opened.repositories.eventScoringCoefficients, eventsRepository: opened.repositories.events, scoreResultsRepository: opened.repositories.scoreResults });
   const tournamentActivity=createTournamentActivity({opened,readiness:roundScoringReadiness,connections:()=>({
-    readerEnabled:tunnelEnabled,discordEnabled,
+    readerEnabled:tunnelEnabled,discordEnabled,manualPublication:manualPublication && Boolean(participantSnapshotSigner),
     reader:participantGatewayServer?.getStatus?.()?.routeState || (participantGatewayPublicUrl?'pending':'not_configured'),
     discord:publicationRuntime?.discordGatewayStatus?.state || 'not_configured',
   })});
@@ -3547,7 +3548,8 @@ if (publicationTargetMatch && request.method === 'GET') {
             }
           }
           const result=await opened.writeQueue.run(()=>opened.repositories.events.transitionStatus({...body,eventId,actor:access.actor},{
-            simulationMode,readerPublication:tunnelEnabled&&!discordEnabled?
+            simulationMode,readerPublication:manualPublication ?
+              id => offlinePublication(opened, apiServices.publicTournamentProjection, id) : tunnelEnabled&&!discordEnabled?
               id=>readerMessages.currentPublication(id,apiServices.publicTournamentProjection):null
           }));
           sendJson(response,200,result);
@@ -3774,12 +3776,25 @@ if (publicationTargetMatch && request.method === 'GET') {
         if (String(request.headers['content-type'] || '').split(';')[0].trim().toLowerCase() !== 'application/json') { sendJson(response, 415, { error: 'unsupported_content_type' }); return; }
         try {
           const body = await readJsonBody(request, 1024);
+          if (body?.confirmDelivery !== undefined) {
+            if (!manualPublication || access.actor.role !== 'administrator') {
+              sendJson(response, 403, { error: 'offline_delivery_unavailable' }); return;
+            }
+            if (!hasOnlyKeys(body, ['confirmDelivery']) || typeof body.confirmDelivery !== 'string' || !/^[a-f0-9]{64}$/.test(body.confirmDelivery)) {
+              sendJson(response, 400, { error: 'invalid_participant_update_request' }); return;
+            }
+            const receipt = await opened.writeQueue.run(() => offlinePublication(opened, apiServices.publicTournamentProjection,
+              eventId, { actor: access.actor, sha256: body.confirmDelivery }));
+            if (!receipt) { sendJson(response, 409, { error: 'offline_delivery_not_current' }); return; }
+            sendJson(response, 200, { deliveredAt: receipt.last_published_at }); return;
+          }
           if (!hasOnlyKeys(body, ['baseSequence']) || (body.baseSequence !== undefined && (!Number.isSafeInteger(body.baseSequence) || body.baseSequence < 1))) { sendJson(response, 400, { error: 'invalid_participant_update_request' }); return; }
           if (typeof apiServices.participantViewerUpdateExport?.exportUpdate !== 'function') { sendJson(response, 503, { error: 'participant_update_unavailable' }); return; }
           const update = await apiServices.participantViewerUpdateExport.exportUpdate({ actor: access.actor, eventId, ...body });
           sendJson(response, 200, { fileName: update.fileName, eventCode: update.eventCode, sourceVersion: update.sourceVersion,
             exportedAt: update.exportedAt, sha256: update.sha256, compactText: update.compactText, compactTextLimit: update.compactTextLimit,
-            envelope: update.envelope });
+            ...(manualPublication && body.baseSequence === undefined && update.envelope?.snapshot?.standings?.some(row => Number.isSafeInteger(row.scoreTotalMicrounits))
+              ? { confirmOfflineDelivery: true } : {}), envelope: update.envelope });
         } catch (error) {
           const message = String(error?.message || '').toLowerCase();
           const status = /active event|configured readable event|administrator|identity is invalid|valid public event code/.test(message) ? 409 : /not found/.test(message) ? 404 : 503;
