@@ -42,6 +42,20 @@ async function checkWatcherPath(value, isDirectory) {
   }
 }
 
+export async function hasReplayGameAssets(gameDirectory) {
+  try {
+    const builds = await fs.readdir(path.join(gameDirectory, 'bin'), { withFileTypes: true });
+    if (!builds.some(entry => entry.isDirectory() && /^\d+$/.test(entry.name))) return false;
+    const packages = await fs.opendir(path.join(gameDirectory, 'res_packages'));
+    for await (const entry of packages) {
+      if (entry.isFile() && /\.pkg$/i.test(entry.name)) return true;
+    }
+  } catch {
+    return false;
+  }
+  return false;
+}
+
 export async function readPostMatchWatcherReadiness({ gameDirectory, executable, toolkit, simulationMode } = {}) {
   const [gameDirectoryState, pathState] = await Promise.all([
     checkWatcherPath(gameDirectory, true),
@@ -49,7 +63,11 @@ export async function readPostMatchWatcherReadiness({ gameDirectory, executable,
       : checkWatcherPath(executable, false),
   ]);
   const probe=!simulationMode && !toolkit && pathState==='ready' && gameDirectoryState==='ready';
-  const toolkitState=probe && !await supportsReplaySharkCli(executable)?'incompatible':pathState;
+  let toolkitState = pathState;
+  if (probe) {
+    if (!await supportsReplaySharkCli(executable)) toolkitState = 'incompatible';
+    else if (!await hasReplayGameAssets(gameDirectory)) toolkitState = 'missing_game_assets';
+  }
   return Object.freeze({ ready: !simulationMode && gameDirectoryState === 'ready' && toolkitState === 'ready',
     simulationMode: Boolean(simulationMode), gameDirectoryState, toolkitState });
 }

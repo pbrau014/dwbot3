@@ -5,6 +5,18 @@ import os from 'node:os';
 import path from 'node:path';
 import { openDatabase } from '../src/persistence/database.js';
 import { startLocalServer } from '../src/runtime/http-server.js';
+import { hasReplayGameAssets } from '../src/replay/post-match-watcher.js';
+
+test('ReplayShark needs a game build and package files, not just an accessible directory', async t => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'watcher-assets-'));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  assert.equal(await hasReplayGameAssets(root), false);
+  await fs.mkdir(path.join(root, 'bin', '123456'), { recursive: true });
+  await fs.mkdir(path.join(root, 'res_packages', 'directory.pkg'), { recursive: true });
+  assert.equal(await hasReplayGameAssets(root), false);
+  await fs.writeFile(path.join(root, 'res_packages', 'basecontent_0001.pkg'), 'fixture');
+  assert.equal(await hasReplayGameAssets(root), true);
+});
 
 const guildId = '12345678901234567';
 const applicationId = '22345678901234567';

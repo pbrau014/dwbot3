@@ -2501,6 +2501,7 @@ async function loadDiscordReplayReadiness({ verify = false } = {}) {
       '/api/admin/post-match-replays?statusOnly=1' + (verify ? '&verifyIntake=1' : ''),
     );
     const settings = { missing: 'missing', invalid: 'invalid or inaccessible', ready: 'ready',
+      missing_game_assets:'game assets unavailable. Set DWBOT_WOWS_GAME_DIR to the game installation containing bin and res_packages, then restart the organizer',
       incompatible:'use the standalone ReplayShark CLI with battle-results support, then restart the organizer' };
     watchStatus.textContent = watcher.simulationMode ? 'Watcher commands are disabled in simulation.'
       : (watcher.ready ? (watcherGuildConfigured ? 'Watcher ready for /submit-replay and /match-status in the configured server.'
