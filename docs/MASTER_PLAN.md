@@ -1,6 +1,25 @@
 # DWBot3 | Completion and release plan
 
-**Step 8 reconciliation.** The candidate submitted for #144 is 8fc0b2b. Await owner notification. Later edits are local only. Earlier step statuses describe their original checkpoints (including build/receipts/verification-receipt-master-142.json). This section governs current coverage.
+**Step 8 reconciliation.** Saved workflow receipts for #144 (8fc0b2b) and #145 (0272533) each show five successful jobs. Windows and Ubuntu passed on both. [Workflow #146](https://github.com/pbrau014/dwbot3/actions/runs/50523830031) passed all five jobs for ec51b36 on codex/tunnel-communication-mode. Windows passed 1,987 Node tests with 41 skipped. Ubuntu passed 1,961 with 67 skipped. Each platform passed 12 protocol tests and 51 Python tests with 16 subtests. All six Windows Pester diagnostics passed. The 16-file local follow-up still needs its own verification. Earlier results apply only to their original checkpoints.
+
+### Step 8 local reconnect rehearsal on the working tree above ec51b36
+
+- R11 reproduced an omission in the synchronization review. An archived event with a queued destination had no event summary. The review now shows archived events with enabled outbound targets in Discord and Hybrid modes. Approved destinations stay visible until restart. A lost settings save can be checked again without issuing a second write.
+- In tests/pilot-setup-lifecycle.test.js a synthetic offline event progressed through reviewed inputs, calculation, signed distribution, lost confirmation response, close, appeal deadline and archive. One delivery audit record survived retry. Four loopback server starts reopened the same SQLite database. A destination change after approval blocked startup delivery. The obsolete approval returned HTTP 409. After fresh approval, the publication worker issued one POST to the new channel and zero to the previous one across two starts. The stored published revision matched the source.
+- This used a simulated clock and intercepted Discord REST responses. It covers the local lifecycle and restart boundary. Repeat on final installed artifacts with a real network transition and live delivery before release. Keep the historical 8fc0b2b evidence separate.
+- Both Readers now explain when changing folder preferences stops monitoring. The browser Reader locks the battle selection during a measurement send. The organizer and Reader tab titles are covered by serving and browser tests.
+
+- Local results in build/receipts/Step8-ec51b36-local/verification-receipt.json include 401 Node passes, another 141 with Edge selected (overlapping suites), and 37 Python passes plus 16 subtests. These working-tree results exclude GitHub verification.
+
+### Local checks after ec51b36
+
+1. Both Readers can reuse a read-only folder handle by consent within a session. Arm each battle separately, review the preview and confirm before sending. No broad disk search or restart permission assumption. Clear completed inputs and retain manual selection when the picker is unavailable.
+2. Rechecked the earlier aggregate sample of 306 rows across 29 battles in three modes. Nine of 13 replay candidates have complete values. HE/AP hits and damage have gaps. Keep raw XP semantics and distance units pending independent comparison. No scoring source promotion. Only extracted game measurements may leave the log reader.
+3. All 19 Discord commands have definition, registration and dispatch references, including both watcher commands. Keep channel-specific permissions and prerequisites. The browser Reader now displays selected signed schedule fields in UTC. This check does not establish live delivery.
+4. Local recovery tests cover retries, interrupted delivery, duplicates and session changes. Discard late folder permission results after session changes. Simulated interruption does not establish physical power-loss recovery.
+5. Reviewed organizer and both Reader pages. Static checks found no duplicate IDs, unresolved references or unlabelled controls among 224, 127 and 48 controls respectively. Updated all three tab titles. Automated browser checks retain the accepted substitute scope.
+6. At ec51b36 all 121 required paths exist and 112 migration scripts are tracked. Node 26.15.0 matches the runtime lock hash. Synthetic databases and settings for 0107, 0109, 0110 and 0111 match their manifests. Rebuild and verify both distributions against the final selected revision before release.
+7. Local verification passed 250 selected Node tests plus 37 Python tests and 16 subtests. Evidence in build/receipts/local-ec51b36/. Verify the final revision on both platforms and retain the existing installer, live acceptance, rollback, signing and release gates. No consolidation authorized by this check.
 
 ### Ordered local follow-up and traceability
 
@@ -360,7 +379,7 @@ Run the following scenarios separately and link shared evidence. Before live tes
 
 | ID | Coverage | Acceptance criterion | Status |
 |---|---|---|---|
-| R11 | Offline tournament | Finish an entire disconnected tournament, reconnect, review queued items and synchronize only approved changes exactly once. | Partial. Separate offline lifecycle and queue test, see evidence below. |
+| R11 | Offline tournament | Finish an entire disconnected tournament, reconnect, review queued items and synchronize only approved changes exactly once. | Local integrated rehearsal passed. Final installed off-network and live delivery verification remain open. |
 | V06 | Independent operation | Complete installation through final publication with standard user controls and guides, without developer intervention. | Owner accepted substitute on 8fc0b2b. No independent operator claim. |
 
 ## 9. Release decision

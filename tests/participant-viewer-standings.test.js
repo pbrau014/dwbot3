@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { publicStandingColumns, visiblePublicStandingFields, formatScore, submissionScore, standingColumns } from '../src/participant-viewer/public-standings.js';
+import { scheduleLines, publicStandingColumns, visiblePublicStandingFields, formatScore, submissionScore, standingColumns } from '../src/participant-viewer/public-standings.js';
 
 test('both Readers preserve Discord microunits, status and selected score detail',()=>{
   assert.equal(formatScore(0),'0.000000');
@@ -36,4 +36,15 @@ test('battle and round scores require both their page and their public-field app
   assert.deepEqual(publicStandingColumns({
     pageIds: ['standings'], publicFieldIds: ['published_battle_score'], values: { published_battle_score: 'private' },
   }), []);
+});
+
+test('Reader schedule respects published pages and fields independently',()=>{
+  const schedule=[{title:'Night 1',startsAt:'2026-08-01T20:00:00-05:00',status:'active',description:'private'}];
+  const view={pageIds:['event_schedule'],publicFieldIds:['scheduled_at','event_status']};
+  assert.deepEqual(scheduleLines({view,schedule}),['2026-08-02 01:00:00 UTC · active']);
+  view.publicFieldIds=['phase_name'];
+  assert.deepEqual(scheduleLines({view,schedule}),['Night 1']);
+  view.pageIds=[];
+  assert.deepEqual(scheduleLines({view,schedule}),[]);
+  assert.deepEqual(scheduleLines({}),[]);
 });

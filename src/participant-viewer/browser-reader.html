@@ -2,7 +2,7 @@
 <html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>DWBot · Participant Reader</title>
+<title>We should all be living into our hundreds!!!</title>
 <style>
   :root{color-scheme:dark;font:17px/1.5 system-ui;background:#0b1b2a;color:#f1f7fc}
   main{max-width:40rem;margin:6vh auto;padding:1.4rem}small{color:#65d9cf;letter-spacing:.13em}
@@ -35,6 +35,7 @@
   <p id="status" role="status">Use the link supplied by your organizer. Keep this tab open during the event.</p>
   <section id="connected" hidden>
     <section id="reader-match" aria-label="My match report" hidden></section>
+    <section id="published-schedule" hidden><h2>Schedule</h2><ul id="schedule-lines"></ul></section>
     <h2>Standings</h2><ul id="results"></ul>
     <details id="messages" hidden><summary>Tournament chat, private support and appeals</summary>
       <button id="read-messages" type="button">Refresh messages and case status</button>
@@ -66,6 +67,7 @@
       <h2>Submit a battle measurement</h2>
       <p>Choose a file from the game’s profile folder for local measurements. Completed replays are in replays. The installed Reader can open both folders in File Explorer.</p>
       <p>Your log stays on this device. Check the value before sending it with your game and battle reference.</p>
+      <fieldset id="measurement-fields"><legend>Battle selection</legend>
       <label>Game<select id="game"></select></label>
       <label>Battle ID<input id="arena" inputmode="numeric" pattern="[0-9]{1,40}" required></label>
       <label>Local python.log or replay<input id="file" type="file" accept=".log,.wowsreplay" required></label>
@@ -73,8 +75,10 @@
       <button type="button" id="watch-log" hidden>Watch a folder for this battle</button>
       <div id="watch-help" hidden>
         <p>Leave Battle ID blank before a new battle. For a finished battle, enter its ID. Keep this page open. Monitoring stops at preview and never sends automatically.</p>
+        <label><input type="checkbox" id="reuse-folder"> Reuse the selected folder for this session. Uncheck to choose another.</label>
         <label><input type="checkbox" id="watch-rotated"> Also check python_1.log through python_5.log in this folder</label>
       </div>
+      </fieldset>
       <output id="preview"></output>
       <button type="button" id="submit-score" disabled>Send reviewed value</button>
     </form>

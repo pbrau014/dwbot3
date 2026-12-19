@@ -4,7 +4,7 @@
 
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>DWBOT3 Participant Reader</title>
+  <title>We should all be living into our hundreds!!!</title>
   <meta name="description" content="DWBOT3 Participant Viewer for signed tournament updates, schedules, and results.">
   <link rel="stylesheet" href="/viewer.css?v=2">
 </head>
@@ -294,6 +294,7 @@
             <label>Local battle log or replay <input id="first-log-score-file" type="file" accept=".log,.wowsreplay" required></label>
             <button type="submit">Find score</button>
             <button id="watch-battle-log" type="button" hidden>Watch a folder for this battle</button>
+            <label id="reuse-folder-label" hidden><input type="checkbox" id="reuse-folder"> Reuse the selected folder for this session. Uncheck to choose another.</label>
             <label hidden id="include-rotated-label"><input type="checkbox" id="include-rotated"> Also check python_1.log through python_5.log locally if the game rotates its log</label>
             <p id="watch-battle-help">Leave Battle ID blank before playing to detect the next result. For an earlier battle, enter its ID. Monitoring checks python.log on this computer for up to 30 minutes. Review measurements before sending.</p>
             <button id="first-log-score-send" type="button" disabled>Send reviewed value</button>

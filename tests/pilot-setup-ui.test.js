@@ -175,6 +175,33 @@ test('offline synchronization requires review of both the Reader and each queued
     second.children[0].checked=true;second.children[0].onchange();
     assert.equal(accept.disabled,false);
     await accept.onclick();assert.equal(requests,1);
+    assert.ok(region.children.some(node=>node.textContent?.includes('Approved · SYN')));
+    assert.ok(region.children.some(node=>node.textContent?.includes('Approved · Reader')));
     assert.equal(region.children.at(-1).disabled,true);
+  }finally{globalThis.document=previous;}
+});
+
+test('lost mode save reloads the actual settings without resubmitting a change',async()=>{
+  const previous=globalThis.document;
+  globalThis.document={createElement:tag=>new Element(tag)};
+  try{
+    const methods=[];
+    const panel=communicationControl(async(path,options)=>{
+      methods.push(options?.method??'GET');
+      if(methods.length<3)throw Error('response lost');
+      return {mode:'offline',activeMode:'hybrid',revision:4,restartRequired:true};
+    },{mode:'hybrid',activeMode:'hybrid',revision:3});
+    const [label,save,status]=panel.children;
+    label.children[0].value='offline';
+    await save.onclick();
+    assert.equal(save.disabled,false);
+    assert.equal(label.children[0].disabled,true);
+    await save.onclick();
+    assert.match(status.textContent,/Could not reload/);
+    await save.onclick();
+    assert.deepEqual(methods,['POST','GET','GET']);
+    assert.equal(label.children[0].disabled,false);
+    assert.equal(save.textContent,'Save communication mode');
+    assert.match(status.textContent,/Restart DWBot to apply Offline/);
   }finally{globalThis.document=previous;}
 });

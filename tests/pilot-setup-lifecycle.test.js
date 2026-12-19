@@ -16,7 +16,7 @@ import {createPublicTournamentProjectionService} from '../src/application/public
 import {createTournamentPublicationWorker} from '../src/application/tournament-publication-worker.js';
 import {createParticipantSnapshotSigningService} from '../src/application/participant-snapshot-signing.js';
 import {createParticipantViewerUpdateExportService} from '../src/application/participant-viewer-update-export.js';
-import {communicationResume} from '../src/runtime/communication-resume.js';
+
 import {startLocalServer} from '../src/runtime/http-server.js';
 import {tournamentTimeMs} from '../src/context/tournament-clock.js';
 import {startParticipantViewer} from '../src/participant-viewer/server.js';
@@ -320,7 +320,7 @@ test('offline confirmation bounds retries and stops on rejection or event change
 
 test('offline final standings require confirmed full distribution before close and archive',async t=>{
   const dir=await fs.mkdtemp(path.join(os.tmpdir(),'synthetic-single-page-'));
-  const opened=openDatabase({dataDir:dir});
+  let opened=openDatabase({dataDir:dir});
   const actor={identity:'synthetic-admin',role:'administrator'};
   configureReviewedScores(opened);
   let instant='2026-11-23T16:30:00.000Z';
@@ -341,8 +341,7 @@ test('offline final standings require confirmed full distribution before close a
     assert.ok(state.artifacts);
     const launch={revision:state.revision,reviewKey:state.reviewKey};
     await assert.rejects(pilot.start(actor,{...launch,reviewKey:'invalid'}),/pilot_revision_changed/);
-    const mode=(mode,revision)=>{const active={mode,revision,offline:mode==='offline'};return communicationResume({opened,settings:{active,read:async()=>active},simulationMode:false})};
-    mode('offline',1);
+    await fs.writeFile(path.join(dir,'communication-mode.json'),JSON.stringify({version:1,mode:'offline',revision:1}));
     await pilot.start(actor,launch);
     const eventId=opened.db.prepare('SELECT event_id FROM pilot_setup').get().event_id;
     const game=opened.repositories.eventGames.list({eventId})[0];instant=game.ends_at;
@@ -361,11 +360,11 @@ test('offline final standings require confirmed full distribution before close a
     const origin = performance.now() - tournamentTimeMs();
     t.mock.method(performance,'now',()=>origin + Date.now() + 10);
     await approveResults({opened,eventId,actor,now,manual:true});
-    const projection=createPublicTournamentProjectionService({repository:repositories.publicTournamentProjection});
+
     const store=new Map();
     const signer=createParticipantSnapshotSigningService({store:{async get(key){return store.get(key);},async set(key,value){store.set(key,value);}}});
     const app=await startLocalServer({opened,dataDir:dir,port:0,env:{},participantSnapshotSigner:signer,resolveLocalActor:async()=>actor});
-    let first,delivered;
+
     try {
       const headers={origin:app.origin,'content-type':'application/json'};
       const post=(url,body)=>fetch(app.origin+'/api/'+url,{method:'POST',headers,body:JSON.stringify(body)});
@@ -410,19 +409,59 @@ test('offline final standings require confirmed full distribution before close a
     repositories.publicationOutbox.configureDiscordPublication({
       publicationId:'offline-test',eventId,channelId:'333333333333333333',now:instant
     });
-    const pending=mode('discord',2);
-    assert.equal(pending.held,true);
-    const review=await pending.describe();
-    assert.equal(review.review.targets.length,1);
-    await assert.rejects(pending.approve(actor,'stale'),/Review changed/);
-    await pending.approve(actor,review.review.digest);
-    assert.equal(mode('discord',2).held,false);
-    let sends=0;
-    const worker=createTournamentPublicationWorker({opened,projectionService:projection,clock,
-      discordClient:{async publishMessage(){sends++;return {messageId:'44444444444444444'};}}});
-    await worker.publishPending();
-    await worker.publishPending();
-    assert.equal(sends,1);
+    const deliveries=[];
+    let reads=0;
+    const restart=async verify=>{
+      opened.close();
+      opened=openDatabase({dataDir:dir});
+      const app=await startLocalServer({opened,dataDir:dir,port:0,env:{},participantSnapshotSigner:signer,
+        resolveLocalActor:async()=>actor,
+        publicationCredentialStore:{async get(key){
+          if(key!=='discord-bot-token')return null;
+          reads++;
+          return 'synthetic-test-only-'.repeat(3);
+        }},
+        discordWebSocketImpl:class {constructor(){throw Error('Unexpected gateway');}},
+        fetchImpl:async(url,options)=>{
+          const author={id:'666666666666666666',bot:true};
+          if(options.method==='GET' && new URL(url).pathname.endsWith('/users/@me'))return Response.json(author);
+          deliveries.push([options.method,new URL(url).pathname]);
+          return Response.json({...JSON.parse(options.body),id:'44444444444444444',author,channel_id:'555555555555555555'});
+        }});
+      try{
+        const headers={origin:app.origin,'content-type':'application/json'};
+        const session=await fetch(app.origin+'/api/session',{method:'POST',headers,body:JSON.stringify({launchToken:app.launchToken})});
+        headers['x-dwbot-session-token']=(await session.json()).sessionToken;
+        await verify(body=>fetch(app.origin+'/api/setup/communication-mode',{headers,...(body?{method:'POST',body:JSON.stringify(body)}:{})}));
+      }finally{await app.close();}
+    };
+    let digest;
+    await restart(async request=>{
+      const next=await (await request({mode:'discord',revision:1})).json();
+      assert.equal(next.activeMode,'offline');
+      assert.equal(next.review.targets.length,1);
+      assert.equal(next.review.events[0].scores,participants.length);
+      assert.equal(next.review.events.find(e=>e.code===next.review.targets[0].eventCode)?.status,'archived');
+      digest=next.review.digest;
+      assert.equal((await request({approveDigest:digest})).status,200);
+    });
+    opened.db.prepare('UPDATE discord_publications SET channel_id=? WHERE event_id=?').run('555555555555555555',eventId);
+    await restart(async request=>{
+      assert.equal(reads,0);
+      assert.deepEqual(deliveries,[]);
+      const held=await (await request()).json();
+      assert.equal(held.activeMode,'offline');
+      assert.equal(held.review.approved,false);
+      assert.equal((await request({approveDigest:digest})).status,409);
+      assert.equal((await request({approveDigest:held.review.digest})).status,200);
+      assert.equal(reads,0);
+    });
+    for(let i=0;i<2;i++)await restart(async request=>{
+      assert.equal((await (await request()).json()).activeMode,'discord');
+      assert.equal(deliveries.length,1,JSON.stringify(deliveries));
+      assert.equal(deliveries[0][0],'POST');
+      assert.ok(deliveries[0][1].endsWith('/channels/555555555555555555/messages'));
+    });
     const publication=opened.db.prepare('SELECT status,source_version,published_version FROM discord_publications WHERE event_id=?').get(eventId);
     assert.equal(publication.status,'published');
     assert.equal(publication.source_version,publication.published_version);

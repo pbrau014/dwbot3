@@ -83,6 +83,7 @@ test('serves only the packaged local interface and gives it a fragment-scoped la
     assert.match(html, /id="admin-operation-health-form"/);
     assert.match(html, /id="admin-search-results"/);
     assert.match(html, /id="admin-persistence-health"/);
+    assert.match(html, /<title>There is no team, its a Yolo!!!<\/title>/);
     assert.match(html, /id="download-participant-viewer-package"/);
     assert.match(html, /id="download-signed-viewer-update"/);
     assert.match(html, /id="copy-signed-viewer-update"/);

@@ -13,7 +13,10 @@ export function communicationResume({opened,settings,publicOrigin,simulationMode
       (SELECT COUNT(*) FROM score_results r WHERE r.event_id=e.event_id) AS scores,
       (SELECT COUNT(*) FROM human_corrections c JOIN reconciled_records r USING(record_id)
         JOIN submissions s USING(submission_id) WHERE s.event_id=e.event_id) AS corrections
-      FROM events e WHERE status<>'archived' ORDER BY event_id`).all();
+      FROM events e WHERE status<>'archived' OR (? <> 'tunnel' AND (
+        EXISTS (SELECT 1 FROM discord_publications d WHERE d.event_id=e.event_id AND d.enabled=1)
+        OR EXISTS (SELECT 1 FROM participant_feed_targets f WHERE f.event_id=e.event_id AND f.enabled=1)
+      )) ORDER BY event_id`).all(mode);
     const endpoint=mode==='discord'?null:publicOrigin;
     // Count-preserving updates must invalidate an organizer's earlier review.
     // Stream only local identifiers and state into the digest, never into the UI.

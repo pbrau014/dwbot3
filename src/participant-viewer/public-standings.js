@@ -43,3 +43,17 @@ export function standingColumns(view,row) {
     published_round_score:rounds||'—',
   }});
 }
+
+export function scheduleLines({view,schedule}) {
+  if (!Array.isArray(view?.pageIds) || !view.pageIds.includes('event_schedule') ||
+      !Array.isArray(view.publicFieldIds) || !Array.isArray(schedule)) return [];
+  const fields=new Set(view.publicFieldIds);
+  const time=value=>typeof value==='string' && Number.isFinite(Date.parse(value))
+    ? new Date(value).toISOString().replace('T',' ').replace(/\.000Z$/, ' UTC') : '';
+  return schedule.map(item=>[
+    fields.has('phase_name') && typeof item?.title==='string' && item.title,
+    fields.has('scheduled_at') && time(item?.startsAt),
+    fields.has('scheduled_at') && time(item?.endsAt) && 'Ends '+time(item.endsAt),
+    fields.has('event_status') && ['scheduled','active','completed','cancelled'].includes(item?.status) && item.status
+  ].filter(Boolean).join(' · ')).filter(Boolean);
+}

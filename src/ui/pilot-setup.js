@@ -252,7 +252,7 @@ export function communicationControl(request, initial) {
   };
   const review=document.createElement('div');
   section.append(loadInbox,inbox,moreInbox,review);
-  let state;
+  let state, reloadMode=false;
   function paint(next) {
     state = next;
     if (!modes.has(state?.activeMode) || !modes.has(state?.mode)) {
@@ -260,6 +260,9 @@ export function communicationControl(request, initial) {
       select.disabled = save.disabled = true;
       return;
     }
+    reloadMode=false;
+    save.textContent='Save communication mode';
+    review.inert=false;
     if(review.replaceChildren)review.replaceChildren();
     if(state.review){
       const {events,targets,origin,digest,approved}=state.review;
@@ -273,10 +276,11 @@ export function communicationControl(request, initial) {
       accept.textContent=approved?'Approved. Restart to reconnect.':'Approve synchronization on restart';
       accept.onclick=async()=>{
         if(accept.disabled)return;
-        accept.disabled=true;
+        accept.disabled=select.disabled=save.disabled=true;
         for(const input of checks)input.disabled=true;
         try{paint(await request('/api/setup/communication-mode',{method:'POST',body:JSON.stringify({approveDigest:digest})}));}
         catch{
+          save.disabled=select.disabled=false;
           message.textContent='Approval not confirmed. Reload the current destinations and review them again.';
           accept.textContent='Reload synchronization review';
           accept.disabled=false;
@@ -292,7 +296,13 @@ export function communicationControl(request, initial) {
       const checks=[];
       const destinations=targets.map(row=>row.eventCode+' · '+row.purpose+' → '+row.destination+' · revision '+row.published+' → '+row.revision);
       if(origin)destinations.push('Reader → '+origin);
-      if(!approved)for(const destination of destinations){
+      for(const destination of destinations){
+        if(approved){
+          const line=document.createElement('p');
+          line.textContent='Approved · '+destination;
+          review.append(line);
+          continue;
+        }
         const label=document.createElement('label');
         const check=document.createElement('input');check.type='checkbox';
         check.onchange=()=>{accept.disabled=checks.some(input=>!input.checked);};
@@ -316,11 +326,21 @@ export function communicationControl(request, initial) {
   save.onclick = async () => {
     if (save.disabled) return;
     select.disabled = save.disabled = true;
+    review.inert=true;
     try {
+      if(reloadMode){
+        paint(await request('/api/setup/communication-mode'));
+        return;
+      }
       paint(await request('/api/setup/communication-mode', {method:'POST',
         body:JSON.stringify({mode:select.value,revision:state.revision})}));
     } catch {
-      message.textContent = 'Save could not be confirmed. Reopen settings to check the current mode.';
+      message.textContent = reloadMode ? 'Could not reload. Check the organizer connection and try again.'
+        : 'Save could not be confirmed. Reload the saved mode before making further changes.';
+      reloadMode=true;
+      review.replaceChildren();
+      save.textContent='Reload communication mode';
+      save.disabled=false;
     }
   };
   return section;

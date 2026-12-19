@@ -1,6 +1,6 @@
-import {standingColumns, submissionScore} from './public-standings.js';
+import {scheduleLines,standingColumns, submissionScore} from './public-standings.js';
 import {bindReaderValues} from './reader-values.js';
-import {bindReaderMatch} from './reader-match.js';
+import {bindReaderMatch,sessionFolder} from './reader-match.js';
 import {containsLog, requestedEvidenceAvailable} from './match-request.js';
 const decode = text => Uint8Array.from(atob(text.replaceAll('-', '+').replaceAll('_', '/')), c => c.charCodeAt(0));
 
@@ -41,6 +41,8 @@ async function start() {
   });
   let draft, games = [], generation = 0;
   const watchButton=el('watch-log');
+  const folder=sessionFolder(el('reuse-folder'));
+  window.addEventListener('pagehide',()=>{stopWatching();folder.clear();});
   let watch;
   function stopWatching(){
     watch?.abort();
@@ -55,11 +57,19 @@ async function start() {
     el('submit-score').disabled = true;
     el('preview').textContent = '';
   }
-  el('measurement').oninput = invalidate;
+  el('measurement').oninput = event=>{
+    if(event.target.type==='checkbox'){
+      if(!watch)return;
+      invalidate();
+      el('preview').textContent='Monitoring stopped. Start again to apply your folder choices.';
+      return;
+    }
+    invalidate();
+  };
   if(typeof window.showDirectoryPicker==='function'){
     watchButton.hidden=el('watch-help').hidden=false;
     watchButton.onclick=async()=>{
-      if(watch){invalidate();return;}
+      if(watch){invalidate();el('preview').textContent='Monitoring stopped.';return;}
       const game=games.find(item=>item.gameId===el('game').value);
       const id=el('arena').value.trim();
       if(!session?.replayUploadAvailable||!game||!/^\d{0,40}$/.test(id)){
@@ -70,7 +80,7 @@ async function start() {
       const controller=watch=new AbortController();
       watchButton.textContent='Stop monitoring';
       try{
-        const dir=await window.showDirectoryPicker({mode:'read'});
+        const dir=await folder.select(session,controller.signal);
         if(controller.signal.aborted)return;
         const {waitForBattleMeasurement,measurementLabels}=await import('/reader-log.js');
         if(controller.signal.aborted)return;
@@ -87,6 +97,7 @@ async function start() {
           .map(([key,value])=>measurementLabels[key]+' '+value).join(' · ')+'. Review before sending. Only '+measurementLabels[metric]+' will be sent.';
         el('submit-score').disabled=false;
       }catch(error){
+        if(!controller.signal.aborted && ['NotAllowedError','SecurityError'].includes(error.name))folder.clear();
         const parser=await import('/reader-log.js').catch(()=>null);
         if(!controller.signal.aborted)el('preview').textContent=parser?.monitoringAdvice(error) ??
           'Reconnect and refresh the Reader before monitoring again.';
@@ -122,6 +133,8 @@ async function start() {
     if (!pending || !session?.replayUploadAvailable || el('submit-score').disabled) return;
     el('submit-score').textContent='Sending reviewed value…';
     el('submit-score').disabled = true;
+    const fields=el('measurement-fields');
+    fields.disabled=true;
     try {
       setReference(pending.submissionId);
       const receipt = await call('/v1/measurements','POST',pending,session.token);
@@ -129,6 +142,8 @@ async function start() {
       if (receipt.status !== 'score_received' || receipt.submissionId !== pending.submissionId ||
           receipt.gameId !== pending.gameId || receipt.scoreMetrics?.[pending.metric] !== pending.value) throw Error('Invalid receipt');
       invalidate();
+      el('arena').value='';
+      el('file').value='';
       el('preview').textContent = 'Received for review · ' + receipt.submissionId;
     } catch {
       if (draft === pending) {
@@ -136,6 +151,8 @@ async function start() {
         el('submit-score').disabled = false;
         report('Delivery unconfirmed. Retry with the same reference or contact the organizer.');
       }
+    } finally {
+      fields.disabled=false;
     }
   };
   try {
@@ -464,6 +481,13 @@ async function start() {
       el('measurement').hidden = !games.length || !current.replayUploadAvailable;
       previous = signedSnapshot;
       failures = 0;
+      const lines=scheduleLines(snapshot);
+      el('published-schedule').hidden=!lines.length;
+      el('schedule-lines').replaceChildren(...lines.map(line=>{
+        const item=document.createElement('li');
+        item.textContent=line;
+        return item;
+      }));
       el('results').replaceChildren(...snapshot.standings.map(row => {
         const item = document.createElement('li');
         item.textContent = standingColumns(snapshot.view,row).map(column=>column.value).join(' · ');
@@ -518,6 +542,7 @@ async function start() {
   };
   el('refresh').onclick = refresh;
   function disconnect() {
+    folder.clear();
     clearTimeout(timer);
     failures = 0;
     categories = [];
@@ -540,6 +565,8 @@ async function start() {
     el('evidence').hidden = true;
     el('measurement').reset();
     el('measurement').hidden = true;
+    el('published-schedule').hidden=true;
+    el('schedule-lines').replaceChildren();
     el('results').replaceChildren();
     el('connected').hidden = true;
     el('access').hidden = false;

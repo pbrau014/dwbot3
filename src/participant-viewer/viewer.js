@@ -245,7 +245,7 @@ function setReadOnlyGatewayMode(enabled) {
   }
 }
 import {bindReaderValues} from './reader-values.js';
-import {bindReaderMatch} from './reader-match.js';
+import {bindReaderMatch,sessionFolder} from './reader-match.js';
 import {containsLog, requestedEvidenceAvailable} from './match-request.js';
 const directValues=bindReaderValues({
   el:id=>document.getElementById('direct-'+id),
@@ -426,7 +426,7 @@ if(directInbox){
   };
 }
 function updateGatewaySessionControls(sessionActive) {
-  if(!sessionActive)stopBattleWatch();
+  if(!sessionActive){stopBattleWatch();watchFolder.clear();}
   syncInbox(sessionActive?currentEvent:'');
   const writable=sessionActive&&replayUploadAvailable&&currentEvent;
   if(!writable||directSession?.eventCode!==currentEvent){
@@ -790,6 +790,7 @@ function localScoreFileError(error, { manualEntry = false } = {}) {
   }
 }
 const watchBattle=document.querySelector('#watch-battle-log');
+const watchFolder=sessionFolder(document.querySelector('#reuse-folder'));
 const includeRotated=document.querySelector('#include-rotated');
 let battleWatch, watchedGame;
 function stopBattleWatch(){
@@ -804,7 +805,8 @@ if(watchBattle && typeof window.showDirectoryPicker!=='function'){
 if(watchBattle && typeof window.showDirectoryPicker==='function'){
   document.querySelector('#include-rotated-label').hidden=false;
   watchBattle.hidden=false;
-  window.addEventListener('pagehide',stopBattleWatch);
+  document.querySelector('#reuse-folder-label').hidden=false;
+  window.addEventListener('pagehide',()=>{stopBattleWatch();watchFolder.clear();});
   watchBattle.onclick=async()=>{
     if(battleWatch){stopBattleWatch();firstScoreStatus.textContent='Monitoring stopped.';return;}
     if(firstScoreBusy||!currentEvent||!renderedSnapshot?.sessionActive||!replayUploadAvailable)return;
@@ -820,7 +822,7 @@ if(watchBattle && typeof window.showDirectoryPicker==='function'){
     const watch=battleWatch=new AbortController();
     watchBattle.textContent='Stop monitoring';
     try{
-      const directory=await window.showDirectoryPicker({mode:'read'});
+      const directory=await watchFolder.select(generation+':'+eventCode,watch.signal);
       if(watch.signal.aborted)return;
       if(includeRotated)includeRotated.disabled=true;
       firstScoreStatus.textContent='Waiting for final results. Checking selected logs locally every 10 seconds. Nothing will be sent automatically.';
@@ -838,7 +840,10 @@ if(watchBattle && typeof window.showDirectoryPicker==='function'){
       firstScoreStatus.textContent='Battle '+battle+' · '+preview+'. Monitoring stopped. Only '+measurementLabels[metric]+' will be sent. Review before sending.';
       updateEvidenceCloseWarning();
     }catch(error){
-      if(!watch.signal.aborted)firstScoreStatus.textContent=monitoringAdvice(error);
+      if(!watch.signal.aborted){
+        if(['NotAllowedError','SecurityError'].includes(error.name))watchFolder.clear();
+        firstScoreStatus.textContent=monitoringAdvice(error);
+      }
     }finally{if(battleWatch===watch)stopBattleWatch();}
   };
 }
@@ -850,7 +855,17 @@ const clearFirstScoreDraft = () => {
   firstScoreStatus.textContent = '';
   updateEvidenceCloseWarning();
 };
-firstScoreForm.addEventListener('input', event => { stopBattleWatch(); if (event.target !== firstScoreGame && !firstScoreBusy) clearFirstScoreDraft(); });
+firstScoreForm.addEventListener('input', event => {
+  if (event.target.type==='checkbox') {
+    if(battleWatch){
+      stopBattleWatch();
+      firstScoreStatus.textContent='Monitoring stopped. Start again to apply your folder choices.';
+    }
+    return;
+  }
+  stopBattleWatch();
+  if (event.target !== firstScoreGame && !firstScoreBusy) clearFirstScoreDraft();
+});
 const headerGame = document.querySelector('#reader-game-choice');
 const headerTournament = document.querySelector('#reader-tournament-id');
 const headerGameId = document.querySelector('#reader-game-id');
@@ -1063,6 +1078,8 @@ firstScoreSend.addEventListener('click', async () => {
     if (receipt.status !== 'score_received') throw new Error('score_receipt_invalid');
     if (generation===participantSessionGeneration && firstScoreDraft === draft && currentEvent === draft.eventCode) {
       firstScoreDraft = null;
+      scoreFields[0].value='';
+      scoreFields[1].value='';
       firstScoreStatus.textContent = `Score received for review. Reference: ${receipt.recordId || receipt.submissionId}`;
     }
   } catch (error) {
@@ -2741,6 +2758,7 @@ function mayChangeReaderProfile() {
   return !hasDraft || window.confirm('Change tournament settings and discard the unsent score or selected screenshot? Saved recovery uploads are kept.');
 }
 function resetParticipantSession() {
+  watchFolder.clear();
   stopBattleWatch();
   syncInbox('');
   participantSessionGeneration++;

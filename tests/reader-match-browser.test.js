@@ -31,6 +31,7 @@ async function drive(installed) {
     }
     throw Error(stage+' (visible controls: '+[...el('reader-match').querySelectorAll('button')].map(n=>n.textContent).join('/')+')');
   };
+  if(document.title!=='We should all be living into our hundreds!!!')throw Error('Reader tab title');
   const entry=await (await fetch('/entry')).json();
   if (installed) {
     await new Promise(r=>setTimeout(r,300));

@@ -101,6 +101,34 @@ test('opted-in rotation monitoring waits for readable results and rejects a conf
   await assert.rejects(waitForBattleMeasurement({getFileHandle:missing},'42','kills',signal,async()=>{},true,{maxChecks:2}),/timed out/);
 });
 
+import {sessionFolder} from '../src/participant-viewer/reader-match.js';
+
+test('folder access is opt-in, session-scoped, revocable and cannot outlive a cancelled picker',async()=>{
+  let picks=0,permission='granted';
+  const opt=new EventTarget(),stop=new AbortController();
+  const picker=sessionFolder(opt,async()=>({id:++picks,queryPermission:async()=>permission}));
+  const next=(owner='first')=>picker.select(owner,stop.signal);
+  assert.notEqual(await next(),await next());
+  opt.checked=true;
+  const first=await next();
+  for(let i=0;i<40;i++)assert.equal(await next(),first);
+  assert.equal(picks,3);
+  permission='denied';
+  await assert.rejects(next(),{name:'NotAllowedError'});
+  assert.equal(opt.checked,false);
+  permission='granted';
+  opt.checked=true;
+  const restored=await next();
+  assert.notEqual(restored,first);
+  assert.notEqual(await next('second'),restored);
+  assert.equal(opt.checked,false);
+  opt.checked=true;
+  const pending=next();
+  stop.abort();
+  assert.equal(await pending,null);
+  assert.equal((await picker.select('first',new AbortController().signal)).id,7);
+});
+
 test('forty consecutive previews ignore prior battles across rotations and interrupted reads',async()=>{
   let history=line(100,1);
   for(let i=1;i<=40;i++){
@@ -178,4 +206,23 @@ test('supplemental preview respects organizer fields and never substitutes Ship 
   assert.deepEqual(allowedClaimPreview(values,new Set(['credits','ship_xp','freeXp','base_xp','account'])),
     {credits:0,ship_xp:451,freeXp:13});
   assert.deepEqual(allowedClaimPreview({damage:-1,kills:1.5},new Set(['damage','kills'])),{});
+});
+
+test('clearing a Reader session invalidates pending permission checks even after re-enrollment',async()=>{
+  const opt=new EventTarget(),signal=new AbortController().signal;
+  let resolve;
+  const old={queryPermission:()=>new Promise(done=>{resolve=done;})};
+  const fresh={queryPermission:async()=>{throw new Error('lost permission');}};
+  const handles=[old,fresh];
+  const picker=sessionFolder(opt,async()=>handles.shift());
+  opt.checked=true;
+  await picker.select('old',signal);
+  const pending=picker.select('old',signal);
+  picker.clear();
+  opt.checked=true;
+  assert.equal(await picker.select('new',signal),fresh);
+  resolve('granted');
+  assert.equal(await pending,null);
+  await assert.rejects(picker.select('new',signal),/lost permission/);
+  assert.equal(opt.checked,false);
 });

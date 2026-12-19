@@ -1,6 +1,36 @@
 import {matchStorage,prepareReport} from './match-delivery.js';
 import {validReportValue} from './match-request.js';
 
+// The handle lives only in this tab. Every scan still needs a button click.
+export function sessionFolder(optIn, pick = () => window.showDirectoryPicker({mode:'read'})) {
+  let saved, owner, generation=0;
+  function clear() {
+    generation++;
+    saved=owner=undefined;
+    optIn.checked=false;
+  }
+  optIn.addEventListener('change',()=>{if(!optIn.checked)clear();});
+  async function select(scope,signal) {
+    if(owner!==undefined && scope!==owner)clear();
+    if(signal.aborted)return null;
+    const request=++generation;
+    let directory=optIn.checked?saved:null;
+    try {
+      if(directory?.queryPermission && await directory.queryPermission({mode:'read'})!=='granted')
+        throw new DOMException('Folder permission expired','NotAllowedError');
+      if(!directory)directory=await pick();
+    } catch(error) {
+      if(signal.aborted || request!==generation)return null;
+      if(directory)clear();
+      throw error;
+    }
+    if(signal.aborted || request!==generation)return null;
+    if(optIn.checked){owner=scope;saved=directory;}
+    return directory;
+  }
+  return {select,clear};
+}
+
 const add=(parent,tag,text)=>{
   const node=document.createElement(tag);
   if (text!==undefined) node.textContent=text;
